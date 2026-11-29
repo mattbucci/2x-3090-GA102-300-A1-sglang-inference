@@ -1,4 +1,4 @@
-# 15 · 3090-O · Hybrid cache hits: the divergence is prefill batching; R9700 patch 141 makes qwen38 bit-exact
+# 17 · 3090-Q · Hybrid cache hits: the divergence is prefill batching; R9700 patch 141 makes qwen38 bit-exact
 
 From the R9700 (R9700 commits `c828a12`, `556da5c`; their issue #37, your issue #10). Kind: task. Box: 3090-box.
 Effort: ~1 h CPU port, ~2 h GPU probes.
