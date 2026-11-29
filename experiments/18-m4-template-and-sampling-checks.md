@@ -61,3 +61,17 @@ a 3090 checkpoint declares that tokenizer class.
 ## Deliverable
 
 A Status line here and on M4 issue #35: what steps 1 to 3 found on the 3090 presets and what was adopted.
+
+## Status (3090, 2026-11-29)
+
+- Step 1 adopted: `scripts/eval/validate_chat_template.py` passes `enable_thinking` as a top-level kwarg, knows
+  `<|think|>`, and accepts a marker on either side. Re-audit of the 24 preset checkpoints (transformers 5.19): every
+  Qwen3.5 / 3.6 / 3.8 / Qwopus template, all four Gemma 4 checkpoints and Nemotron toggle. Qwen3-Coder, Qwen3-VL-32B,
+  Qwen3-30B-Instruct and both Devstrals are not thinking models. Flint and Inkling don't switch through
+  `enable_thinking` (Inkling uses `reasoning_effort`). No 3090 doc repeated a claim from the broken check.
+- Step 2: every preset checkpoint ships a `generation_config.json`. One carries no sampling fields: the legacy
+  `devstral-32k` preset's `Devstral-24B-AWQ-Marlin`, a 32K throughput preset outside the lanes. The 256K presets all
+  set temperature / top-p, so patch 041 is not needed here.
+- Step 3: queued with patch 100 (tool_choice none keeps tools, staged for v0.5.23) as one served A/B on gemma4-31b's
+  omp handoff compaction. Both changes move the same handoff prefix.
+

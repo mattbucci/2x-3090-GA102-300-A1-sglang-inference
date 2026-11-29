@@ -52,22 +52,19 @@ def check_bos_handling(tok):
 
 def check_thinking(tok):
     msgs = [{"role": "user", "content": "What is 1+1?"}]
-    markers = ("<think>", "<|channel>", "<start_working_out>")
+    markers = ("<think>", "<|channel>", "<|think|>", "<start_working_out>")
     findings = []
     for enable in (True, False):
+        # SGLang unpacks a request's chat_template_kwargs into apply_chat_template, so the flag reaches the
+        # template as a top-level variable; transformers has no chat_template_kwargs parameter and passes that
+        # dict through unread (M4 #34: every Qwen thinking template then "ignored" the flag).
         try:
             out = tok.apply_chat_template(
                 msgs, tokenize=False, add_generation_prompt=True,
-                chat_template_kwargs={"enable_thinking": enable},
+                enable_thinking=enable,
             )
         except TypeError:
-            try:
-                out = tok.apply_chat_template(
-                    msgs, tokenize=False, add_generation_prompt=True,
-                    enable_thinking=enable,
-                )
-            except Exception:
-                return None, "template does not accept enable_thinking kwarg — OK for non-thinking models"
+            return None, "template does not accept enable_thinking kwarg — OK for non-thinking models"
         except Exception as e:
             return False, f"render failed with enable_thinking={enable}: {e}"
         findings.append((enable, out))
@@ -79,9 +76,11 @@ def check_thinking(tok):
         return None, "template ignores enable_thinking and contains no thinking markers — not a thinking model"
     if on == off:
         return False, f"enable_thinking had no effect but template contains markers {markers_off} — model may still emit thinking regardless of flag"
-    if not markers_on:
-        return False, "enable_thinking=True did not introduce any known thinking marker"
-    return True, f"thinking markers toggle correctly (on={markers_on})"
+    if not markers_on and not markers_off:
+        return False, "enable_thinking changes the render but neither side carries a known thinking marker"
+    # Either side may carry the switch: Qwen3 prefills an empty think block when off, Gemma 4 adds <|think|> to
+    # the system turn when on.
+    return True, f"thinking markers toggle correctly (on={markers_on}, off={markers_off})"
 
 
 def check_vision_placeholder(tok):
