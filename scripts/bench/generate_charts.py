@@ -78,6 +78,9 @@ MODELS = {
     "gemma4-31b":       _model("gemma4-31b",      "Gemma 4 31B AWQ (Dense)",                   "dense", "tan",    "X"),
     "gemma4-12b":       _model("gemma4-12b",      "Gemma 4 12B AWQ (omni)",                    "dense", "cyan",   "D"),
     "qwen3-vl-32b":     _model("qwen3-vl-32b",    "Qwen3-VL-32B AWQ (Dense VL)",               "dense", "violet", "*"),
+    # An 11th MoE curve: no further hue clears the panel's normal-vision contrast floor, so it reuses
+    # white (Qwen3.6, a far-away curve) with its own marker and the dotted vendor-FP4 line.
+    "inkling2-mini":    _model("inkling2-mini",   "Inkling-2-Mini NVFP4/MXFP8 (looped MoE, hybrid SWA)", "moe", "white", "h", quant="fp4"),
 }
 
 
@@ -331,7 +334,7 @@ def fleet_line_style(meta):
     return {
         "color": meta["color"],
         "linewidth": 2.0,
-        "linestyle": "-" if meta["quant"] == "fp8" else (0, (5, 2)),
+        "linestyle": {"fp8": "-", "fp4": (0, (1, 1.6))}.get(meta["quant"], (0, (5, 2))),
         "marker": meta["marker"],
         "markersize": 9.5 if meta["marker"] in ("*", "P", "X") else 7.5,
         "markerfacecolor": panel if dense else meta["color"],
@@ -356,6 +359,9 @@ def _fleet_style_key(fig, quants):
     if "4bit" in quants:
         handles.append(Line2D([], [], color=INK, linewidth=2.0, linestyle=(0, (5, 2)),
                               label="dashed line: 4-bit (AWQ int4)"))
+    if "fp4" in quants:
+        handles.append(Line2D([], [], color=INK, linewidth=2.0, linestyle=(0, (1, 1.6)),
+                              label="dotted line: vendor NVFP4"))
     fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), fontsize=9.5,
                frameon=False, handlelength=3.2)
 
@@ -391,7 +397,7 @@ def make_combined_context_chart(all_data):
         ax.set_ylabel("tok/s (single user)")
         ax.grid(True, axis="both", linestyle="--")
         ax.set_ylim(bottom=0)
-        ax.set_title(f"{title} · {len(curves)} models", loc="left", fontsize=11.5, fontweight="bold")
+        ax.set_title(f"{title} · {len(curves)} model{'s' if len(curves) != 1 else ''}", loc="left", fontsize=11.5, fontweight="bold")
         legend = ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), borderaxespad=0, fontsize=9,
                            handlelength=3.4, title="fastest at the left edge first", title_fontsize=8,
                            framealpha=0.5, edgecolor="#30363d", facecolor="#161b22")
