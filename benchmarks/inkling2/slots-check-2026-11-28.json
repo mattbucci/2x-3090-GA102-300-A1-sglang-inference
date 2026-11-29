@@ -1,0 +1,27 @@
+{
+ "eval": "inkling2-mini slots check (experiment 14 fan-out part)",
+ "date": "2026-11-28",
+ "served": "inkling2-mini preset + --max-running 4, decode graphs to 4, --swa-full-tokens-ratio 0.25 --strip-thinking-cache",
+ "pool": {
+  "swa_ratio_0.25": {
+   "full_tokens": 226155,
+   "swa_tokens": 56538
+  },
+  "preset_ratio_0.1": {
+   "full_tokens": 339233
+  },
+  "note": "ratio 0.25 drops the full pool below the 262,144 window: one 256K session no longer fits (R9700's pool is 437K)"
+ },
+ "decode": {
+  "single_request_tok_s": [
+   63.6,
+   63.5,
+   63.3,
+   62.0
+  ],
+  "four_concurrent_aggregate_tok_s": 175.9
+ },
+ "greedy_batch_vs_single": "4 prompts: text diverges after 90-533 chars in all 4, outputs coherent (batch-size-dependent numerics, not contamination)",
+ "decision": "preset stays at MAX_RUNNING=1 / ratio 0.1 (single-user 256K is the primary target); fan-out = opt-in via --max-running N + _ENV_CUDA_GRAPH='--cuda-graph-max-bs-decode N --cuda-graph-backend-prefill disabled', ratio <= 0.15 to keep the 256K window",
+ "raw_log": "[16:49:12] up\nprompt 0: seq 300 tok / par 300 tok, identical=False, first diff at char 90 of 1308\nprompt 1: seq 300 tok / par 300 tok, identical=False, first diff at char 196 of 1001\nprompt 2: seq 289 tok / par 300 tok, identical=False, first diff at char 198 of 1250\nprompt 3: seq 188 tok / par 207 tok, identical=False, first diff at char 533 of 852\nsequential tok/s per request: [63.6, 63.5, 63.3, 62.0]\n4 concurrent: 1107 tokens in 6.3s = 175.9 tok/s aggregate\nsample concurrent output 1: 'Returns:\\n        list: A new sorted list containing all elements from both input lists.\\n\\n    Raises:\\n        TypeError: If either input is not a list? Maybe not necessary.\\n    \"\"\"\\n    merged = []\\n    i = j = 0\\n    while i < len(list1) and j < len(list2):\\n        if list1[i] <= list2[j]:\\n           |'\n[16:49:35] DONE\n"
+}
