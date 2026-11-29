@@ -23,6 +23,7 @@ Vetted execution queue from the 2026-07-18 fleet audit. Each doc is a self-conta
 | 15 | 3090-O | [omp handoffs on Qwen3.6/3.8 keep the cached conversation: tools under `tool_choice: "none"` and `preserve_thinking`](15-omp-handoff-qwen-cache.md) | task | ready (from M4 patch 043: 55K handoff 120 s -> 1.3 s to first token on qwen36) | 3090-box | ~1 h CPU port + ~2 h GPU probes |
 | 16 | 3090-P | [Docker-score the M4's omp SWE-bench exports on the 3090 harness](16-score-m4-omp-exports-docker.md) | task | ready (M4 issue #21; ten exports under the M4 repo's evals/swebench/exports/) | 3090-box (Docker) | first run builds images; a few hours per export after |
 | 17 | 3090-Q | [Hybrid cache hits: the divergence is prefill batching; port R9700 patch 141 (bit-exact qwen38 hits)](17-hybrid-cache-hits-exact.md) | task | ready | 3090-box | ~1 h CPU port, ~2 h GPU probes |
+| 18 | 3090-R | [Template and sampling checks from the M4: the enable_thinking audit, sampling fallback, history-preserving templates](18-m4-template-and-sampling-checks.md) | task | ready (M4 issues #34, #35, #38) | any (CPU); 3090-box for probes | ~1 h CPU, one probe per preset |
 
 ## Cross-rig edges touching this lane
 
