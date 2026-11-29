@@ -1,8 +1,8 @@
 # Inkling-2-Mini on Ampere (sm_86)
 
 Base: upstream SGLang PR sgl-project/sglang#51926 (Inkling-2-Mini, SM90/SM100/SM120 only), head `9c64454bba`,
-in a separate tree `/data/sglang-main-inkling` + env `sglang-main` (production stays on v0.5.23). Apply with
-`git -C /data/sglang-main-inkling apply patches/inkling2-main/001-inkling2-ampere-sm86.patch`.
+in a separate tree `/data/sglang-main-inkling` + env `sglang-main` (production stays on v0.5.23). Apply in order with
+`git -C /data/sglang-main-inkling apply patches/inkling2-main/001-inkling2-ampere-sm86.patch patches/inkling2-main/002-inkling2-tool-choice-none-keeps-tools.patch`.
 
 What 001 changes for SM8x (all marked `[3090 inkling2-ampere]`):
 - attention: no FA4 (grouped-head decode + extend kernels: each K/V tile serves the KV head's 3 query heads; decode tables built on device so decode CUDA graphs capture) → `inkling2_attn_ampere.py` writes K/V through the Triton backend (window sub-pool aware) and runs
@@ -26,3 +26,13 @@ Tests (`tests/`): rel-bias attention vs fp32 reference (3e-3), Marlin GEMM vs de
 | 250K | 46.9 | 153 s |
 
 Receipts: `benchmarks/inkling2/long-context-*.json` (eager 8 tok/s → graphs 28.9 @250K → grouped decode 46.9; prefill 216 → 153 s @250K).
+
+## 002: `tool_choice: "none"` keeps the tools (R9700 patch 140, experiment 3090-N)
+
+R9700 patch 140's four files (no-call structural tag on the Inkling detector, hook on `BaseFormatDetector`, the
+serving_chat hunk re-anchored after upstream's Kimi K3 grammar flag, unit test), plus one change this tree needs:
+upstream main's Inkling renderer drops tools for `none` a second time (`_tools_for_choice`), so the Inkling
+encoding adapter renders tools that serving passes under `none` as an automatic turn. oh-my-pi compaction at
+156K: 0 cached / 69.9 s first token (upstream) -> 156,032 cached / 0.46 s; handoffs 8/8 structured at 94K and
+156K in every arm on this session; capabilities 4/4. A request only a tool can answer, under `none`, loops instead
+of leaking call fragments. Receipt `benchmarks/inkling2/tool-choice-none-handoff-ab-2026-11-28.json`.

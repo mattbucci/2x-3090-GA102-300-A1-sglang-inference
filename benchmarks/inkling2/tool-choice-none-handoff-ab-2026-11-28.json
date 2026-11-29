@@ -1,0 +1,99 @@
+{
+ "eval": "tool-choice-none-handoff (3090-N, R9700 patch 140 port)",
+ "date": "2026-11-28",
+ "served": "inkling2-mini preset (upstream main + PR 51926 + patches/inkling2-main/001), TP=2 2x3090, MAX_RUNNING=1, --enable-cache-report",
+ "probe": "R9700 scripts/eval/tool_choice_none_handoff_probe.py + omp_handoff_prompt.txt; session = flint-omp-v5 sympy__sympy-15011 (real oh-my-pi session, 2158 messages, 3 tools); K=1225 (~94K) and K=2158 (~156K); tool_choice none, reasoning high, T=0.7, max_tokens 32000, 8 samples",
+ "arms": {
+  "baseline_upstream": {
+   "K1225": {
+    "samples": 8,
+    "structured": 8,
+    "raw_markup": 0,
+    "length": 0,
+    "prompt_tokens": 94150,
+    "completion_tokens_median": 3376.0
+   },
+   "K2158": {
+    "samples": 8,
+    "structured": 8,
+    "raw_markup": 0,
+    "length": 0,
+    "prompt_tokens": 156194,
+    "completion_tokens_median": 3754.5
+   }
+  },
+  "patch140_grammar_only_renderer_dropped_tools": {
+   "K1225": {
+    "samples": 8,
+    "structured": 8,
+    "raw_markup": 0,
+    "length": 0,
+    "prompt_tokens": 94150,
+    "completion_tokens_median": 3610.0
+   },
+   "K2158": {
+    "samples": 8,
+    "structured": 8,
+    "raw_markup": 0,
+    "length": 0,
+    "prompt_tokens": 156194,
+    "completion_tokens_median": 3520.0
+   }
+  },
+  "patch140_plus_adapter_fix": {
+   "K1225": {
+    "samples": 8,
+    "structured": 8,
+    "raw_markup": 0,
+    "length": 0,
+    "prompt_tokens": 94514,
+    "completion_tokens_median": 4094.0
+   },
+   "K2158": {
+    "samples": 8,
+    "structured": 8,
+    "raw_markup": 0,
+    "length": 0,
+    "prompt_tokens": 156558,
+    "completion_tokens_median": 3561.5
+   }
+  }
+ },
+ "prefix_reuse_156k": {
+  "note": "agent turn (auto) then the same conversation + handoff prompt under tool_choice none; prompt / cached tokens, TTFT of the second request",
+  "baseline_upstream": {
+   "prompt_tokens": 156195,
+   "cached_tokens": 0,
+   "ttft_s": 69.92
+  },
+  "patch140_grammar_only_renderer_dropped_tools": {
+   "prompt_tokens": 156195,
+   "cached_tokens": 0,
+   "ttft_s": 70.82
+  },
+  "patch140_plus_adapter_fix": {
+   "prompt_tokens": 156433,
+   "cached_tokens": 156032,
+   "ttft_s": 0.46
+  }
+ },
+ "finding": "Upstream main has a second tools-drop for 'none' in the Inkling renderer (_tools_for_choice); serving_chat keeping the tools is not enough on this tree. The Inkling encoding adapter now renders tools passed under 'none' as an automatic turn (serving passes them only with the no-call tag), so the compaction prompt extends the agent turn's prompt.",
+ "short_probe": {
+  "note": "one user turn only a tool can answer (check setup.py, then summarize), 1 bash tool, tool_choice none, T=0.7, max_tokens 4096, 8 samples",
+  "baseline_upstream": {
+   "samples": 8,
+   "call_fragments": 7,
+   "length": 5,
+   "clean_answers": 0
+  },
+  "patch140_plus_adapter_fix": {
+   "samples": 8,
+   "call_fragments": 0,
+   "length": 8,
+   "clean_answers": 0
+  },
+  "reading": "upstream: call fragments in 8 of 8 (7 matched by the counter; sample 0 repeats '{{{{tool_call}}}}'), 5 of them loop to the cap; patched: no fragments, all 8 loop 'I'll inspect the repository...' to the cap (R9700's known remaining case)"
+ },
+ "capabilities_patched": "basic, tool_call, thinking, vision PASS (4/4); video not supported by the checkpoint",
+ "unit_tests": "test_serving_chat.py 212 passed (incl. the patch's test); test_inkling2_tool_choice_none_prefix.py passed; replay: 001+002 on a clean PR-head checkout == working tree, second apply rejected"
+}

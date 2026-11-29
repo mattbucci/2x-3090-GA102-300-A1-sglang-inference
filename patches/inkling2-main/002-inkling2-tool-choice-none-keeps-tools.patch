@@ -1,0 +1,191 @@
+diff --git a/python/sglang/srt/entrypoints/openai/serving_chat.py b/python/sglang/srt/entrypoints/openai/serving_chat.py
+index 2764fbbf25..2b00833611 100644
+--- a/python/sglang/srt/entrypoints/openai/serving_chat.py
++++ b/python/sglang/srt/entrypoints/openai/serving_chat.py
+@@ -1804,6 +1804,13 @@ class OpenAIServingChat(OpenAIServingBase):
+         kimi_k3_tool_grammar = (
+             self.chat_encoding_spec == "kimi_k3" and self.tool_call_parser == "kimi_k3"
+         )
++        if effective_tools and request.tool_choice == "none" and self.tool_call_parser:
++            none_tag = FunctionCallParser.ToolCallParserEnum[
++                self.tool_call_parser
++            ].tool_choice_none_structural_tag()
++            if none_tag is not None and request.tools:
++                tools = [item.model_dump() for item in request.tools]
++                tool_call_constraint = ("structural_tag", none_tag)
+         if effective_tools and request.tool_choice != "none":
+             request.skip_special_tokens = False
+             if not isinstance(request.tool_choice, str):
+diff --git a/python/sglang/srt/entrypoints/openai/serving_inkling.py b/python/sglang/srt/entrypoints/openai/serving_inkling.py
+index 2940c18bce..2061220d21 100644
+--- a/python/sglang/srt/entrypoints/openai/serving_inkling.py
++++ b/python/sglang/srt/entrypoints/openai/serving_inkling.py
+@@ -104,6 +104,11 @@ class InklingChatEncodingAdapter:
+         tool_choice = request.tool_choice
+         if isinstance(tool_choice, ToolChoice):
+             tool_choice = tool_choice.model_dump()
++        if tool_choice == "none" and tools:
++            # [3090 inkling2 / R9700 patch 140] serving passes tools under "none" only
++            # with the no-call structural tag; render them as an automatic turn so the
++            # prompt keeps the agent turns' prefix (the renderer drops tools for "none").
++            tool_choice = "auto"
+         prompt_ids = render_inkling_messages(
+             messages,
+             tools=tools,
+diff --git a/python/sglang/srt/function_call/base_format_detector.py b/python/sglang/srt/function_call/base_format_detector.py
+index 86d11be4f1..5e37094a89 100644
+--- a/python/sglang/srt/function_call/base_format_detector.py
++++ b/python/sglang/srt/function_call/base_format_detector.py
+@@ -367,6 +367,13 @@ class BaseFormatDetector(ABC):
+         constraints and parse the model's native output format instead."""
+         return False
+ 
++    @classmethod
++    def tool_choice_none_structural_tag(cls) -> Optional[StructuralTag]:
++        """A constraint that rules out tool calls. When set, a
++        ``tool_choice="none"`` request keeps its tools in the prompt (the same
++        prefix as its tool turns) and samples under this tag instead."""
++        return None
++
+     @classmethod
+     def parses_without_tools(cls) -> bool:
+         """Return True if tool-call markup is parsed even when a request
+diff --git a/python/sglang/srt/function_call/inkling_detector.py b/python/sglang/srt/function_call/inkling_detector.py
+index b453ca06c5..e44ee2d5bd 100644
+--- a/python/sglang/srt/function_call/inkling_detector.py
++++ b/python/sglang/srt/function_call/inkling_detector.py
+@@ -16,6 +16,8 @@ from sglang.srt.function_call.core_types import (
+ from sglang.srt.parser.inkling_tokenizer import (
+     CONTENT_INVOKE_TOOL_JSON,
+     CONTENT_INVOKE_TOOL_TEXT,
++    CONTENT_TEXT,
++    CONTENT_THINKING,
+     END_MESSAGE,
+     INKLING_CONTROL_TOKENS,
+     INKLING_SPECIAL_TOKEN_IDS,
+@@ -47,6 +49,52 @@ class InklingDetector(BaseFormatDetector):
+         self._stream_call_index = 0
+         self._raw_passthrough = False
+ 
++    @classmethod
++    def tool_choice_none_structural_tag(cls) -> StructuralTag:
++        """Every model message must open with a thinking or text kind.
++
++        A call is decided at the header: ``<|message_model|>`` followed by a
++        tool name. A tool-heavy context with its tools stripped still draws
++        calls, which reach the client as raw markup, and banning only the
++        invoke kinds leaves a headed message the parser drops.
++        """
++        ids = INKLING_SPECIAL_TOKEN_IDS
++        invoke = [ids[CONTENT_INVOKE_TOOL_JSON], ids[CONTENT_INVOKE_TOOL_TEXT]]
++        return StructuralTag.model_validate(
++            {
++                "type": "structural_tag",
++                "format": {
++                    "type": "token_triggered_tags",
++                    "trigger_tokens": [ids[MESSAGE_MODEL]],
++                    "exclude_tokens": invoke,
++                    "tags": [
++                        {
++                            "type": "tag",
++                            "begin": {"type": "token", "token": ids[MESSAGE_MODEL]},
++                            "content": {
++                                "type": "sequence",
++                                "elements": [
++                                    {
++                                        "type": "or",
++                                        "elements": [
++                                            {"type": "token", "token": ids[CONTENT_THINKING]},
++                                            {"type": "token", "token": ids[CONTENT_TEXT]},
++                                        ],
++                                    },
++                                    {
++                                        "type": "any_tokens",
++                                        "exclude_tokens": [ids[END_MESSAGE], ids[MESSAGE_MODEL]]
++                                        + invoke,
++                                    },
++                                ],
++                            },
++                            "end": {"type": "token", "token": ids[END_MESSAGE]},
++                        }
++                    ],
++                },
++            }
++        )
++
+     def has_tool_call(self, text: str) -> bool:
+         return self.bot_token in text or CONTENT_INVOKE_TOOL_TEXT in text
+ 
+diff --git a/test/registered/unit/entrypoints/openai/test_serving_chat.py b/test/registered/unit/entrypoints/openai/test_serving_chat.py
+index 7351d3b743..6f73c8af10 100644
+--- a/test/registered/unit/entrypoints/openai/test_serving_chat.py
++++ b/test/registered/unit/entrypoints/openai/test_serving_chat.py
+@@ -477,6 +477,33 @@ class ServingChatTestCase(CustomTestCase):
+         )
+         self.assertFalse(self.chat._tool_call_parsing_active(declared_none))
+ 
++    def test_tool_choice_none_keeps_inkling_tools_under_a_no_call_grammar(self):
++        """A tool-heavy Inkling context with its tools stripped still draws a call,
++        which reaches the client as raw markup; the tools stay and a grammar rules
++        the call out at the message header."""
++        self.template_manager.chat_template_name = None
++        self.template_manager.jinja_template_content_format = "string"
++        self.tm.tokenizer.apply_chat_template.return_value = [1, 2, 3]
++        tools = [{"type": "function", "function": {"name": "lookup"}}]
++        user = [{"role": "user", "content": "Summarize."}]
++        for parser, keeps in (("hermes", False), ("inkling2", True)):
++            with self.subTest(parser=parser):
++                self.chat.tool_call_parser = parser
++                request = ChatCompletionRequest(
++                    model="x", messages=user, tools=tools, tool_choice="none"
++                )
++                processed = self.chat._process_messages(request, is_multimodal=False)
++                kwargs = self.tm.tokenizer.apply_chat_template.call_args.kwargs
++                self.assertEqual(bool(kwargs.get("tools")), keeps)
++                constraint = processed.tool_call_constraint
++                self.assertEqual(constraint is not None, keeps)
++                if keeps:
++                    self.assertEqual(constraint[0], "structural_tag")
++                    tag = constraint[1].model_dump(by_alias=True)["format"]
++                    self.assertEqual(tag["trigger_tokens"], [200001])
++                    self.assertEqual(sorted(tag["exclude_tokens"]), [200049, 200057])
++                self.assertFalse(self.chat._tool_call_parsing_active(request))
++
+     def test_m3_request_contract_rejects_what_the_template_cannot_honor(self):
+         """The M3 format check requires 400 for these; other models keep accepting them."""
+         weather = {"name": "get_weather", "arguments": "{}"}
+diff --git a/test/test_inkling2_tool_choice_none_prefix.py b/test/test_inkling2_tool_choice_none_prefix.py
+new file mode 100644
+index 0000000000..1cfcaac92c
+--- /dev/null
++++ b/test/test_inkling2_tool_choice_none_prefix.py
+@@ -0,0 +1,29 @@
++"""[3090 inkling2 / R9700 patch 140] A tool_choice="none" compaction keeps the agent turn's prompt as its prefix:
++serving passes the tools (with a no-call grammar) and the Inkling adapter renders them as an automatic turn."""
++from unittest.mock import MagicMock
++
++from sglang.srt.entrypoints.openai.protocol import ChatCompletionRequest
++from sglang.srt.entrypoints.openai.serving_inkling import InklingChatEncodingAdapter
++
++TOOLS = [{"type": "function", "function": {"name": "bash", "description": "Run a command.",
++          "parameters": {"type": "object", "properties": {"command": {"type": "string"}}}}}]
++MSGS = [{"role": "system", "content": "You are a coding agent."}, {"role": "user", "content": "Fix the bug."},
++        {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function",
++         "function": {"name": "bash", "arguments": "{\"command\": \"ls\"}"}}]},
++        {"role": "tool", "tool_call_id": "c1", "content": "a.py b.py"}]
++
++
++def _encode(adapter, messages, tool_choice, tools):
++    request = ChatCompletionRequest(model="x", messages=messages, tools=TOOLS, tool_choice=tool_choice)
++    return adapter.encode_messages(messages=[dict(m) for m in messages], request=request, tools=tools,
++                                   thinking=True, image_data=[])
++
++
++def test_none_with_kept_tools_extends_the_agent_turn_prompt():
++    adapter = InklingChatEncodingAdapter(tokenizer=None, reasoning_parser="inkling", tool_call_parser="inkling2",
++                                         chat_hooks=MagicMock(), spec="inkling2")
++    agent = _encode(adapter, MSGS, "auto", TOOLS)
++    compaction = _encode(adapter, MSGS + [{"role": "user", "content": "Write a handoff."}], "none", TOOLS)
++    assert compaction[: len(agent)] == agent
++    dropped = _encode(adapter, MSGS + [{"role": "user", "content": "Write a handoff."}], "none", None)
++    assert dropped[: len(agent)] != agent
