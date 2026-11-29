@@ -7,16 +7,52 @@ Ampere, with one Triton launch each. 005 is R9700 patch 146 (DSpark no-draft tie
 
 ## Decode and cold TTFT (natural prompts, 256-token outputs, cache flushed per point)
 
-| ctx (actual) | plain, torch fallbacks | plain, Triton | DSpark, torch fallbacks | DSpark, Triton | R9700 (plain / DSpark) |
+| ctx (actual) | plain, torch fallbacks | plain, Triton + fused prologue | DSpark, torch fallbacks | DSpark, Triton + fused prologue | R9700 (plain / DSpark) |
 |---|---|---|---|---|---|
-| 1K (932) | 64.9 | **108.5** | 199.7 | **307.4** | 80.0 / 125.2 (27 tokens) |
-| 32K (32,147) | 61.6 | **100.1** | 111.7 | **152.8** | |
-| 131K (134,095) | 53.8 | **80.3** | 95.8 | **111.8** | |
-| 250K (253,134) | 46.6 | **65.0** | 83.7 | **111.2** | 51.9 / 70.5 (237K) |
+| 1K (932) | 64.9 | **120.4** | 199.7 | **326.4** | 80.0 / 125.2 (27 tokens) |
+| 32K (32,147) | 61.6 | **110.1** | 111.7 | **152.6** | |
+| 131K (134,095) | 53.8 | **86.8** | 95.8 | **132.5** | |
+| 250K (253,134) | 46.6 | **69.1** | 83.7 | **95.5** | 51.9 / 70.5 (237K) |
 
-Cold TTFT, torch → Triton: 7.2 → 5.4 s at 32K, 42.4 → 29.9 s at 131K, 108.4 → 59.4 s at 250K; mean accept length
-3.73 → 3.96. The torch-fallback columns on upstream main match the PR tree's receipts of 2026-11-28 within 1 %.
-Receipts `plain.json`, `dspark.json`, `triton-plain.json`, `triton-dspark.json`.
+Cold TTFT, torch → Triton: 7.2 → 5.5 s at 32K, 42.4 → 35.2 s at 131K, 108.4 → 94.3 s at 250K. Receipts `plain.json`,
+`dspark.json` (torch fallbacks), `fused-plain-cold.json`, `fused-dspark-cold.json`, `fused-ab-cold.log`.
+
+**Correction.** The first Triton receipts (`triton-plain.json`, `triton-dspark.json`) and the first fused-decode run
+were taken on servers started with `--admin-api-key` (for the profiler). Those servers rejected the bench's
+`/flush_cache`, so the 131K point reused 32,128 cached tokens and the 250K point 134,080: their TTFT (29.9 s, 59.4 s)
+is a partial cache hit, and their DSpark samples follow a different accepted path. `bench_long_context.py` now raises
+when the flush is rejected and takes `ADMIN_API_KEY`. Plain decode is the same either way.
+
+## Fused prologue (rounds 2 and 3)
+
+Upstream's one-kernel `_decode_prologue` replaces about 10 launches per layer visit. Round 2 used it for decode;
+round 3 also for the DSpark target verify. Same session, cold, every verify cycle logged, each arm run twice with
+identical results (`fused-ab-cold.log`):
+
+| ctx | decode only: tok/s, tokens a cycle, cycle | decode + verify: tok/s, tokens a cycle, cycle |
+|---|---|---|
+| 1K | 325.5, 5.02, 15.4 ms | 326.3, 4.83, 14.8 ms |
+| 32K | 145.6, 2.46, 16.9 ms | 152.5, 2.44, 16.0 ms |
+| 131K | 122.3, 2.46, 20.1 ms | 132.3, 2.59, 19.5 ms |
+| 250K | 100.3, 2.46, 24.6 ms | 95.5, 2.29, 23.9 ms |
+
+The verify prologue saves 0.6 to 0.9 ms a cycle at every depth. The tok/s of one 256-token sample also moves with
+the accepted path (the fused kernel rounds differently): 99 against 104 cycles at 131K, 112 against 104 at 250K.
+Over HumanEval-30 the acceptance is the same: 4.31 against 4.31 tokens a cycle on the 14 problems of similar
+length, 4.27 against 4.20 per problem over all 30 (round 3 higher on 12). Gate on the verify build: capabilities
+4/4, HumanEval 29/30, MMLU 52/57, needle 6/6, 256K reasoning 9/9 (`fused-gate.log`,
+`benchmarks/quality/*inkling2-mini-fuse3-2026-11-29.json`).
+
+## Slots and KV dtype (DSpark, window ratio 0.25, prefill graphs off)
+
+| KV | slots | full pool (tokens) | window pool | free after capture |
+|---|---|---|---|---|
+| bf16 | 8 / 16 / 24 / 32 | 192,810 / 189,957 / 187,105 / 184,609 | 48,202 to 46,152 | 4.07 to 2.16 GB |
+| fp8 e5m2 | 16 / 32 | 379,915 / 369,218 | 94,978 / 92,304 | 3.52 / 2.14 GB |
+
+Patch 003's prefill graphs assume one slot (capture fails with more), so multi-slot boots disable them. fp8 e5m2
+at one slot (fused decode build): 293.5 / 156.7 / 128.3 / 103.1 tok/s, cold TTFT 7.6 / 37.9 / 103.4 s, HumanEval
+29/30, MMLU 54/57, needle 6/6, reasoning 9/9 (`fp8-e5m2-dspark-cold.json`, `slot-pool-sweep.log`).
 
 ## Where the step went (plain decode at 1K, 12 steps, rank 0, `profiles/`)
 
@@ -24,6 +60,7 @@ Receipts `plain.json`, `dspark.json`, `triton-plain.json`, `triton-dspark.json`.
 |---|---|---|---|
 | torch fallbacks | 6,489 | 15.9 ms | 6,263 launches, 11.6 ms |
 | Triton kernels | 2,165 | 9.4 ms | |
+| + fused decode prologue | 1,497 | | |
 
 A layer visit (48 a token) issued 144 kernels: each fallback call expanded to 9 to 25 small torch ops (casts,
 squares, means, rsqrt, einsum, softmax, copies). The weight-reading kernels (Marlin MoE 1.7 ms, the LM head's 0.53 ms

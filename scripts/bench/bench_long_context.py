@@ -105,10 +105,14 @@ def run_natural(base_url, model, input_len, output_len, flush=True):
     from the server's own token count when the window overflows). Fresh prefill: the
     radix cache is flushed first. Returns the same metric keys as run_bench."""
     if flush:
-        try:
-            requests.post(f"{base_url}/flush_cache", timeout=30, headers=AUTH)
-        except Exception:
-            pass
+        # A server started with --admin-api-key rejects an unauthenticated flush; the point then reuses the previous
+        # point's prefix and its TTFT is a cache hit. ADMIN_API_KEY supplies the key; a failed flush is an error.
+        admin = os.environ.get("ADMIN_API_KEY")
+        headers = {"Authorization": f"Bearer {admin}"} if admin else AUTH
+        code = requests.post(f"{base_url}/flush_cache", timeout=30, headers=headers).status_code
+        if code != 200:
+            raise RuntimeError(f"/flush_cache returned HTTP {code}: the point would not be a fresh prefill "
+                               "(set ADMIN_API_KEY for a server started with --admin-api-key)")
     url = f"{base_url}/v1/chat/completions"
     for _attempt in range(4):
         body = {"model": model, "messages": [{"role": "user", "content": _natural_prompt(input_len, _NATURAL["cpt"])}],

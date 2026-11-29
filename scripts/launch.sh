@@ -765,8 +765,8 @@ apply_preset() {
             # sglang-main-1129 (rollback: INKLING_ENV=sglang-main, the PR-51926 tree); the v0.5.23
             # production tree has no Inkling 2 (issue #32).
             #  * triton attention: the port's rel-bias Triton kernels replace FA4; Triton norm / clip /
-            #    attention-residual kernels replace the CuTe-DSL ones (6,489 -> 2,165 kernels a step).
-            #  * decode CUDA graphs (108 -> 65 tok/s 1K -> 250K); full prefill graphs for <=256-token
+            #    attention-residual kernels replace the CuTe-DSL ones (6,489 -> 1,497 kernels a step with the fused prologue).
+            #  * decode CUDA graphs (120 -> 69 tok/s 1K -> 250K); full prefill graphs for <=256-token
             #    extends (patch 003): follow-up first token 194 -> 84 ms @10K, 209 -> 116 ms @63K.
             #  * --enable-multimodal: upstream leaves Inkling 2 text-only by default.
             ENV_NAME="${INKLING_ENV:-sglang-main-1129}"
@@ -782,8 +782,8 @@ apply_preset() {
             # SPEC_DECODE default ON (SPEC_DECODE=0 opts out): DSpark with intuit/Inkling-2-Mini-dspark (rev 826a1be,
             # 606 MB bf16, Apache-2.0), a retrained draft of the bundled mtp.safetensors' architecture (mean accept
             # 3.43 vs 2.82 here). Patch 004 runs the draft on the Triton backend; its block attention and the
-            # target verify go through the split-KV kernel (patch 001). Natural-prompt decode 108.5 / 100.1 / 80.3 /
-            # 65.0 -> 307.4 / 152.8 / 111.8 / 111.2 tok/s at 1K / 32K / 131K / 250K. The draft's pool costs ~80K
+            # target verify go through the split-KV kernel (patch 001). Natural-prompt decode 120.4 / 110.1 / 86.8 /
+            # 69.1 -> 326.4 / 152.6 / 132.5 / 95.5 tok/s at 1K / 32K / 131K / 250K. The draft's pool costs ~80K
             # tokens: MEM 0.82 keeps the 262K window. A cold inductor cache compiles the sampled-acceptance path on
             # the first sampled request (~2 min, then cached). Receipts benchmarks/inkling2/upstream-main-2026-11-29/.
             if [[ "${SPEC_DECODE:-1}" != "0" ]]; then

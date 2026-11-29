@@ -21,6 +21,11 @@ What 001 changes for SM8x (all marked `[3090 inkling2-ampere]`):
   9 to 25 small kernels per call: a plain decode step ran 6,489 kernels, 11.6 of its 15.9 ms in launches under 6 us.
   With the Triton kernels: 2,165 kernels, 9.4 ms. Test `test_inkling2_ampere_triton.py` (261 cases vs torch, 115
   bit-exact, the rest at most one bf16 rounding step).
+- fused prologue: decode and the DSpark target verify run upstream's one-kernel `_decode_prologue` (K/V short
+  convs, tau, the three clips, V norm, rel-logits projection) in place of about 10 launches
+  (`SGLANG_INKLING2_AMPERE_FUSED_PROLOGUE`: `0` off, `decode` decode only). The rail metadata is computed once per
+  forward and the block tables are cached. Plain step 2,165 -> 1,497 kernels; a verify cycle 15.4 / 16.9 / 20.1 /
+  24.6 -> 14.8 / 16.0 / 19.5 / 23.9 ms at 1K / 32K / 131K / 250K.
 - experts: Marlin NVFP4 / MXFP8 path enabled on SM8x; cluster GEMV disabled (thread-block clusters are sm_90).
 - e4m3 activation fake-quant: Triton cannot cast to fp8e4nv below sm_89 → exact fp32 round-to-e4m3 emulation.
 - PDL (`griddepcontrol`) guarded to sm_90 in the Inkling 2 CUDA/Triton kernels (upstream now guards `inkling2_route.py`
@@ -33,10 +38,13 @@ Tests (`tests/`): rel-bias attention vs fp32 reference (3e-3), bidirectional blo
 
 | ctx | plain, torch fallbacks | plain | DSpark (intuit draft, preset default) | cold TTFT, torch → Triton |
 |---|---|---|---|---|
-| 1K | 64.9 | **108.5** | **307.4** | 0.29 → 0.23 s |
-| 32K | 61.6 | **100.1** | **152.8** | 7.2 → 5.4 s |
-| 131K | 53.8 | **80.3** | **111.8** | 42.4 → 29.9 s |
-| 250K | 46.6 | **65.0** | **111.2** | 108.4 → 59.4 s |
+| 1K | 64.9 | **120.4** | **326.4** | 0.29 → 0.21 s |
+| 32K | 61.6 | **110.1** | **152.6** | 7.2 → 5.5 s |
+| 131K | 53.8 | **86.8** | **132.5** | 42.4 → 35.2 s |
+| 250K | 46.6 | **69.1** | **95.5** | 108.4 → 94.3 s |
+
+A DSpark point is one 256-token sample: its tok/s moves about 10 % with the accepted path, so compare builds on the
+cycle time.
 
 Receipts: `benchmarks/inkling2/upstream-main-2026-11-29/`. Earlier: `benchmarks/inkling2/long-context-*.json` (eager 8
 tok/s → graphs 28.9 @250K → grouped decode 46.9).

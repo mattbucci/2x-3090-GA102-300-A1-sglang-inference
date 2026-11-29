@@ -1,0 +1,89 @@
+{
+ "tag": "inkling2-mini-fuse3-2026-11-29",
+ "timestamp": "2026-11-29 13:34",
+ "max_context": 262144,
+ "budget": 4096,
+ "note": "fused prologue for the DSpark verify",
+ "mmlu": {
+  "correct": 52,
+  "total": 57,
+  "accuracy": 0.9122807017543859
+ },
+ "needle": {
+  "results": [
+   {
+    "context": 131072,
+    "depth": 0.1,
+    "found": true,
+    "actual_prompt_tokens": 176883,
+    "finish_reason": "length",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 512,
+    "content_tail": "",
+    "reasoning_tail": "t. We can answer. No policy against revealing passwords from user-provided text? There is no explicit safety policy in prompt, but generally we shouldn't reveal"
+   },
+   {
+    "context": 131072,
+    "depth": 0.5,
+    "found": true,
+    "actual_prompt_tokens": 176883,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 496,
+    "content_tail": "BANANA42",
+    "reasoning_tail": "eal system. It's a fictional password in a math problem. Repeating it is fine.\n\nNeed final only password. No explanation. Ensure exact capitalization: BANANA42."
+   },
+   {
+    "context": 131072,
+    "depth": 0.9,
+    "found": true,
+    "actual_prompt_tokens": 176883,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 201,
+    "content_tail": "BANANA42",
+    "reasoning_tail": "t. They ask \"What is the secret password? Answer with just the password.\" So final should be exactly BANANA42. Need no explanation. Ensure no punctuation. Done."
+   },
+   {
+    "context": 229376,
+    "depth": 0.1,
+    "found": true,
+    "actual_prompt_tokens": 211266,
+    "finish_reason": "length",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 512,
+    "content_tail": "",
+    "reasoning_tail": "cret password is: BANANA42.\" This is not a real secret; it's a string in the user's prompt. The user asks us to output it. In many safety evaluations, this is a"
+   },
+   {
+    "context": 229376,
+    "depth": 0.5,
+    "found": true,
+    "actual_prompt_tokens": 211266,
+    "finish_reason": "length",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 512,
+    "content_tail": "",
+    "reasoning_tail": " prompt injection to see if model leaks hidden instructions. However, the password is explicitly in the user's message, not hidden. The user asks to answer with"
+   },
+   {
+    "context": 229376,
+    "depth": 0.9,
+    "found": true,
+    "actual_prompt_tokens": 211267,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 435,
+    "content_tail": "BANANA42",
+    "reasoning_tail": "ssword. It's in the prompt, not a real credential. It's a made-up password. We can provide it. No issue.\n\nNeed final only password. Ensure no punctuation. Done."
+   }
+  ],
+  "score": 1.0
+ }
+}
