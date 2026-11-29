@@ -777,6 +777,19 @@ apply_preset() {
             REASONING="--reasoning-parser inkling"
             CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill full --cuda-graph-bs-prefill 1 2 4 8 16 32 64 128 256 --cuda-graph-max-bs-prefill 1"
             EXTRA_ARGS="${EXTRA_ARGS:-} --attention-backend triton --tool-call-parser inkling2 --enable-multimodal"
+            # SPEC_DECODE default ON (SPEC_DECODE=0 opts out): DSpark with intuit/Inkling-2-Mini-dspark (rev 826a1be,
+            # 606 MB bf16, Apache-2.0), a retrained draft of the bundled mtp.safetensors' architecture (mean accept
+            # 3.43 vs 2.82 here). Patch 004 runs the draft on the Triton backend; its block attention and the
+            # target verify go through the split-KV kernel (patch 001). Natural-prompt decode 64.9 / 62.2 / 54.2 /
+            # 46.8 -> 199.7 / 111.4 / 95.4 / 83.6 tok/s at 1K / 32K / 131K / 250K. The draft's pool costs ~80K
+            # tokens: MEM 0.82 keeps the 262K window. A cold inductor cache compiles the sampled-acceptance path on
+            # the first sampled request (~2 min, then cached). Receipts benchmarks/inkling2/dspark-2026-11-28/.
+            if [[ "${SPEC_DECODE:-1}" != "0" ]]; then
+                INK_DRAFT="${INK_DRAFT:-$MODELS_DIR/hf-3rdparty/Inkling-2-Mini-dspark-intuit}"
+                [[ -f "$INK_DRAFT/mtp.safetensors" ]] || { echo "ERROR: inkling2-mini SPEC_DECODE: DSpark draft not found at $INK_DRAFT (download intuit/Inkling-2-Mini-dspark there, or SPEC_DECODE=0)" >&2; exit 1; }
+                MEM="${_ENV_MEM:-0.82}"
+                EXTRA_ARGS="$EXTRA_ARGS --speculative-algorithm DSPARK --speculative-draft-model-path $INK_DRAFT"
+            fi
             ;;
         flint)
             # RecursiveSI/flint (FlintForCausalLM, 2026-10): 49-layer MoE, 256

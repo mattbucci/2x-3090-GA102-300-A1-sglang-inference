@@ -1,0 +1,38 @@
+diff --git a/python/sglang/srt/models/inkling2_mtp.py b/python/sglang/srt/models/inkling2_mtp.py
+index 19fdd51e74..6cfdb29eb6 100644
+--- a/python/sglang/srt/models/inkling2_mtp.py
++++ b/python/sglang/srt/models/inkling2_mtp.py
+@@ -159,6 +159,15 @@ class Inkling2ForConditionalGenerationMTP(DSparkDraftModel):
+             )
+             attn.k_norm_ctx = RMSNorm(attn.head_dim, eps=eps)
+             layer.dflare_norm = RMSNorm(hidden, eps=eps)
++        from sglang.kernels.ops.inkling2_ampere import use_ampere_fallbacks
++
++        if use_ampere_fallbacks():  # [3090 inkling2-ampere] split-KV bidirectional draft attention (no FA4)
++            import types
++
++            from sglang.srt.models.inkling_common.inkling2_attn_ampere import ampere_draft_attention_forward
++
++            for layer in self.layers:
++                layer.self_attn.attn.forward = types.MethodType(ampere_draft_attention_forward, layer.self_attn.attn)
+ 
+     def set_block_size(self, block_size):
+         if block_size != self.block_size:
+diff --git a/python/sglang/srt/speculative/inkling2_mtp_worker.py b/python/sglang/srt/speculative/inkling2_mtp_worker.py
+index 87a024167e..b0af3bd5da 100644
+--- a/python/sglang/srt/speculative/inkling2_mtp_worker.py
++++ b/python/sglang/srt/speculative/inkling2_mtp_worker.py
+@@ -63,7 +63,12 @@ class Inkling2MTPWorker(DSparkWorkerV2):
+     def init_attention_backends(self):
+         super().init_attention_backends()
+         draft_runner = self.draft_model_runner
+-        if (
++        from sglang.kernels.ops.inkling2_ampere import use_ampere_fallbacks
++
++        # [3090 inkling2-ampere] no FA4 below SM90: the draft runs on the Triton backend, bidirectional
++        # (ENCODER_ONLY) with per-query sliding windows instead of FA4's block-anchored ones -- a draft
++        # approximation (up to block-1 fewer context keys for later block rows); verify keeps outputs exact.
++        if not use_ampere_fallbacks() and (
+             draft_runner.prefill_attention_backend_str != "fa4"
+             or draft_runner.decode_attention_backend_str != "fa4"
+         ):

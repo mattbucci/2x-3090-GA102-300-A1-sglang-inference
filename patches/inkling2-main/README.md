@@ -2,19 +2,23 @@
 
 Base: upstream SGLang PR sgl-project/sglang#51926 (Inkling-2-Mini, SM90/SM100/SM120 only), head `9c64454bba`,
 in a separate tree `/data/sglang-main-inkling` + env `sglang-main` (production stays on v0.5.23). Apply in order with
-`git -C /data/sglang-main-inkling apply patches/inkling2-main/001-inkling2-ampere-sm86.patch patches/inkling2-main/002-inkling2-tool-choice-none-keeps-tools.patch patches/inkling2-main/003-inkling2-prefill-graph-triton.patch`.
+`git -C /data/sglang-main-inkling apply patches/inkling2-main/001-inkling2-ampere-sm86.patch patches/inkling2-main/002-inkling2-tool-choice-none-keeps-tools.patch patches/inkling2-main/003-inkling2-prefill-graph-triton.patch patches/inkling2-main/004-inkling2-dspark-ampere.patch`.
 
 What 001 changes for SM8x (all marked `[3090 inkling2-ampere]`):
 - attention: no FA4 (grouped-head decode + extend kernels: each K/V tile serves the KV head's 3 query heads; decode tables built on device so decode CUDA graphs capture; extend reads the cached prefix through the KV rail and the chunk's own K/V through its write locations, so a single-request extend needs no host sync or rail rebuild — the precondition for capturing prefill graphs) → `inkling2_attn_ampere.py` writes K/V through the Triton backend (window sub-pool aware) and runs
   `inkling2_rel_bias_ampere.py` (split-KV paged attention with the compact relative bias, SWA window, GQA; returns o + LSE
   for the existing gate/sink epilogue).
+- extend tiles are 32 (token × query-head) rows: the 64- and 128-row tiles spill registers on GA102 (4× slower
+  for an 8-token verify, 1.7× for a 4096-token chunk at a 245K prefix). Cold TTFT 54.3 → 42.0 s at 131K and
+  149.5 → 107.3 s at 250K. An extend that fills ≤ 8 (row block, KV head) programs splits like decode (48 / 8).
+  Target verify (spec) reads seq_lens up to the committed prefix; a `bidir` mode serves the DSpark draft (see 004).
 - CuTe-DSL rms_norm / qk_l2_clip / attn_res → torch fallbacks (`kernels/ops/inkling2_ampere.py`).
 - experts: Marlin NVFP4 / MXFP8 path enabled on SM8x; cluster GEMV disabled (thread-block clusters are sm_90).
 - e4m3 activation fake-quant: Triton cannot cast to fp8e4nv below sm_89 → exact fp32 round-to-e4m3 emulation.
 - PDL (`griddepcontrol`) guarded to sm_90 in the Inkling 2 CUDA/Triton kernels; no NVLink multicast → group all-reduce.
 - vision attention: per-image SDPA on CUDA below SM90.
 
-Tests (`tests/`): rel-bias attention vs fp32 reference (3e-3), two-source extend incl. the fixed-grid mode (bf16 on GPU 2.3e-3; fp32 interpreter 4.8e-7), Marlin GEMM vs dequant (3.4e-3), e4m3 rounding bit-exact.
+Tests (`tests/`): rel-bias attention vs fp32 reference (3e-3), bidirectional block mode (fp32 4.4e-7), two-source extend incl. the fixed-grid mode (bf16 on GPU 2.3e-3; fp32 interpreter 4.8e-7), Marlin GEMM vs dequant (3.4e-3), e4m3 rounding bit-exact.
 
 ## Results (2x3090, TP=2, 256K context, decode CUDA graphs, natural prompts, single user)
 
@@ -26,6 +30,31 @@ Tests (`tests/`): rel-bias attention vs fp32 reference (3e-3), two-source extend
 | 250K | 46.9 | 153 s |
 
 Receipts: `benchmarks/inkling2/long-context-*.json` (eager 8 tok/s → graphs 28.9 @250K → grouped decode 46.9; prefill 216 → 153 s @250K).
+
+## 004: DSpark speculative decoding on Ampere
+
+Upstream's `Inkling2MTPWorker` requires FA4 for the draft, whose sliding layers use FA4's block-anchored window.
+004 lets the draft run on the Triton backend below SM90. Each draft `RadixAttention` instance is bound to
+`ampere_draft_attention_forward`: the bidirectional block pass through 001's split-KV kernel in `bidir` mode, with
+no causal mask, every block row seeing the whole range, and a window starting `window + 1` positions before the
+block (FA4's rule). The draft forward is a `TARGET_VERIFY` batch, so it takes the same path as the target verify.
+Triton's own extend kernel has no split-KV and took 16.5 ms a cycle at a 245K prefix (12 programs).
+
+Drafts: the bundled `mtp.safetensors` (`--speculative-algorithm DSPARK`) and `intuit/Inkling-2-Mini-dspark`
+(rev 826a1be, same architecture, retrained; `--speculative-draft-model-path`). Natural prompts, 256-token outputs,
+same-day plain arm (tok/s):
+
+| ctx | plain | bundled | intuit (preset default) |
+|---|---|---|---|
+| 1K | 64.9 | 180.0 | **199.7** |
+| 32K | 62.2 | 91.7 | **111.4** |
+| 131K | 54.2 | 82.5 | **95.4** |
+| 250K | 46.8 | 63.5 | **83.6** |
+
+Mean accept length 3.43 (intuit) vs 2.82 (bundled). Before the kernel fixes, the bundled draft lost to plain
+past ~100K (32.7 tok/s at 250K): a 245K profile put 47 % of the cycle in the verify kernel's 64-row tile and
+22 % in Triton's unsplit extend kernel for the draft. The draft's pool costs ~80K tokens, so the preset raises
+MEM to 0.82 to keep the 262K window. Receipts `benchmarks/inkling2/dspark-2026-11-28/`.
 
 ## 003: prefill CUDA graphs on the Triton backend
 

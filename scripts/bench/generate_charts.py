@@ -481,9 +481,9 @@ def make_specdec_comparison_chart():
     ax.tick_params(axis="y", length=0)
     ax.tick_params(axis="x", top=True, labeltop=True)
     ax.set_xlabel("tok/s (single user, M=1)")
-    ax.set_title("Speculative decoding — plain AWQ vs + draft, single-user decode (TP=2)",
+    ax.set_title("Speculative decoding — plain vs + draft, single-user decode (TP=2)",
                  fontsize=13, fontweight="bold", pad=10)
-    ax.legend(handles=[Patch(facecolor=PLAIN, label="AWQ int4, no draft"),
+    ax.legend(handles=[Patch(facecolor=PLAIN, label="no draft (AWQ int4; Inkling: vendor NVFP4)"),
                        Patch(facecolor=SPEC, label="+ draft (speculative decoding)")],
               loc="lower right", framealpha=0.5, edgecolor="#30363d", facecolor="#161b22", fontsize=9)
     ax.grid(True, axis="x", linestyle="--")

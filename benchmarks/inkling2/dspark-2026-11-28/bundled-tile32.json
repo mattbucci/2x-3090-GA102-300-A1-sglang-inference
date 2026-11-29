@@ -1,0 +1,49 @@
+{
+  "model": "inkling2-mini-bundled",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-11-28 21:31:50",
+  "output_tokens": 256,
+  "max_total_num_tokens": 257987,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 932,
+      "ttft_ms": 1955.87,
+      "tpot_ms": 5.55,
+      "throughput": 75.91,
+      "tok_per_sec": 180.0,
+      "completion_tokens": 256,
+      "depth_shortfall": true
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32147,
+      "ttft_ms": 8808.63,
+      "tpot_ms": 10.9,
+      "throughput": 22.09,
+      "tok_per_sec": 91.7,
+      "completion_tokens": 256
+    },
+    {
+      "context": 131072,
+      "actual_input_tokens": 134095,
+      "ttft_ms": 42171.19,
+      "tpot_ms": 12.12,
+      "throughput": 5.66,
+      "tok_per_sec": 82.5,
+      "completion_tokens": 256
+    },
+    {
+      "context": 250000,
+      "actual_input_tokens": 253134,
+      "ttft_ms": 108035.38,
+      "tpot_ms": 15.74,
+      "throughput": 2.28,
+      "tok_per_sec": 63.5,
+      "completion_tokens": 256
+    }
+  ]
+}
