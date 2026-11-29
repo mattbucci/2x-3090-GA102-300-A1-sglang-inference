@@ -62,8 +62,10 @@ Method:
 - The endpoint is single-session-safe at MAX_RUNNING 1. A side request waits for the deep turn and costs it nothing.
 - Keep the deep context plus the largest side request under the KV pool. Past it, a hybrid model (gemma4-31b,
   Inkling) loses the whole cached conversation: a 107 to 285 s re-prefill.
-- Don't raise max-running for agent side calls. It answers them sooner, but freezes the deep stream for each one's
-  whole prefill (11.8 s per 32K on gemma4-31b).
+- For one deep session, don't raise max-running for its side calls. It answers them sooner, but freezes the deep
+  stream for each one's whole prefill (11.8 s per 32K on gemma4-31b).
+- Agent teams are a different workload: many omp subagents at 35 to 60K tokens each, running at once. R9700's
+  fan-out guide serves those from Inkling with 32 slots (`evals/fanout`); one slot queues every subagent.
 
 Not run: step 8's 059 top-k cell. gemma4-31b has shipped the MTP draft since 2026-11-16, and the top-k hook is no
 longer its production configuration.
