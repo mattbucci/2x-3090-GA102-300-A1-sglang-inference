@@ -326,11 +326,15 @@ def needle_eval(url, lengths=[1024, 4096, 16384, 65536], depths=(0.1, 0.5, 0.9),
                     err = None
                     break
                 err = str((r.get("error") or {}).get("message", r.get("error", r)))[:300] if isinstance(r, dict) else str(r)[:300]
-                # two server wordings: "The input (N tokens) is longer than the model's context length (L tokens)"
-                # and "Requested token count exceeds the model's maximum context length of L tokens. You requested
-                # a total of T tokens: N tokens from the input messages and B tokens for the completion."
-                m = re.search(r"input \((\d+) tokens\)", err) or re.search(r"(\d+) tokens from the input", err)
-                lim = re.search(r"context length(?: of)? \(?(\d+) tokens", err)
+                # server wordings: "The input (N tokens) is longer than the model's context length (L tokens)",
+                # "Requested token count exceeds the model's maximum context length of L tokens. You requested
+                # a total of T tokens: N tokens from the input messages and B tokens for the completion.", and
+                # upstream main (2026-11): "Input length (N tokens) exceeds the maximum allowed length (M tokens).
+                # This model's maximum context length is M tokens on this server."
+                m = (re.search(r"[Ii]nput (?:length )?\((\d+) tokens\)", err)
+                     or re.search(r"(\d+) tokens from the input", err))
+                lim = (re.search(r"context length(?: of| is)? \(?(\d+) tokens", err)
+                       or re.search(r"maximum allowed length \((\d+) tokens\)", err))
                 if not m:
                     break
                 target = ctx

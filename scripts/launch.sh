@@ -760,14 +760,16 @@ apply_preset() {
             # 26.4B / 3.4B-active MoE (128 experts top-8), layers 6-17 looped x3, 20 SWA(1024) +
             # 4 global layers with a compact relative bias + per-token sinks, text + image.
             # Shipped checkpoint only: NVFP4 / MXFP8 experts (ModelOpt), BF16 elsewhere.
-            # Runs on UPSTREAM MAIN + PR 51926 (Mini support, Hopper/Blackwell only) with our
-            # Ampere port patches/inkling2-main/001 -- tree /data/sglang-main-inkling, env
-            # sglang-main; the v0.5.23 production tree has no Inkling 2 (issue #32).
-            #  * triton attention: the port's rel-bias Triton kernels replace FA4.
-            #  * decode CUDA graphs (65 -> 47 tok/s 1K -> 250K); full prefill graphs for <=256-token
+            # Runs on UPSTREAM MAIN 884b0b9 (Inkling native, Hopper/Blackwell only) with our Ampere
+            # port patches/inkling2-main/001-005 -- worktree /home/letsrtfm/sglang-main-1129, env
+            # sglang-main-1129 (rollback: INKLING_ENV=sglang-main, the PR-51926 tree); the v0.5.23
+            # production tree has no Inkling 2 (issue #32).
+            #  * triton attention: the port's rel-bias Triton kernels replace FA4; Triton norm / clip /
+            #    attention-residual kernels replace the CuTe-DSL ones (6,489 -> 2,165 kernels a step).
+            #  * decode CUDA graphs (108 -> 65 tok/s 1K -> 250K); full prefill graphs for <=256-token
             #    extends (patch 003): follow-up first token 194 -> 84 ms @10K, 209 -> 116 ms @63K.
             #  * --enable-multimodal: upstream leaves Inkling 2 text-only by default.
-            ENV_NAME="${INKLING_ENV:-sglang-main}"
+            ENV_NAME="${INKLING_ENV:-sglang-main-1129}"
             MODEL="${MODEL:-$MODELS_DIR/hf-3rdparty/Inkling-2-Mini}"
             QUANT=""
             DTYPE="${_ENV_DTYPE:-bfloat16}"
@@ -780,15 +782,23 @@ apply_preset() {
             # SPEC_DECODE default ON (SPEC_DECODE=0 opts out): DSpark with intuit/Inkling-2-Mini-dspark (rev 826a1be,
             # 606 MB bf16, Apache-2.0), a retrained draft of the bundled mtp.safetensors' architecture (mean accept
             # 3.43 vs 2.82 here). Patch 004 runs the draft on the Triton backend; its block attention and the
-            # target verify go through the split-KV kernel (patch 001). Natural-prompt decode 64.9 / 62.2 / 54.2 /
-            # 46.8 -> 199.7 / 111.4 / 95.4 / 83.6 tok/s at 1K / 32K / 131K / 250K. The draft's pool costs ~80K
+            # target verify go through the split-KV kernel (patch 001). Natural-prompt decode 108.5 / 100.1 / 80.3 /
+            # 65.0 -> 307.4 / 152.8 / 111.8 / 111.2 tok/s at 1K / 32K / 131K / 250K. The draft's pool costs ~80K
             # tokens: MEM 0.82 keeps the 262K window. A cold inductor cache compiles the sampled-acceptance path on
-            # the first sampled request (~2 min, then cached). Receipts benchmarks/inkling2/dspark-2026-11-28/.
+            # the first sampled request (~2 min, then cached). Receipts benchmarks/inkling2/upstream-main-2026-11-29/.
             if [[ "${SPEC_DECODE:-1}" != "0" ]]; then
                 INK_DRAFT="${INK_DRAFT:-$MODELS_DIR/hf-3rdparty/Inkling-2-Mini-dspark-intuit}"
                 [[ -f "$INK_DRAFT/mtp.safetensors" ]] || { echo "ERROR: inkling2-mini SPEC_DECODE: DSpark draft not found at $INK_DRAFT (download intuit/Inkling-2-Mini-dspark there, or SPEC_DECODE=0)" >&2; exit 1; }
                 MEM="${_ENV_MEM:-0.82}"
                 EXTRA_ARGS="$EXTRA_ARGS --speculative-algorithm DSPARK --speculative-draft-model-path $INK_DRAFT"
+                # Patch 005 (R9700 146) no-draft tier, for multi-slot serving (MAX_RUNNING 1 never reaches it):
+                # INKLING_ADAPTIVE=1 verifies the bonus token only from 24 requests (the GA102 boundary; DSpark beats
+                # plain through 12); any other value passes through as the adaptive config (JSON or a path).
+                case "${INKLING_ADAPTIVE:-0}" in
+                    0) ;;
+                    1) export SGLANG_RDNA4_DSPARK_ADAPTIVE='{"1":{"candidate_steps":[7]},"24":{"candidate_steps":[0]}}' ;;
+                    *) export SGLANG_RDNA4_DSPARK_ADAPTIVE="$INKLING_ADAPTIVE" ;;
+                esac
             fi
             ;;
         flint)

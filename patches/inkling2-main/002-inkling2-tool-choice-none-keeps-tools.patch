@@ -1,8 +1,8 @@
 diff --git a/python/sglang/srt/entrypoints/openai/serving_chat.py b/python/sglang/srt/entrypoints/openai/serving_chat.py
-index 2764fbbf25..2b00833611 100644
+index b53d9ab1b4..c10785badd 100644
 --- a/python/sglang/srt/entrypoints/openai/serving_chat.py
 +++ b/python/sglang/srt/entrypoints/openai/serving_chat.py
-@@ -1804,6 +1804,13 @@ class OpenAIServingChat(OpenAIServingBase):
+@@ -1795,6 +1795,13 @@ class OpenAIServingChat(OpenAIServingBase):
          kimi_k3_tool_grammar = (
              self.chat_encoding_spec == "kimi_k3" and self.tool_call_parser == "kimi_k3"
          )
@@ -17,10 +17,10 @@ index 2764fbbf25..2b00833611 100644
              request.skip_special_tokens = False
              if not isinstance(request.tool_choice, str):
 diff --git a/python/sglang/srt/entrypoints/openai/serving_inkling.py b/python/sglang/srt/entrypoints/openai/serving_inkling.py
-index 2940c18bce..2061220d21 100644
+index ad7dc5c1ac..80023532a7 100644
 --- a/python/sglang/srt/entrypoints/openai/serving_inkling.py
 +++ b/python/sglang/srt/entrypoints/openai/serving_inkling.py
-@@ -104,6 +104,11 @@ class InklingChatEncodingAdapter:
+@@ -116,6 +116,11 @@ class InklingChatEncodingAdapter:
          tool_choice = request.tool_choice
          if isinstance(tool_choice, ToolChoice):
              tool_choice = tool_choice.model_dump()
@@ -33,10 +33,10 @@ index 2940c18bce..2061220d21 100644
              messages,
              tools=tools,
 diff --git a/python/sglang/srt/function_call/base_format_detector.py b/python/sglang/srt/function_call/base_format_detector.py
-index 86d11be4f1..5e37094a89 100644
+index 4fe9ff61dc..cfe671c6db 100644
 --- a/python/sglang/srt/function_call/base_format_detector.py
 +++ b/python/sglang/srt/function_call/base_format_detector.py
-@@ -367,6 +367,13 @@ class BaseFormatDetector(ABC):
+@@ -410,6 +410,13 @@ class BaseFormatDetector(ABC):
          constraints and parse the model's native output format instead."""
          return False
  
@@ -117,7 +117,7 @@ index b453ca06c5..e44ee2d5bd 100644
          return self.bot_token in text or CONTENT_INVOKE_TOOL_TEXT in text
  
 diff --git a/test/registered/unit/entrypoints/openai/test_serving_chat.py b/test/registered/unit/entrypoints/openai/test_serving_chat.py
-index 7351d3b743..6f73c8af10 100644
+index 27f3e45d6c..4f7e8a73af 100644
 --- a/test/registered/unit/entrypoints/openai/test_serving_chat.py
 +++ b/test/registered/unit/entrypoints/openai/test_serving_chat.py
 @@ -477,6 +477,33 @@ class ServingChatTestCase(CustomTestCase):

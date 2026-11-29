@@ -1,0 +1,31 @@
+77869 GPU events, span 199.3 ms, busy 190.6 ms over 12 steps -> 16.61 ms/step span, 15.88 busy, 6489 kernels/step
+kernel                                                                    ms/step  n/step  us/each
+void at::native::vectorized_elementwise_kernel                              2.869  2473.5      1.2
+void at::native::unrolled_elementwise_kernel                                2.353   987.1      2.4
+void sglang::device::marlin_moe::Marlin                                     1.725    96.0     18.0
+void gemv2T_kernel_val                                                      1.049    21.0     50.0
+void at::native::reduce_kernel                                              1.032   450.0      2.3
+std::enable_if                                                              0.902   208.0      4.3
+ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x5_tn         0.739    28.0     26.4
+void sglang::inkling2_sconv::sconv_kernel                                   0.638   192.0      3.3
+void at::native::elementwise_kernel                                         0.626   454.0      1.4
+void sglang::all_reduce_1shot_push_kernel                                   0.509    97.0      5.2
+_rel_bias_decode_grouped                                                    0.372    48.0      7.7
+void gemmSN_TN_kernel                                                       0.365    32.0     11.4
+void                                                                        0.268   240.0      1.1
+_marlin_route                                                               0.232    48.0      4.8
+void dot_kernel                                                             0.208   128.0      1.6
+void reduce_1Block_kernel                                                   0.199   128.0      1.6
+_controller_mix                                                             0.195    48.0      4.1
+_controller_down                                                            0.173    48.0      3.6
+void at::native::                                                           0.169   144.0      1.2
+_source_partial                                                             0.143    48.0      3.0
+_route_topk                                                                 0.125    48.0      2.6
+_swiglu_chunks                                                              0.112    44.0      2.5
+void cutlass::Kernel2                                                       0.108    48.0      2.3
+_route_metadata                                                             0.103    48.0      2.1
+_quantize_chunks                                                            0.091    44.0      2.1
+_controller_norm                                                            0.089    48.0      1.8
+_merge_partials                                                             0.078    48.0      1.6
+_fake_quantize_rows                                                         0.075    44.0      1.7
+kernels averaging < 6 us: 11.59 ms/step, 6263 launches/step

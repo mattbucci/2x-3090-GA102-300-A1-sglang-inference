@@ -1,0 +1,109 @@
+{
+ "eval": "R9700 patch 146 (DSpark no-draft tier by batch size) ported to upstream main 884b0b9 as inkling2-main/005: total tok/s at n concurrent requests, plain vs DSpark vs DSpark + no-draft tier from 5 / 16 / 24 requests",
+ "method": "Inkling-2-Mini, tree /home/letsrtfm/sglang-main-1129 (patches 001-005), 33 slots, decode graphs to 32, prefill graphs off; conc.py (R9700): n chat requests, 256 completion tokens each (ignore_eos), temperature 0, one pass per n (cells vary about 5-10 %); DSpark's verify graphs stop at batch 31, so n = 32 runs eager in every DSpark arm",
+ "arms_tok_s": {
+  "plain": {
+   "1": 63.5,
+   "2": 109.2,
+   "4": 197.7,
+   "6": 264.2,
+   "8": 352.5,
+   "12": 415.4,
+   "16": 602.2,
+   "24": 798.9,
+   "32": 967.9
+  },
+  "dspark": {
+   "1": 119.0,
+   "2": 158.3,
+   "4": 286.3,
+   "6": 339.7,
+   "8": 436.0,
+   "12": 537.5,
+   "16": 583.7,
+   "24": 651.6,
+   "32": 602.7
+  },
+  "tier5": {
+   "1": 118.6,
+   "2": 158.9,
+   "4": 288.2,
+   "6": 272.8,
+   "8": 337.1,
+   "12": 458.3,
+   "16": 569.9,
+   "24": 748.2,
+   "32": 702.7
+  },
+  "tier16": {
+   "1": 118.6,
+   "2": 158.0,
+   "4": 287.8,
+   "6": 363.2,
+   "8": 458.4,
+   "12": 505.3,
+   "16": 559.0,
+   "24": 670.2,
+   "32": 703.2
+  },
+  "tier24": {
+   "1": 118.5,
+   "2": 157.9,
+   "4": 292.7,
+   "6": 349.9,
+   "8": 432.8,
+   "12": 544.6,
+   "16": 584.1,
+   "24": 751.6,
+   "32": 703.9
+  }
+ },
+ "distribution_chi2_plain_vs_tier5": {
+  "samples_per_arm": 1000,
+  "concurrency": 8,
+  "per_prefix_chi2_dof": {
+   "prefix1": [
+    0.4,
+    1
+   ],
+   "prefix2": [
+    0.4,
+    1
+   ],
+   "prefix3": [
+    0.8,
+    4
+   ],
+   "prefix4": [
+    3.2,
+    8
+   ],
+   "prefix5": [
+    3.6,
+    10
+   ],
+   "prefix6": [
+    6.4,
+    12
+   ]
+  },
+  "note": "T=1 model-default sampling, first words of the reasoning text; every prefix under its 5 % critical value (a 400-sample run had one prefix at 10.7 / 9.49, which the 1000-sample run does not reproduce)"
+ },
+ "transition": {
+  "tier": "from 5",
+  "control_tokens_per_verify": 2.0408163265306123,
+  "trial_verify_ct": 142,
+  "trial_solo_tokens_per_verify": 4.146341463414634,
+  "control_text": "  sobes.tech AI  Answer from AI  In Python, dictionaries are implemented as hash",
+  "trial_text": "  sobes.tech AI  Answer from AI  A hash map (hash table) is a data structure tha",
+  "note": "one 400-token greedy /generate request next to 7 short ones (first ~60 tokens at batch 8, no-draft), then alone; the solo tail drafts at 4.15 tokens per verify, so the draft context stays current. Greedy text differs between control and trial after the opening tokens (width-1 vs 8-wide verify numerics, the experiment-13b class)"
+ },
+ "boundary": "tier from 24 is the best measured envelope on GA102: equal to DSpark through 16 requests (DSpark beats plain to 12, ties at 16), +15 % over DSpark at 24 (752 vs 652), 6 % under plain there; R9700's boundary of 5 costs 20-25 % at 6-8 requests here",
+ "port_fixes": [
+  "146 hunk 3 fuzz-applied inside _build_acceptance_estimator: moved to the end of init_cuda_graphs",
+  "the width-1 graphs capture without upstream's static verify-epilogue tail hook (gamma + 1 wide: 'shape [31, 8] is invalid for input of size 31')",
+  "prepare_mamba_track_for_verify is not imported upstream and upstream's DSpark verify does not call it: dropped",
+  "run_non_compact takes no sampling_info upstream: dropped",
+  "batches whose verify logits upstream adjusts (VerifyRoute.adjusts_logits: penalties, logit bias, watermark, custom processors) keep drafting: the no-draft step samples raw logits"
+ ]
+}

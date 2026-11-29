@@ -1,8 +1,10 @@
 # Inkling-2-Mini on Ampere (sm_86)
 
-Base: upstream SGLang PR sgl-project/sglang#51926 (Inkling-2-Mini, SM90/SM100/SM120 only), head `9c64454bba`,
-in a separate tree `/data/sglang-main-inkling` + env `sglang-main` (production stays on v0.5.23). Apply in order with
-`git -C /data/sglang-main-inkling apply patches/inkling2-main/001-inkling2-ampere-sm86.patch patches/inkling2-main/002-inkling2-tool-choice-none-keeps-tools.patch patches/inkling2-main/003-inkling2-prefill-graph-triton.patch patches/inkling2-main/004-inkling2-dspark-ampere.patch`.
+Base: upstream SGLang main `884b0b9` (2026-11-29), which carries Inkling-2-Mini natively (SM90/SM100/SM120 only).
+Worktree `/home/letsrtfm/sglang-main-1129` + env `sglang-main-1129` (`/data` is nearly full; `pip install -e` builds
+upstream's Rust extensions, about 9 min); the preset picks it through `INKLING_ENV`. The previous base (PR #51926 head
+`9c64454bba`, `/data/sglang-main-inkling`, env `sglang-main`) stays as the rollback. Apply in order with
+`git -C /home/letsrtfm/sglang-main-1129 apply patches/inkling2-main/00{1,2,3,4,5}-*.patch`.
 
 What 001 changes for SM8x (all marked `[3090 inkling2-ampere]`):
 - attention: no FA4 (grouped-head decode + extend kernels: each K/V tile serves the KV head's 3 query heads; decode tables built on device so decode CUDA graphs capture; extend reads the cached prefix through the KV rail and the chunk's own K/V through its write locations, so a single-request extend needs no host sync or rail rebuild — the precondition for capturing prefill graphs) → `inkling2_attn_ampere.py` writes K/V through the Triton backend (window sub-pool aware) and runs
@@ -14,24 +16,30 @@ What 001 changes for SM8x (all marked `[3090 inkling2-ampere]`):
   Target verify (spec) reads seq_lens up to the committed prefix; a `bidir` mode serves the DSpark draft (see 004).
   Equal extend lengths (a multi-request verify) build their block tables on device: the host-list copy failed
   capture of the bs-2 verify graph at `--max-running 2` (test `test_inkling2_rel_bias_uniform_ampere.py`).
-- CuTe-DSL rms_norm / qk_l2_clip / attn_res → torch fallbacks (`kernels/ops/inkling2_ampere.py`).
+- CuTe-DSL rms_norm / qk_l2_clip / attn_res → one Triton launch each (`kernels/ops/inkling2_ampere.py`; the torch
+  versions stay as the reference and as the fallback, `SGLANG_INKLING2_AMPERE_TRITON=0`). As torch ops they were
+  9 to 25 small kernels per call: a plain decode step ran 6,489 kernels, 11.6 of its 15.9 ms in launches under 6 us.
+  With the Triton kernels: 2,165 kernels, 9.4 ms. Test `test_inkling2_ampere_triton.py` (261 cases vs torch, 115
+  bit-exact, the rest at most one bf16 rounding step).
 - experts: Marlin NVFP4 / MXFP8 path enabled on SM8x; cluster GEMV disabled (thread-block clusters are sm_90).
 - e4m3 activation fake-quant: Triton cannot cast to fp8e4nv below sm_89 → exact fp32 round-to-e4m3 emulation.
-- PDL (`griddepcontrol`) guarded to sm_90 in the Inkling 2 CUDA/Triton kernels; no NVLink multicast → group all-reduce.
+- PDL (`griddepcontrol`) guarded to sm_90 in the Inkling 2 CUDA/Triton kernels (upstream now guards `inkling2_route.py`
+  itself); no NVLink multicast → group all-reduce.
 - vision attention: per-image SDPA on CUDA below SM90.
 
-Tests (`tests/`): rel-bias attention vs fp32 reference (3e-3), bidirectional block mode (fp32 4.4e-7), two-source extend incl. the fixed-grid mode (bf16 on GPU 2.3e-3; fp32 interpreter 4.8e-7), Marlin GEMM vs dequant (3.4e-3), e4m3 rounding bit-exact.
+Tests (`tests/`): rel-bias attention vs fp32 reference (3e-3), bidirectional block mode (fp32 4.4e-7), two-source extend incl. the fixed-grid mode (bf16 on GPU 2.3e-3; fp32 interpreter 4.8e-7), multi-request verify with device tables incl. bs-2 graph capture (1.3e-3), the Triton norm / clip / attention-residual kernels vs torch (3.8e-3), Marlin GEMM vs dequant (3.4e-3), e4m3 rounding bit-exact.
 
-## Results (2x3090, TP=2, 256K context, decode CUDA graphs, natural prompts, single user)
+## Results (2x3090, TP=2, 256K context, natural prompts, single user, 2026-11-29)
 
-| ctx | decode tok/s | TTFT |
-|---|---|---|
-| 1K | 65.5 | 0.4 s |
-| 32K | 62.2 | 11 s |
-| 131K | 54.1 | 56 s |
-| 250K | 46.9 | 153 s |
+| ctx | plain, torch fallbacks | plain | DSpark (intuit draft, preset default) | cold TTFT, torch → Triton |
+|---|---|---|---|---|
+| 1K | 64.9 | **108.5** | **307.4** | 0.29 → 0.23 s |
+| 32K | 61.6 | **100.1** | **152.8** | 7.2 → 5.4 s |
+| 131K | 53.8 | **80.3** | **111.8** | 42.4 → 29.9 s |
+| 250K | 46.6 | **65.0** | **111.2** | 108.4 → 59.4 s |
 
-Receipts: `benchmarks/inkling2/long-context-*.json` (eager 8 tok/s → graphs 28.9 @250K → grouped decode 46.9; prefill 216 → 153 s @250K).
+Receipts: `benchmarks/inkling2/upstream-main-2026-11-29/`. Earlier: `benchmarks/inkling2/long-context-*.json` (eager 8
+tok/s → graphs 28.9 @250K → grouped decode 46.9).
 
 ## 004: DSpark speculative decoding on Ampere
 
@@ -66,7 +74,8 @@ extend length (a bucket's padded rows fall outside it), read rails over the cach
 builds them. The prefill graph gets its own index and window write-id buffers, because prefill captures before
 decode and the decode runner's `init_cuda_graph_state` reallocates the shared ones afterwards. The hybrid
 wrapper forwards `init_prefill_cuda_graph_state`. 001's two-source extend makes the attention itself
-graph-safe (no host sync). Preset: `--cuda-graph-backend-prefill full --cuda-graph-bs-prefill 1 2 4 8 16 32 64
+graph-safe (no host sync). On upstream main the buffer width is `max_kv_len` (upstream #53249 renamed
+`max_context_len`). Preset: `--cuda-graph-backend-prefill full --cuda-graph-bs-prefill 1 2 4 8 16 32 64
 128 256 --cuda-graph-max-bs-prefill 1` (capture 11.7 s, 0.56 GB).
 
 Chat-shape follow-up first token (`measure_extend_cost_inkling.py`, cache hit verified in every cell), eager →
@@ -83,3 +92,20 @@ encoding adapter renders tools that serving passes under `none` as an automatic 
 156K: 0 cached / 69.9 s first token (upstream) -> 156,032 cached / 0.46 s; handoffs 8/8 structured at 94K and
 156K in every arm on this session; capabilities 4/4. A request only a tool can answer, under `none`, loops instead
 of leaking call fragments. Receipt `benchmarks/inkling2/tool-choice-none-handoff-ab-2026-11-28.json`.
+
+## 005: DSpark no-draft tier by batch size (R9700 patch 146)
+
+Opt-in through `SGLANG_RDNA4_DSPARK_ADAPTIVE` (an adaptive config, inline JSON or a path, whose candidate steps are
+gamma or 0). Batch sizes whose slot selects 0 skip the draft and verify only the bonus token through width-1 graphs,
+then feed the draft context, so drafting resumes on current state. Four changes for upstream main:
+- the width-1 graphs capture without upstream's static verify-epilogue tail hook (gamma + 1 wide);
+- no `prepare_mamba_track_for_verify` (not imported upstream; upstream's DSpark verify does not call it);
+- `run_non_compact` takes no `sampling_info`;
+- batches whose verify logits upstream adjusts (`VerifyRoute.adjusts_logits`) keep drafting, since the no-draft
+  step samples raw logits.
+
+On GA102 the tier pays from 24 requests: DSpark beats plain through 12 and ties at 16, the tier from 5 costs 20 to
+25 % at 6 to 8 requests, and from 24 it gives 752 against DSpark's 652 tok/s at 24 (plain 799). T=1 distributions
+over 1,000 samples match plain (largest chi2 6.4 against 21.0). Receipt
+`benchmarks/inkling2/upstream-main-2026-11-29/concurrency-no-draft-tier.json`.
+
