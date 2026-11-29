@@ -1,0 +1,17 @@
+diff --git a/python/sglang/srt/multimodal/processors/llava.py b/python/sglang/srt/multimodal/processors/llava.py
+index d8869ae381..c275c502b3 100644
+--- a/python/sglang/srt/multimodal/processors/llava.py
++++ b/python/sglang/srt/multimodal/processors/llava.py
+@@ -329,3 +329,12 @@ class LlavaMultimodalProcessor(BaseMultimodalProcessor):
+ 
+     async def process_mm_data_async(self, *args, **kwargs):
+         return await self.inner.process_mm_data_async(*args, **kwargs)
++
++    # [3090 patch 101] This wrapper never runs the base __init__, so it has no mm_preprocess_cache or
++    # executors; the base methods behind /flush_cache and shutdown raised AttributeError (HTTP 500 on
++    # every Llava / Mistral3 model, devstral). The wrapped processor owns them.
++    def clear_preprocess_cache(self) -> None:
++        self.inner.clear_preprocess_cache()
++
++    def shutdown(self) -> None:
++        self.inner.shutdown()
