@@ -247,7 +247,7 @@ repo cross-checks chat-template and multimodal plumbing and hosts the shared doc
 | Path | Purpose |
 |---|---|
 | [docs/](docs/) | direction, decode-lever ledger, models and KV limits, SWE-bench harness, quality evals, Flint, calibration plan, host setup, OCI image, agent operations |
-| [patches/](patches/README.md) | SGLang v0.5.23 patch series (59), narratives and rebase receipts; `inkling2-main/` for the Inkling tree |
+| [patches/](patches/README.md) | SGLang v0.5.23 patch series (60), narratives and rebase receipts; `inkling2-main/` for the Inkling tree |
 | [benchmarks/](benchmarks/) | charts, per-model `results.json`, lever and profile receipts; `quality/` = eval and bake-off receipts |
 | [evals/swebench/](evals/swebench/) | SWE-bench Lite Docker harness: cycle driver, scaffolds, serving backend, audits, scorer, aggregation |
 | [scripts/](scripts/) | `launch.sh`, `serve_production.sh`, `setup.sh`, `common.sh`; `bench/`, `eval/`, `quantize/`, `specforge/`, `maint/`, `host-setup/` |
