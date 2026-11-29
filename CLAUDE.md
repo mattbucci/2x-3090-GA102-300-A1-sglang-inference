@@ -24,6 +24,7 @@ scripts/launch.sh qwen35-moe           # Qwen3.5-28B-A3B-REAP-AWQ (DeltaNet+MoE,
 scripts/launch.sh qwen3-ream           # Qwen3-30B Instruct REAM AWQ (96 experts, 69 tok/s @ 255K)
 scripts/launch.sh gemma4               # Gemma 4 26B MoE AWQ (thinking+image+video+audio)
 scripts/launch.sh gemma4-31b           # Gemma 4 31B Dense AWQ
+scripts/launch.sh inkling2-mini        # Inkling-2-Mini (vendor NVFP4; upstream-main tree /data/sglang-main-inkling, env sglang-main)
 ```
 Full preset list: `grep -E "^        [a-z][a-zA-Z0-9-]*[\|\)]" scripts/launch.sh`. Every preset carries an explicit `--tool-call-parser` matching its chat-template's tool format (qwen3_coder / qwen25 / mistral / gemma4 — see Critical Rules below).
 

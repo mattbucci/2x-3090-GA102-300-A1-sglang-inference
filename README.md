@@ -1,8 +1,8 @@
 # NVIDIA Inference: SGLang on 2x RTX 3090
 
 Single-user, **256K-context** LLM inference on 2× NVIDIA RTX 3090 (GA102, Ampere, 48 GB total): SGLang
-**v0.5.23** + 59 local patches, CUDA 13.2 / PyTorch cu130, every model an **AWQ-int4 ship calibrated
-in-house** from the upstream BF16 base. This rig owns all evals and the AWQ/INT4 calibrations; FP8 work
+**v0.5.23** + 59 local patches, CUDA 13.2 / PyTorch cu130, every model but one an **AWQ-int4 ship calibrated
+in-house** from the upstream BF16 base (`inkling2-mini` runs the vendor's NVFP4 release on an upstream-main tree). This rig owns all evals and the AWQ/INT4 calibrations; FP8 work
 lives with the [R9700 RDNA4 stack](https://github.com/mattbucci/2x-R9700-RDNA4-GFX1201-sglang-inference).
 
 We optimise for 256K-context single-user agentic workloads: decode tok/s and TPOT at depth first,
@@ -121,15 +121,17 @@ tool-use ladder and the 256K reasoning probe with footnotes: [`docs/quality-eval
 | `gemma4-31b` | 93.0 % | **97.5 %** | ✓ 250K | 1.0 → 258K | **100 %** |
 | `gemma4` / `gemma4-21b-reap` / `gemma4-12b` | 82.5 / 82.5 / 77.2 % | 97.5 / 92.5 / 92.5 % | ✓ 250K | 1.0 → 255,957 / 258K / 258K | 94 / 94 / 61 % |
 | `qwen35-moe` | 69.6 % | 80.0 % | ✓ | 1.0 → 255,889 | 72 % (multikey soft ≥ 131K) |
-| `flint` | 86–88 % | 73–80 % | ✓ 244K @ ≥ 0.5 natural ◆◆ | 1.0 → 234,430 on a natural haystack | see ◆◆ |
+| `flint` | 86–88 % | 73–80 % | ✓ 258K forced recall ◆◆ | 1.0 → 234,430 on a natural haystack | see ◆◆ |
 | `devstral` | 77.2 % | 80.0 % | ✓ 131K | 1.0 → 132K firm | ~80 % at 178K |
 | `coder-30b-eval` / `coder-reap-25b` | 91.2 / 77.2 % | **96.7 %** | 100 % | 0.4 (~64K agentic ceiling) | — |
 | `nemotron3-omni` | — | — | — | 0.6 → 131K at an 8K budget | — |
 | `qwen3-ream` | 80.7 % | 27.5 % ◊ | ✓ 250K | 148K single-turn only | 100 % at 178K |
+| `inkling2-mini` | 93.0 % | 96.7 % | ✓ 229K | caps 4/4 (text + image) | 100 % to 255K |
 
 ◆ 57-question chat-mode MMLU under a 200-token cap on a thinking model.
 ◆◆ natural Open-Platypus haystack; the stock filler is a repetition attractor on Flint's NoPE layers, so
-retrieval and reasoning probes on Flint use `--haystack` ([issue #7](https://github.com/mattbucci/2x-3090-GA102-300-A1-sglang-inference/issues/7)).
+retrieval and reasoning probes on Flint use `--haystack`; past ~200K its free thinking can decline to search
+on some texts, so put the task first ([issue #7](https://github.com/mattbucci/2x-3090-GA102-300-A1-sglang-inference/issues/7)).
 ◊ non-coder text generalist on a code task. The flagship MoE thinkers and the Gemma 4s hold perfect
 tool-calling at true 256K at every needle depth; the Coder-30B family does not, so agentic work beyond
 ~64K goes to the Qwen3.6 family.
@@ -162,6 +164,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL) | 262K | 81 → **58** | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |
+| `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port | 262K | 62 → **47** | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
 
 Every `mattbucci/*-AWQ` is built from the linked upstream BF16 base (GPTQ → CT → native AWQ-Marlin,
 scales audit, capability probes); the three rows calibrated on third-party pre-pruned BF16 are marked in
@@ -198,11 +201,11 @@ live under [`evals/swebench/`](evals/swebench/).
 | SGLang | v0.5.23 + 59 local patches (serving tree under `/data`, env `sglang-v0523`; the v0.5.22 tree + env kept as the one-revert rollback) |
 | PyTorch | 2.14.1 + cu130 |
 | CUDA | 13.2 driver (595.71.05) / cu130 wheel |
-| transformers | 5.19.0 (ships gemma4_unified natively; routes Mistral ckpts to MistralCommonBackend, countered by patch 057) |
+| transformers | 5.19.0 (Mistral `tekken.json` routing countered by patch 057) |
 | FlashInfer | 0.7.2 [cu13] (sglang-kernel 0.4.10, xgrammar 0.2.7) |
 | compressed-tensors | serving env pin; 0.15.1.dev in the separate `quant` calibration env |
 
-**Patches**: 51 logical units in [`patches/`](patches/), applied idempotently by `setup.sh`: AWQ/CT int4
+**Patches**: 59 in [`patches/`](patches/), applied idempotently by `setup.sh`: AWQ/CT int4
 weight loading, Qwen3.5/3.6/3.8 enablement, Gemma 4 bring-up (26B MoE / 31B dense / 12B unified omni),
 Nemotron-3-Nano-Omni serving, kernel precision, sm_86 enablement, the agentic-turn and prefill levers,
 serving robustness. Each rebase is gated by the 3-gate pristine replay (`scripts/test_patch_gates.sh`), a
@@ -214,16 +217,9 @@ the NVIDIA container toolkit) and runs unprivileged with `SGLANG_SECURE_LAUNCH=1
 protected server options refused, NCCL on loopback). The SWE-bench cycle serves from it with a per-cycle
 API key. Build, run and the security caveats: [`docs/oci-image.md`](docs/oci-image.md).
 
-**Quantization** (the `quant` conda env, never concurrently with serving):
-
-```bash
-conda activate quant
-REAP_ENV=quant ./scripts/quantize/run_reap.sh --model <bf16> --save-path <reap_bf16> --keep-experts N  # MoE expert prune
-./scripts/quantize/run_ream_qwen3moe.sh <bf16> <ream_bf16>                                    # MoE expert merge (Samsung SAIL)
-CUDA_VISIBLE_DEVICES="" python -u scripts/quantize/quantize_qwen36_27b_thinking_vision.py   # 27B template (GPTQ → CT)
-python scripts/quantize/convert_moe_ct_to_awq.py <ct_src> <awq_dst>                          # MoE CT→native AWQ
-python scripts/eval/check_awq_scales.py <awq_dst> --base <bf16_base_dir>                      # ship gate: 0 = clean
-```
+**Quantization** runs in the separate `quant` conda env, never concurrently with serving; the pipeline
+commands (REAP / REAM prune or merge → GPTQ → CT → native AWQ → `check_awq_scales.py` ship gate) are in
+[`docs/roadmap.md`](docs/roadmap.md#pipeline-commands).
 
 `scripts/quantize/calibration_datasets.py` builds capability-preserving recipes (thinking + image + video +
 audio + tools as applicable). REAP (Cerebras expert pruning) and REAM (Samsung SAIL expert merging) are
@@ -252,7 +248,7 @@ repo cross-checks chat-template and multimodal plumbing and hosts the shared doc
 | Path | Purpose |
 |---|---|
 | [docs/](docs/) | direction, decode-lever ledger, models and KV limits, SWE-bench harness, quality evals, Flint, calibration plan, host setup, OCI image, agent operations |
-| [patches/](patches/README.md) | SGLang v0.5.23 patch series (53), narratives and rebase receipts |
+| [patches/](patches/README.md) | SGLang v0.5.23 patch series (59), narratives and rebase receipts; `inkling2-main/` for the Inkling tree |
 | [benchmarks/](benchmarks/) | charts, per-model `results.json`, lever and profile receipts; `quality/` = eval and bake-off receipts |
 | [evals/swebench/](evals/swebench/) | SWE-bench Lite Docker harness: cycle driver, scaffolds, serving backend, audits, scorer, aggregation |
 | [scripts/](scripts/) | `launch.sh`, `serve_production.sh`, `setup.sh`, `common.sh`; `bench/`, `eval/`, `quantize/`, `specforge/`, `maint/`, `host-setup/` |
