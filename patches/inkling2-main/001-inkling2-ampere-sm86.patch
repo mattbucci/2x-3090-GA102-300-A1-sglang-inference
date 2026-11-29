@@ -235,10 +235,10 @@ index 358747c1e8..b79d5596cc 100644
    constexpr int kRowLoads = DECODE ? 1 : W;
 diff --git a/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py b/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
 new file mode 100644
-index 0000000000..dc83c8b443
+index 0000000000..75c6acd717
 --- /dev/null
 +++ b/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,351 @@
 +"""[3090 inkling2-ampere] Paged attention with Inkling 2's compact relative bias for GPUs without FA4
 +(Ampere sm_80/sm_86): scores = q.k * scale + rel_bias[token, head, d] for backward distance
 +0 <= d < extent (0 elsewhere), causal, optional sliding window. Returns the softmax-normalized output
@@ -387,7 +387,7 @@ index 0000000000..dc83c8b443
 +
 +@triton.jit
 +def _rel_bias_extend_grouped(
-+    Q, K, V, Bias, KvIndices,
++    Q, K, V, Bias, KvIndices, NewLoc,
 +    QStart, QLen, KvStart, KvLen, KvFirst,
 +    BlockSeq, BlockQ0,
 +    OP, MP, LP,
@@ -396,10 +396,13 @@ index 0000000000..dc83c8b443
 +    so_s, so_t, so_h, sm_s, sm_t,
 +    GROUP: tl.constexpr, ROWS: tl.constexpr, BLOCK_T: tl.constexpr, D: tl.constexpr,
 +    EXTENT: tl.constexpr, WINDOW: tl.constexpr, BLOCK_N: tl.constexpr, NUM_SPLITS: tl.constexpr,
++    TWO_SOURCE: tl.constexpr,
 +):
 +    """Extend: one program per (query block of BLOCK_T tokens, KV head, split). Row r is
 +    token q0 + r // GROUP of query head kvh * GROUP + r % GROUP, so each K/V tile serves
-+    all GROUP heads of its KV head."""
++    all GROUP heads of its KV head. TWO_SOURCE: KvIndices is the cached prefix's rail and
++    this forward's tokens (positions >= kv_len - q_len) live at NewLoc[q_start + i], so no
++    combined index list is built (no host sync; CUDA-graph safe with a fixed block grid)."""
 +    blk = tl.program_id(0)
 +    kvh = tl.program_id(1)
 +    split = tl.program_id(2)
@@ -410,6 +413,8 @@ index 0000000000..dc83c8b443
 +    kv_start = tl.load(KvStart + seq)
 +    kv_len = tl.load(KvLen + seq)
 +    kv_first = tl.load(KvFirst + seq)
++    if q0 >= q_len:  # fixed-grid launches (graph capture) carry blocks past the extend
++        return
 +    rows = tl.arange(0, ROWS)
 +    t_off = rows // GROUP
 +    heads = kvh * GROUP + rows % GROUP
@@ -434,7 +439,14 @@ index 0000000000..dc83c8b443
 +    for start in range(s_lo, s_hi, BLOCK_N):
 +        offs_n = start + tl.arange(0, BLOCK_N)
 +        n_valid = offs_n < s_hi
-+        loc = tl.load(KvIndices + kv_start + offs_n, mask=n_valid, other=0).to(tl.int64)
++        if TWO_SOURCE:
++            new_start = kv_len - q_len
++            in_prefix = offs_n < new_start
++            loc_p = tl.load(KvIndices + kv_start + offs_n, mask=n_valid & in_prefix, other=0)
++            loc_n = tl.load(NewLoc + q_start + (offs_n - new_start), mask=n_valid & (offs_n >= new_start), other=0)
++            loc = tl.where(in_prefix, loc_p, loc_n).to(tl.int64)
++        else:
++            loc = tl.load(KvIndices + kv_start + offs_n, mask=n_valid, other=0).to(tl.int64)
 +        k = tl.load(K + loc[None, :] * sk_t + kvh * sk_h + offs_d[:, None], mask=n_valid[None, :], other=0.0)
 +        s = tl.dot(q, k.to(q.dtype)) * scale
 +        dist = pos[:, None] - offs_n[None, :]
@@ -489,12 +501,15 @@ index 0000000000..dc83c8b443
 +
 +
 +def rel_bias_attention(q, k_buf, v_buf, rel_bias, kv_indices, q_start, q_len, kv_start, kv_len,
-+                       q_len_cpu, *, scale, window=0, num_splits=None, block_m=None, block_n=64, kv_first=None, out_dtype=None, decode=False, allow_grouped=True):
++                       q_len_cpu, *, scale, window=0, num_splits=None, block_m=None, block_n=64, kv_first=None, out_dtype=None, decode=False, allow_grouped=True,
++                       new_loc=None, fixed_blocks=False):
 +    """q [T, H, D]; k_buf / v_buf [slots, Hkv, D] (the layer's pool, new tokens already written);
 +    rel_bias [T, H, extent]; per-sequence int32 tensors q_start / q_len / kv_start / kv_len
 +    (kv_len counts the new tokens); q_len_cpu: host list of q_len. Position p of sequence s lives at
 +    kv_indices[kv_start[s] + p] for p >= kv_first[s] (default 0), so a window-clipped index rail passes
-+    kv_start = rail_start - kv_first. Returns (o [T, H, D], lse [T, H])."""
++    kv_start = rail_start - kv_first. new_loc (grouped extend only): kv_indices holds the cached prefix
++    and this forward's tokens are read from new_loc[q_start + i]. fixed_blocks (single sequence): a device-only
++    block table over all T rows, for CUDA-graph capture. Returns (o [T, H, D], lse [T, H])."""
 +    T, H, D = q.shape
 +    hkv = k_buf.shape[1]
 +    extent = rel_bias.shape[-1]
@@ -510,21 +525,33 @@ index 0000000000..dc83c8b443
 +        block_q0 = torch.zeros(n_blocks, dtype=torch.int32, device=dev)
 +    else:
 +        grouped_extend = allow_grouped and H % hkv == 0 and H // hkv > 1
-+        rows = 128 if max_q > 16 else 64
++        assert new_loc is None or grouped_extend, "new_loc needs the grouped extend kernel"
++        rows = 128 if (max_q > 16 or (fixed_blocks and T > 16)) else 64
 +        if grouped_extend:
 +            block_m = rows // (H // hkv)
-+        seqs, q0s = build_blocks(q_len_cpu, block_m)
-+        n_blocks = len(seqs)
-+        block_seq = torch.tensor(seqs, dtype=torch.int32, device=dev)
-+        block_q0 = torch.tensor(q0s, dtype=torch.int32, device=dev)
++        if fixed_blocks:
++            assert len(q_len_cpu) == 1, "fixed_blocks is the single-sequence (graph) path"
++            n_blocks = triton.cdiv(T, block_m)
++            block_seq = torch.zeros(n_blocks, dtype=torch.int32, device=dev)
++            block_q0 = torch.arange(0, n_blocks * block_m, block_m, dtype=torch.int32, device=dev)
++        else:
++            seqs, q0s = build_blocks(q_len_cpu, block_m)
++            n_blocks = len(seqs)
++            block_seq = torch.tensor(seqs, dtype=torch.int32, device=dev)
++            block_q0 = torch.tensor(q0s, dtype=torch.int32, device=dev)
 +    if kv_first is None:
 +        kv_first = torch.zeros_like(kv_len)
 +    if num_splits is None:
 +        # decode / short turns: split long sequences across SMs; long prefills have enough blocks
-+        num_splits = (48 if not window else 8) if decode else (1 if n_blocks * H >= 2 * 82 else 16)
++        num_splits = (48 if not window else 8) if decode else (1 if n_blocks * H >= 2 * 82 else 16)  # n_blocks is host-known in fixed mode too
 +    op = torch.empty((num_splits, T, H, D), dtype=torch.float32, device=dev)
-+    mp = torch.empty((num_splits, T, H), dtype=torch.float32, device=dev)
-+    lp = torch.empty((num_splits, T, H), dtype=torch.float32, device=dev)
++    if fixed_blocks:  # rows past the extend are never written: merge them to zeros, not garbage
++        mp = torch.full((num_splits, T, H), float("-inf"), dtype=torch.float32, device=dev)
++        lp = torch.zeros((num_splits, T, H), dtype=torch.float32, device=dev)
++        op.zero_()
++    else:
++        mp = torch.empty((num_splits, T, H), dtype=torch.float32, device=dev)
++        lp = torch.empty((num_splits, T, H), dtype=torch.float32, device=dev)
 +    if decode and n_blocks:
 +        group = H // hkv
 +        _rel_bias_decode_grouped[(n_blocks, hkv, num_splits)](
@@ -538,12 +565,14 @@ index 0000000000..dc83c8b443
 +    elif n_blocks and grouped_extend:
 +        group = H // hkv
 +        _rel_bias_extend_grouped[(n_blocks, hkv, num_splits)](
-+            q, k_buf, v_buf, rel_bias, kv_indices, q_start, q_len, kv_start, kv_len, kv_first, block_seq, block_q0,
++            q, k_buf, v_buf, rel_bias, kv_indices, new_loc if new_loc is not None else kv_indices,
++            q_start, q_len, kv_start, kv_len, kv_first, block_seq, block_q0,
 +            op, mp, lp, scale,
 +            q.stride(0), q.stride(1), k_buf.stride(0), k_buf.stride(1), rel_bias.stride(0), rel_bias.stride(1),
 +            op.stride(0), op.stride(1), op.stride(2), mp.stride(0), mp.stride(1),
 +            GROUP=group, ROWS=rows, BLOCK_T=rows // group, D=D, EXTENT=extent, WINDOW=int(window or 0),
 +            BLOCK_N=block_n, NUM_SPLITS=num_splits, num_warps=8 if rows >= 128 else 4, num_stages=2,
++            TWO_SOURCE=new_loc is not None,
 +        )
 +    elif n_blocks:
 +        _rel_bias_attn_partials[(n_blocks, H, num_splits)](
@@ -954,10 +983,10 @@ index feadfccb0c..1522b5f60a 100644
          )
 diff --git a/python/sglang/srt/models/inkling_common/inkling2_attn_ampere.py b/python/sglang/srt/models/inkling_common/inkling2_attn_ampere.py
 new file mode 100644
-index 0000000000..433742d0ec
+index 0000000000..5fecad0944
 --- /dev/null
 +++ b/python/sglang/srt/models/inkling_common/inkling2_attn_ampere.py
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,101 @@
 +"""[3090 inkling2-ampere] Inkling 2 attention on the Triton backend for GPUs without FA4.
 +
 +The layer's K/V are written through the Triton backend's write locations (window sub-pool aware),
@@ -1017,6 +1046,7 @@ index 0000000000..433742d0ec
 +    seq_lens = forward_batch.seq_lens[:bs].to(torch.int32)
 +    tokens = q.shape[0]
 +    dev = q.device
++    new_loc = None
 +    if forward_batch.forward_mode.is_decode_or_idle():
 +        # the decode rail already holds the new token
 +        q_start = torch.arange(bs, dtype=torch.int32, device=dev)
@@ -1026,31 +1056,17 @@ index 0000000000..433742d0ec
 +        indices = kv_indices
 +        q_len_cpu = [1] * bs
 +    else:
-+        # extend: the rail covers the cached prefix only; append this forward's write locs
++        # extend: the rail covers the cached prefix only; this forward's tokens are read from their write
++        # locs by the grouped kernel (two sources: no combined index list, no host sync)
 +        qo_indptr = meta.qo_indptr[: bs + 1]
 +        q_start = qo_indptr[:bs].to(torch.int32)
 +        q_len = (qo_indptr[1:] - qo_indptr[:-1]).to(torch.int32)
-+        prefix_len = (kv_indptr[1 : bs + 1] - kv_indptr[:bs]).to(torch.int32)
-+        rail_len = prefix_len + q_len
-+        comb_indptr = torch.zeros(bs + 1, dtype=torch.int64, device=dev)
-+        comb_indptr[1:] = torch.cumsum(rail_len, 0)
++        prefix_rail = (kv_indptr[1 : bs + 1] - kv_indptr[:bs]).to(torch.int32)
++        rail_len = prefix_rail + q_len  # positions the kernel can address: rail tail of the prefix + the new tokens
++        rail_start = kv_indptr[:bs].to(torch.int32)
++        indices = kv_indices
 +        q_len_cpu = list(forward_batch.extend_seq_lens_cpu)
-+        prefix_total = int(kv_indptr[bs].item()) if bs else 0
-+        total = prefix_total + tokens
-+        indices = torch.empty(total, dtype=kv_indices.dtype, device=dev)
-+        seq_of_prefix = torch.repeat_interleave(
-+            torch.arange(bs, device=dev), prefix_len.long(), output_size=prefix_total
-+        )
-+        j = torch.arange(prefix_total, device=dev)
-+        indices[comb_indptr[seq_of_prefix] + (j - kv_indptr[seq_of_prefix])] = kv_indices[:prefix_total]
-+        seq_of_new = torch.repeat_interleave(
-+            torch.arange(bs, device=dev), q_len.long(), output_size=tokens
-+        )
-+        i = torch.arange(tokens, device=dev)
-+        indices[comb_indptr[seq_of_new] + prefix_len[seq_of_new] + (i - qo_indptr[seq_of_new])] = write_loc[:tokens].to(
-+            indices.dtype
-+        )
-+        rail_start = comb_indptr[:bs].to(torch.int32)
++        new_loc = write_loc[:tokens]
 +    kv_first = seq_lens - rail_len
 +    o, lse = rel_bias_attention(
 +        q,
@@ -1068,6 +1084,8 @@ index 0000000000..433742d0ec
 +        kv_first=kv_first,
 +        out_dtype=torch.float32,
 +        decode=forward_batch.forward_mode.is_decode_or_idle(),
++        new_loc=new_loc,
++        fixed_blocks=new_loc is not None and bs == 1,
 +    )
 +    return o.reshape(tokens, -1), lse
 diff --git a/python/sglang/srt/models/inkling_common/inkling2_attn_res.py b/python/sglang/srt/models/inkling_common/inkling2_attn_res.py
@@ -1207,4 +1225,52 @@ index 0000000000..211859eb78
 +            e_l = (lse[sl] - rl).abs().max().item()
 +            worst = max(worst, e_o)
 +            print(f"window={window:4} prefix={p:5} new={n:3}  o err/max {e_o:.2e}  lse abs err {e_l:.2e}")
++print("WORST", worst, "PASS" if worst < 2e-2 else "FAIL")
+diff --git a/test/test_inkling2_rel_bias_two_source_ampere.py b/test/test_inkling2_rel_bias_two_source_ampere.py
+new file mode 100644
+index 0000000000..bfbf42980e
+--- /dev/null
++++ b/test/test_inkling2_rel_bias_two_source_ampere.py
+@@ -0,0 +1,42 @@
++# Two-source extend (prefix rail + new write locs) and fixed-grid mode vs the fp32 reference.
++# bf16 on CUDA; under TRITON_INTERPRET=1 (CPU) the interpreter is only valid in fp32, so the test switches dtype.
++import os, torch
++dev = "cuda" if os.environ.get("TRITON_INTERPRET") != "1" else "cpu"
++dt = torch.bfloat16 if dev == "cuda" else torch.float32
++from sglang.kernels.ops.attention.inkling2_rel_bias_ampere import rel_bias_attention
++torch.manual_seed(0)
++H, HKV, D, E = 12, 4, 64, 256
++def ref(q, k, v, bias, pos, window, scale):
++    L = k.shape[0]; G = H // HKV
++    kk = k.float().repeat_interleave(G, 1); vv = v.float().repeat_interleave(G, 1)
++    s = torch.einsum("nhd,lhd->hnl", q.float(), kk) * scale
++    dist = pos[:, None] - torch.arange(L, device=pos.device)[None, :]
++    vis = dist >= 0
++    if window: vis &= dist < window
++    b = bias.float().permute(1, 0, 2).gather(-1, dist.clamp(0, E - 1)[None].expand(H, -1, -1))
++    b = torch.where((dist >= 0) & (dist < E), b, torch.zeros_like(b))
++    s = torch.where(vis[None], s + b, torch.full_like(s, float("-inf")))
++    return torch.einsum("hnl,lhd->nhd", torch.softmax(s, -1), vv), torch.logsumexp(s, -1).T
++worst = 0.0
++for window, prefix, new, fixed, pad in ((0, 150, 40, False, 0), (128, 150, 40, False, 0), (0, 150, 40, True, 24), (128, 300, 7, True, 9), (0, 0, 33, True, 0)):
++    slots = prefix + new + 32
++    kb = torch.randn(slots, HKV, D, dtype=dt, device=dev); vb = torch.randn_like(kb)
++    perm = torch.randperm(slots).to(torch.int32).to(dev)
++    L = prefix + new
++    T = new + pad
++    q = torch.randn(T, H, D, dtype=dt, device=dev); bias = torch.randn(T, H, E, dtype=dt, device=dev)
++    # prefix rail: window-clipped tail of the prefix when window > 0
++    first = max(0, prefix - window) if window else 0
++    rail = perm[first:prefix]; newloc = perm[prefix:L]
++    t = lambda x: torch.tensor(x, dtype=torch.int32, device=dev)
++    kv_first = t([first]); kv_len = t([L])
++    newloc_padded = torch.cat([newloc, torch.zeros(pad, dtype=torch.int32, device=dev)])
++    o, lse = rel_bias_attention(q, kb, vb, bias, rail, t([0]), t([new]), t([0]) - kv_first, kv_len, [new],
++                                scale=D ** -0.5, window=window, kv_first=kv_first, new_loc=newloc_padded, fixed_blocks=fixed)
++    kk = kb[perm[:L].long()]; vv = vb[perm[:L].long()]
++    ro, rl = ref(q[:new], kk, vv, bias[:new], torch.arange(prefix, L, device=dev), window, D ** -0.5)
++    e = ((o[:new].float() - ro).abs().max() / ro.abs().max()).item(); worst = max(worst, e)
++    padded_ok = bool(torch.isfinite(o[new:].float()).all()) if pad else True
++    print(f"window={window:3} prefix={prefix:3} new={new:2} fixed={fixed} pad={pad:2}: err {e:.2e}  lse err {(lse[:new]-rl).abs().max().item():.1e}  padded rows finite={padded_ok}")
++    worst = max(worst, 0 if padded_ok else 1)
 +print("WORST", worst, "PASS" if worst < 2e-2 else "FAIL")
