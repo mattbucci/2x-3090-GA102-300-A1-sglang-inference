@@ -1,0 +1,341 @@
+{
+ "eval": "fanout-wide-agents",
+ "tag": "inkling2-3090-s32-bf16-tier24-r1",
+ "label": "Inkling-2-Mini, 32 slots, bf16 KV, 2x3090",
+ "served_model": "inkling2-mini",
+ "settings": "upstream main 884b0b9 + inkling2-main 001-005 (Triton fallbacks, fused prologue), 32 slots, decode graphs to 32, prefill graphs off, bf16 KV, window ratio 0.25, strip-thinking-cache, DSpark intuit + no-draft tier from 24",
+ "thinking_format": "default",
+ "scaffold": "oh-my-pi omp/18.12.2 workflowz",
+ "keyword": "workflowz",
+ "plan": null,
+ "width": 32,
+ "modules": 24,
+ "wall_budget_s": 1800,
+ "resolved": 23,
+ "resolve_rate_pct": 95.8,
+ "edited": 23,
+ "notes": 23,
+ "report": false,
+ "wall_s": 1233.4,
+ "hit_wall": false,
+ "session_rc": 1,
+ "time_to_half_resolved_s": 264.1,
+ "time_to_all_resolved_s": null,
+ "resolved_per_hour": 67.1,
+ "checks_passed": null,
+ "checks_total": null,
+ "wire": {
+  "requests": 382,
+  "status": {
+   "200": 382
+  },
+  "finish": {
+   "tool_calls": 350,
+   "None": 24,
+   "stop": 8
+  },
+  "errors": [],
+  "conversations": 26,
+  "max_inflight": 47,
+  "prompt_tokens": 5992845,
+  "cached_tokens": 5028376,
+  "cache_hit_rate": 0.839,
+  "output_tokens": 161126,
+  "reasoning_tokens": 123443,
+  "output_tok_s": 371.6,
+  "max_prompt_tokens": 31965,
+  "turns_per_conversation_p50": 14,
+  "conversation_peak_prompt": {
+   "p50": 19642,
+   "max": 31965
+  },
+  "conversation_prompt_total": {
+   "p50": 222721,
+   "max": 647835
+  },
+  "first_turn_ttft_s": {
+   "p50": 5.42,
+   "p90": 6.9
+  },
+  "followup_ttft_s": {
+   "p50": 0.53,
+   "p90": 5.13,
+   "max": 15.79
+  }
+ },
+ "rows": [
+  {
+   "module": "base64_stream_codec",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 322.1,
+   "check_tail": null
+  },
+  {
+   "module": "binary_search_utils",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 382.1,
+   "check_tail": null
+  },
+  {
+   "module": "bloom_filter",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 154.1,
+   "check_tail": null
+  },
+  {
+   "module": "bounded_work_queue",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 310.1,
+   "check_tail": null
+  },
+  {
+   "module": "consistent_hash_ring",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 264.1,
+   "check_tail": null
+  },
+  {
+   "module": "cron_schedule",
+   "edited": false,
+   "resolved": false,
+   "changed_lines": 0,
+   "answer_line_changed": false,
+   "note": false,
+   "last_edit_s": null,
+   "check_tail": "unchanged"
+  },
+  {
+   "module": "csv_dialect_parser",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 334.1,
+   "check_tail": null
+  },
+  {
+   "module": "duration_parser",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 82.0,
+   "check_tail": null
+  },
+  {
+   "module": "interval_set",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 172.1,
+   "check_tail": null
+  },
+  {
+   "module": "json_pointer_patch",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 256.1,
+   "check_tail": null
+  },
+  {
+   "module": "lru_ttl_cache",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 312.1,
+   "check_tail": null
+  },
+  {
+   "module": "markdown_table_format",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 332.1,
+   "check_tail": null
+  },
+  {
+   "module": "matrix_ops",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 162.1,
+   "check_tail": null
+  },
+  {
+   "module": "min_heap_scheduler",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 382.1,
+   "check_tail": null
+  },
+  {
+   "module": "money_allocation",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 282.1,
+   "check_tail": null
+  },
+  {
+   "module": "retry_policy",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 158.1,
+   "check_tail": null
+  },
+  {
+   "module": "ring_buffer",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 150.1,
+   "check_tail": null
+  },
+  {
+   "module": "semver_range",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 266.1,
+   "check_tail": null
+  },
+  {
+   "module": "sliding_window_stats",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 242.1,
+   "check_tail": null
+  },
+  {
+   "module": "text_diff_lcs",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 272.1,
+   "check_tail": null
+  },
+  {
+   "module": "token_bucket",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 80.0,
+   "check_tail": null
+  },
+  {
+   "module": "topo_sort_graph",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 282.1,
+   "check_tail": null
+  },
+  {
+   "module": "trie_autocomplete",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 256.1,
+   "check_tail": null
+  },
+  {
+   "module": "union_find_groups",
+   "edited": true,
+   "resolved": true,
+   "changed_lines": 1,
+   "answer_line_changed": true,
+   "note": true,
+   "last_edit_s": 236.1,
+   "check_tail": null
+  }
+ ],
+ "agents": {
+  "subagents": 24,
+  "names": [
+   "bugfix-1",
+   "bugfix-10",
+   "bugfix-11",
+   "bugfix-12",
+   "bugfix-13",
+   "bugfix-14",
+   "bugfix-15",
+   "bugfix-16",
+   "bugfix-17",
+   "bugfix-18",
+   "bugfix-19",
+   "bugfix-2",
+   "bugfix-20",
+   "bugfix-21",
+   "bugfix-22",
+   "bugfix-23",
+   "bugfix-24",
+   "bugfix-3",
+   "bugfix-4",
+   "bugfix-5",
+   "bugfix-6",
+   "bugfix-7",
+   "bugfix-8",
+   "bugfix-9"
+  ]
+ },
+ "pool_peak": null,
+ "corpus_sha256": "b1f7cb508c7db638",
+ "harness": "bubblewrap sandbox: no network, empty home, /data and /tmp hidden; hidden behaviour check per module",
+ "timestamp": "2026-11-29T14:42:15"
+}

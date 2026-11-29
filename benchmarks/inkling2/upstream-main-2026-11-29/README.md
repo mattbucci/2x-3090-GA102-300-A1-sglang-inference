@@ -54,6 +54,20 @@ Patch 003's prefill graphs assume one slot (capture fails with more), so multi-s
 at one slot (fused decode build): 293.5 / 156.7 / 128.3 / 103.1 tok/s, cold TTFT 7.6 / 37.9 / 103.4 s, HumanEval
 29/30, MMLU 54/57, needle 6/6, reasoning 9/9 (`fp8-e5m2-dspark-cold.json`, `slot-pool-sweep.log`).
 
+## Agent team (R9700's fan-out eval: 24 omp subagents, one module each, 32 slots)
+
+| Setting | resolved | wall | all resolved at | output tok/s | cache hit | follow-up TTFT p50 / p90 | peak pool use |
+|---|---|---|---|---|---|---|---|
+| 2x3090, fp8 e5m2 KV (369K pool), run 1 | 24/24 | 429 s | 362 s | 396.9 | 0.937 | 0.31 / 1.52 s | 0.47 |
+| 2x3090, fp8 e5m2 KV, run 2 | 24/24 | 451 s | 406 s | 389.7 | 0.942 | 0.33 / 1.16 s | |
+| 2x3090, bf16 KV (185K pool) | 23/24, no report | 1,233 s | never | 371.6 | 0.839 | 0.53 / 5.13 s | 0.95 |
+| R9700, window ratio 0.25, two runs | 24/24 | 909 / 1,090 s | 822 / 596 s | 204.9 / 159.3 | 0.94 | 0.37 / 1.9 s | |
+
+Same settings on both rigs: decode graphs to 32, window ratio 0.25, thinking stripped from the cache, DSpark with
+the no-draft tier from 24 requests. With bf16 KV the pool fills (0.95), prefixes are evicted (cache hit 0.84,
+follow-up TTFT up to 15.8 s) and the session ends without its report. `INKLING_TEAM=32` on the preset selects the
+fp8 setting. Receipts `benchmarks/quality/fanout-inkling2-3090-s32-*.json`.
+
 ## Where the step went (plain decode at 1K, 12 steps, rank 0, `profiles/`)
 
 | | kernels a step | GPU time a step | launches under 6 us |

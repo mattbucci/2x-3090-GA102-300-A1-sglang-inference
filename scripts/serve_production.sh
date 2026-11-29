@@ -28,7 +28,8 @@
 # hybrid model (gemma4-31b, Inkling) loses the whole cached conversation: 285 s / 107 s re-prefill at 250K. For one
 # deep session, don't raise max-running for its side calls: they answer sooner, but the deep stream freezes for each
 # one's whole prefill (11.8 s per 32K on gemma4-31b, 68 s per 131K on devstral). Agent teams (omp subagents running
-# at once) are the other case: Inkling with many slots, per the R9700 fan-out guide (evals/fanout).
+# at once) are the other case: `INKLING_TEAM=32 scripts/launch.sh inkling2-mini` (32 slots, fp8 KV; fan-out eval 24/24
+# in about 7.5 min), per the R9700 fan-out guide (evals/fanout).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"

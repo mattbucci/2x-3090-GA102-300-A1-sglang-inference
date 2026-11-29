@@ -779,6 +779,17 @@ apply_preset() {
             REASONING="--reasoning-parser inkling"
             CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill full --cuda-graph-bs-prefill 1 2 4 8 16 32 64 128 256 --cuda-graph-max-bs-prefill 1"
             EXTRA_ARGS="${EXTRA_ARGS:-} --attention-backend triton --tool-call-parser inkling2 --enable-multimodal"
+            # INKLING_TEAM=<slots> (e.g. 32): the agent-team setting (many omp subagents at once, R9700's fan-out
+            # guide) instead of one deep session. fp8 e5m2 KV doubles the shared pool (369K against 185K tokens at
+            # 32 slots; bf16 ran at 0.95 of its pool and lost a module), decode graphs to the slot count, prefill
+            # graphs off (patch 003 captures for one slot only), window ratio 0.25, thinking stripped from the
+            # cache, no-draft tier from 24 requests. Fan-out eval 24/24 in 429 / 451 s at 390-397 output tok/s
+            # (benchmarks/quality/fanout-inkling2-3090-s32-*.json).
+            if [[ "${INKLING_TEAM:-0}" != "0" ]]; then
+                MAX_RUNNING="$INKLING_TEAM"; KV_DTYPE="${_ENV_KV_DTYPE:-fp8_e5m2}"; INKLING_ADAPTIVE="${INKLING_ADAPTIVE:-1}"
+                CUDA_GRAPH="--cuda-graph-max-bs-decode $INKLING_TEAM --cuda-graph-backend-prefill disabled"
+                EXTRA_ARGS="$EXTRA_ARGS --swa-full-tokens-ratio 0.25 --strip-thinking-cache"
+            fi
             # SPEC_DECODE default ON (SPEC_DECODE=0 opts out): DSpark with intuit/Inkling-2-Mini-dspark (rev 826a1be,
             # 606 MB bf16, Apache-2.0), a retrained draft of the bundled mtp.safetensors' architecture (mean accept
             # 3.43 vs 2.82 here). Patch 004 runs the draft on the Triton backend; its block attention and the
