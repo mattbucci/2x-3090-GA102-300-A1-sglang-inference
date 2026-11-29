@@ -14,6 +14,9 @@
 #                   "deep": {..., "label": <actual capped depth>} } }
 # Gate: tok_per_sec drop >THRESHOLD% (default 10) at any depth => REGRESSION,
 # exit 1. ttft_ms drift is reported WARN-only (prefill signal, no gate).
+# Flap policy: single pass. 5 fresh-boot runs x 4 presets x 3 depths spread at
+# most 0.56 % (worst run -0.80 % vs baseline), ~18x under the gate; median-of-N
+# is not needed (benchmarks/regression/variance-characterization-2026-11-28.md).
 # Flagged points (invalid / depth_shortfall / actual <95% of label) are never
 # saved and never compared — they are listed as NOT-COMPARED so a silently
 # missing deep point can't masquerade as a PASS.
