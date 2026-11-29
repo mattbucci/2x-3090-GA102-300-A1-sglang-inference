@@ -21,6 +21,13 @@
 #   PORT=30001 scripts/serve_production.sh <preset> # override the production port
 #   EXTRA='...' scripts/serve_production.sh gemma4-31b   # pass EXTRA_ARGS through
 #                                                   #   (e.g. the 059 topk hook)
+#
+# Ops rule, measured (experiment 10, benchmarks/concurrency-at-depth/): presets ship MAX_RUNNING 1, which is
+# single-session-safe. A side request waits for the deep turn (1K: 2-10 s, 32K: 7-20 s) and costs it nothing; the
+# deep prefix survives any side request up to 32K while deep context + side request fit the KV pool. Past the pool a
+# hybrid model (gemma4-31b, Inkling) loses the whole cached conversation: 285 s / 107 s re-prefill at 250K. Don't
+# raise max-running for agent side calls: they answer sooner, but the deep stream freezes for each one's whole
+# prefill (11.8 s per 32K on gemma4-31b, 68 s per 131K on devstral).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"

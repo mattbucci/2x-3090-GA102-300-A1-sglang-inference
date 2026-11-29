@@ -75,7 +75,7 @@ Matrix standard: **TP=2, `--context-length 262144`, MAX_RUNNING=1** (CLAUDE.md, 
 Hardware State). 17 presets serve 262144; the rest are capped by KV pool or model
 card, not by preference. Per-model **server-verified** context and decode tok/s live in
 the README Presets table and `docs/models.md` — copy caps from there, not from memory.
-Example of the framing: `qwen3-vl-32b` serves its **131K model-card cap**, not 262144.
+MAX_RUNNING=1 is also the measured ops rule for side requests: `benchmarks/concurrency-at-depth/`.
 
 The one hard rule that survives from the old table: **80B+ models do NOT fit in 48 GB.**
 

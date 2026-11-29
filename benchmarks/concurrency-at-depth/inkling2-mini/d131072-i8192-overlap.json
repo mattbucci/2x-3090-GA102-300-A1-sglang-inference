@@ -1,0 +1,59 @@
+{
+ "preset": "inkling2-mini",
+ "regime": "overlap",
+ "depth_label": 131072,
+ "intruder_tokens": 8192,
+ "prefix_tokens": 131111,
+ "cold_prefill_s": 40.62,
+ "warm_gate": {
+  "ttft_s": 0.196,
+  "cached_tokens": 131072,
+  "prompt_tokens": 131126,
+  "hit": true
+ },
+ "solo": {
+  "ttft_s": 0.189,
+  "itl_ms": 27.88,
+  "tokens": 512,
+  "server_log": [
+   {
+    "running": 1,
+    "tok_s": 97.05
+   },
+   {
+    "running": 1,
+    "tok_s": 106.79
+   },
+   {
+    "running": 1,
+    "tok_s": 153.49
+   }
+  ]
+ },
+ "intrusion": {
+  "intruder_ttft_s": 1.839,
+  "intruder_prompt_tokens": 8217,
+  "intruder_cached_tokens": 0,
+  "deep_ttft_s": 0.193,
+  "deep_itl_ms_during_intruder": 32.12,
+  "deep_itl_ms_outside": 27.92,
+  "deep_max_gap_ms": 1096.3,
+  "deep_end_before_intruder_first_token": false,
+  "server_log": [
+   {
+    "running": 2,
+    "tok_s": 36.73
+   },
+   {
+    "running": 1,
+    "tok_s": 154.21
+   }
+  ]
+ },
+ "survival": {
+  "survived": true,
+  "ttft_s": 0.196,
+  "cached_tokens": 131072,
+  "prompt_tokens": 131126
+ }
+}

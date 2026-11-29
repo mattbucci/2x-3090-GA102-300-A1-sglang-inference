@@ -1,0 +1,68 @@
+{
+ "preset": "gemma4-31b",
+ "regime": "overlap",
+ "depth_label": 250000,
+ "intruder_tokens": 65536,
+ "prefix_tokens": 250037,
+ "cold_prefill_s": 283.54,
+ "warm_gate": {
+  "ttft_s": 0.195,
+  "cached_tokens": 250036,
+  "prompt_tokens": 250054,
+  "hit": true
+ },
+ "solo": {
+  "ttft_s": 0.15,
+  "itl_ms": 36.63,
+  "tokens": 512,
+  "server_log": [
+   {
+    "running": 1,
+    "tok_s": 0.47
+   },
+   {
+    "running": 1,
+    "tok_s": 97.58
+   },
+   {
+    "running": 1,
+    "tok_s": 163.73
+   }
+  ]
+ },
+ "intrusion": {
+  "intruder_ttft_s": 36.746,
+  "intruder_prompt_tokens": 65562,
+  "intruder_cached_tokens": 0,
+  "deep_ttft_s": 0.166,
+  "deep_itl_ms_during_intruder": 36.29,
+  "deep_itl_ms_outside": 36.06,
+  "deep_max_gap_ms": 39.1,
+  "deep_end_before_intruder_first_token": true,
+  "server_log": [
+   {
+    "running": 1,
+    "tok_s": 8.35
+   },
+   {
+    "running": 1,
+    "tok_s": 108.93
+   },
+   {
+    "running": 1,
+    "tok_s": 101.85
+   },
+   {
+    "running": 1,
+    "tok_s": 5.05
+   }
+  ]
+ },
+ "survival": {
+  "survived": false,
+  "ttft_s": 285.14,
+  "cached_tokens": 0,
+  "prompt_tokens": 250060,
+  "reprefill_s": 285.14
+ }
+}

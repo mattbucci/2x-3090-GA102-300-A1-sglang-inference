@@ -12,6 +12,8 @@ What 001 changes for SM8x (all marked `[3090 inkling2-ampere]`):
   for an 8-token verify, 1.7× for a 4096-token chunk at a 245K prefix). Cold TTFT 54.3 → 42.0 s at 131K and
   149.5 → 107.3 s at 250K. An extend that fills ≤ 8 (row block, KV head) programs splits like decode (48 / 8).
   Target verify (spec) reads seq_lens up to the committed prefix; a `bidir` mode serves the DSpark draft (see 004).
+  Equal extend lengths (a multi-request verify) build their block tables on device: the host-list copy failed
+  capture of the bs-2 verify graph at `--max-running 2` (test `test_inkling2_rel_bias_uniform_ampere.py`).
 - CuTe-DSL rms_norm / qk_l2_clip / attn_res → torch fallbacks (`kernels/ops/inkling2_ampere.py`).
 - experts: Marlin NVFP4 / MXFP8 path enabled on SM8x; cluster GEMV disabled (thread-block clusters are sm_90).
 - e4m3 activation fake-quant: Triton cannot cast to fp8e4nv below sm_89 → exact fp32 round-to-e4m3 emulation.

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Type** | experiment |
-| **Status** | ready |
+| **Status** | done-3090 (2026-11-29), receipt [benchmarks/concurrency-at-depth/README.md](../benchmarks/concurrency-at-depth/README.md) |
 | **Execution host** | 3090-box |
 | **Wall clock** | 2-3 days elapsed: instrument ~0.5 day (no GPU until smoke); ~24-cell matrix + per-preset wall probe ~10-16h GPU in bake-off gaps; optional mitigation A/B ~2-4h |
 | **GPU time** | ~10-16h serving occupancy on the eval box: 3 presets x [cold/warm/solo controls + 4 deep depths x 3 intruder sizes x 2 regimes, ~5-10 min/cell] + wall probe + one mitigation A/B cell. Cells are individually short — interleave with bake-off gaps, resume per-cell. |
