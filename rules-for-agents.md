@@ -21,9 +21,7 @@ Two 2 TB NVMe drives (Crucial P5 Plus, `CT2000P5PSSD8`), mirroring the fleet sta
   `MODELS_DIR=$HOME/AI/models` convention (identical default across all three rigs' `common.sh`). **Keep it a
   symlink** — root-free, portable, and safer than a bind mount (`rm -rf ~/AI/models` removes only the link, not
   the store). The top-level dir symlink is a convenience, not a footgun.
-- **HF cache:** `HF_HOME=/data/cache/huggingface`; `~/.cache/huggingface` also symlinks there. Snapshot links
-  under `/data/models/*` and `/data/models/hf-mattbucci/*` resolve into `…/hub/models--*/snapshots/*` — resolvable,
-  benign.
+- **HF cache:** `HF_HOME=/data/cache/huggingface`; `~/.cache/huggingface` also symlinks there.
 - **The one hard rule (the trap that cost the fleet 16h):** a model directory name must never lie about its
   content. A `*-BF16` name must resolve to a *genuine* BF16 base (real dir, or a symlink to real BF16) — **never**
   to AWQ/GPTQ/CT/Int4 weights, because `run_all_calibrations.sh` feeds `$MODELS_DIR/<name>-BF16` as a calibration
@@ -46,37 +44,38 @@ setup_nvidia_env
 Always source `common.sh` + `activate_conda` + `setup_nvidia_env` before launching.
 **`scripts/launch.sh` presets are the single source of truth for per-model flags** — read
 the preset, don't restate flags here (duplication is what made earlier versions of this
-doc rot).
+doc rot). One preset runs from a second tree: `inkling2-mini` (Inkling-2-Mini) needs upstream
+SGLang main, so it serves from `/data/sglang-main-inkling` in the `sglang-main` env with
+`patches/inkling2-main/` applied; every other preset uses the production tree and env.
 
 ### CUDA graphs: ON — never disable without an A/B receipt
-- Graphs run **ON by default**: the launch.sh default is `CUDA_GRAPH=""` (launch.sh:66 —
-  no flag appended, SGLang's own graphs-on default applies). Several presets additionally
+- Graphs run **ON by default**: the launch.sh default is `CUDA_GRAPH=""` (no flag
+  appended, SGLang's own graphs-on default applies). Several presets additionally
   pin `--cuda-graph-max-bs-decode 1` for single-user bs=1 capture.
 - No preset disables decode graphs. `qwen36-vl-reap` was the last one; turning them on
   took it 23 → 149 tok/s @262K (187 with fp8 KV).
 - Receipt for why graphs stay on: enabling them took qwen36 single-user decode
   **31 → 129 tok/s @262K (4.15×, TPOT 32.1 → 7.8 ms)** with 5/5 capabilities under
   graph replay (launch.sh preset comment).
-- `--disable-custom-all-reduce` is a SEPARATE flag and a launch.sh **global default**
-  (launch.sh:808): custom AR breaks graph capture on sm_86 TP=2. Retest only via
-  `ENABLE_CUSTOM_AR=1`. Receipt: `benchmarks/allreduce-accel-null-2026-06-15.md`.
+- Custom all-reduce is **ON by default** and is a SEPARATE switch from graphs: it captures
+  under graphs on the current driver and is one of the largest decode levers on the rig
+  (+7–11 % on qwen38; receipt `benchmarks/custom-allreduce-2026-10-31.md`).
+  `DISABLE_CUSTOM_AR=1` restores `--disable-custom-all-reduce`; re-test at every rebase (it
+  broke capture on older stacks: `benchmarks/allreduce-accel-null-2026-06-15.md`).
 
 ### Quantization flags
 - `--quantization awq` for our self-calibrated native-AWQ checkpoints (auto-promotes to
   `awq_marlin`); some presets pin `awq_marlin` or `moe_wna16` explicitly — the preset knows.
 - `--quantization compressed-tensors` only for our own CT-format checkpoints
-  (e.g. the `qwen36-dense-ct` preset, launch.sh:482).
+  (e.g. the `qwen36-dense-ct` preset).
 
 ## Context & VRAM
 
 Matrix standard: **TP=2, `--context-length 262144`, MAX_RUNNING=1** (CLAUDE.md, Current
 Hardware State). 17 presets serve 262144; the rest are capped by KV pool or model
-card, not by preference. Per-model **server-verified** depth caps and decode tok/s live in
-the README section "Performance — single-user decode at 256K" — copy caps from there, not
-from memory. Two examples of the framing:
-- `devstral`: 202K real KV pool (42 tok/s @196K) — full-attention-bound.
-- `qwen3-vl-32b`: **131K model-card cap** (35 tok/s @127K measured — 127K is the measured
-  decode depth, not the cap).
+card, not by preference. Per-model **server-verified** context and decode tok/s live in
+the README Presets table and `docs/models.md` — copy caps from there, not from memory.
+Example of the framing: `qwen3-vl-32b` serves its **131K model-card cap**, not 262144.
 
 The one hard rule that survives from the old table: **80B+ models do NOT fit in 48 GB.**
 
@@ -88,28 +87,26 @@ All ships use **AWQ 4-bit** (native AWQ format). The pipeline:
 upstream BF16 → GPTQ calibration (llmcompressor) → compressed-tensors → CT→AWQ conversion → native AWQ
 ```
 
-### Division of labor — calibrations do NOT run on this box
-**All calibrations run on the separate same-repo calibration device**;
-this eval box only `git pull --rebase`s to pick up its commits. **Rule 1: never run a
+### Division of labor and Rule 1
+The separate same-repo calibration device runs most calibrations and pushes here (this box
+`git pull --rebase`s its commits). This box may also calibrate, but **Rule 1: never run a
 calibration concurrently with serving/eval on the same box** (host OOM + crash receipt in
-CLAUDE.md). The pipeline notes below are reference for the calibration device.
+CLAUDE.md) — GPU work is serial.
 
 ### Own-builds only — no community quants as ships or bases
 Every `mattbucci/*-AWQ` ship is calibrated end-to-end from the upstream BF16 base
 (prune-ourselves rule, README Direction). Pre-quantized 3rd-party AWQ uploads are
 reference points only — never ships, never calibration bases.
 
-### Conda env split (calibration device)
+### Conda env split
 **llmcompressor MUST run in the `quant` env, never the serving env** — conflicting
 transformers/compressed-tensors/torch pins break both. The serving env
-(version-suffixed, currently `sglang-v0520` for SGLang v0.5.20, resolved by `common.sh`) is for inference only.
+(version-suffixed, currently `sglang-v0523` for SGLang v0.5.23, resolved by `common.sh`) is for inference only.
 
 ### DeltaNet/Mamba/SSM layers — DO NOT quantize to INT4
 Models with recurrent state accumulate quantization error: `S(t) = gating * S(t-1) + delta`.
 - Qwen3.5/3.6 DeltaNet: exclude ONLY `in_proj_a$` / `in_proj_b$` (narrow regex ignore) —
   broad `linear_attn` excludes break the loader; see CLAUDE.md Calibration recipe specifics.
-- Community AWQ checkpoints that quantize these layers produce garbage output or Triton
-  kernel dtype mismatches (bf16 vs fp16 in conv_state branches).
 
 ### MoE calibration — CRITICAL
 Standard GPTQ fails for MoE due to expert routing imbalance:
@@ -174,5 +171,6 @@ both wired into setup.sh — each guards against a receipted silent-blindness fa
   historical, harness is current).
 - Receipts land under `benchmarks/`; regenerate charts with
   `python scripts/bench/generate_charts.py`.
-- `scripts/bench/bench_regression.sh` exists but `benchmarks/baselines.json` is not yet
-  armed — do not claim a regression tripwire until the fleet-audit item arms it.
+- Regression tripwire: `scripts/bench/bench_regression.sh <preset>` compares against the
+  armed `benchmarks/baselines.json`; after a WIN, `BASELINE=save bench_regression.sh <preset>`
+  locks the new level (a same-day re-save reuses that day's run JSON — move it aside first).
