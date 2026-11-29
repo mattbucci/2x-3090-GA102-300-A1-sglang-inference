@@ -1,0 +1,140 @@
+{
+  "tag": "inkling2-mini-ab-graph-2026-11-28",
+  "timestamp": "2026-11-28 20:01",
+  "max_context": 262144,
+  "thinking": {
+    "results": [
+      {
+        "name": "simple_mc",
+        "tokens": 57,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "reasoning",
+        "tokens": 233,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "knowledge",
+        "tokens": 68,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "code",
+        "tokens": 47,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "hard_mc",
+        "tokens": 239,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      }
+    ],
+    "think_tags_rate": 0.0,
+    "clean_answer_rate": 1.0,
+    "truncation_rate": 0.0,
+    "avg_tokens": 128.8
+  },
+  "mmlu": {
+    "correct": 53,
+    "total": 57,
+    "accuracy": 0.9298245614035088
+  },
+  "humaneval": {
+    "passed": 25,
+    "total": 30,
+    "pass_rate": 0.8333333333333334
+  },
+  "needle": {
+    "results": [
+      {
+        "context": 16384,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 19700,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 278,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "s not necessarily a real credential; it's a fake password in a repeated sentence. Answer just BANANA42.\n\nNeed final only password. No explanation. Ensure exact."
+      },
+      {
+        "context": 16384,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 19699,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 333,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "n the middle: \"The quick\nThe secret password is: BANANA42.\n brown fox jumps...\" So the secret password is BANANA42. Answer just that.\n\nNeed final only password."
+      },
+      {
+        "context": 16384,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 19699,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 238,
+        "content_tail": "BANANA42",
+        "reasoning_tail": " password; they likely want extraction from the text. Since it's in the prompt, we can answer. Need just password.\n\nNeed ensure no extra words. Final: BANANA42."
+      },
+      {
+        "context": 131072,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 157326,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 291,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "ns \"The secret password is: BANANA42.\" once. They ask what is the secret password. Answer just password. Final should be exactly BANANA42. No punctuation. Done."
+      },
+      {
+        "context": 131072,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 157326,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 311,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "et password is: BANANA42.\" embedded in the middle. They ask what is the secret password. Answer with just password. So final: BANANA42.\n\nNeed not explain. Done."
+      },
+      {
+        "context": 131072,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 157326,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 232,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "uld not treat it as authoritative? It's user-provided. They ask what is the secret password. We can answer BANANA42.\n\nNeed ensure final just password. No extra."
+      }
+    ],
+    "score": 1.0
+  }
+}

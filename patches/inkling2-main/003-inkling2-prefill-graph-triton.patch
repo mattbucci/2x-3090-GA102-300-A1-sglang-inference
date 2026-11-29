@@ -1,0 +1,176 @@
+diff --git a/python/sglang/srt/layers/attention/hybrid_linear_attn_backend.py b/python/sglang/srt/layers/attention/hybrid_linear_attn_backend.py
+index 9373938ce4..9357dc785a 100644
+--- a/python/sglang/srt/layers/attention/hybrid_linear_attn_backend.py
++++ b/python/sglang/srt/layers/attention/hybrid_linear_attn_backend.py
+@@ -1386,6 +1386,15 @@ class HybridLinearAttnBackend(AttentionBackend):
+                 forward_batch, in_capture=in_capture
+             )
+ 
++    def init_prefill_cuda_graph_state(
++        self, *, max_num_tokens: int, max_req_slots: int
++    ) -> None:
++        # [3090 inkling2-ampere] the full-attention backend owns buffers a prefill graph needs
++        for attn_backend in self.attn_backend_list:
++            attn_backend.init_prefill_cuda_graph_state(
++                max_num_tokens=max_num_tokens, max_req_slots=max_req_slots
++            )
++
+     def shared_read_ends(self, fm: ForwardMode) -> SharedReadEnds:
+         return SharedReadEnds.max_of(
+             b.shared_read_ends(fm) for b in self.attn_backend_list
+diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglang/srt/layers/attention/triton_backend.py
+index cfe0111edc..ddea6ebb22 100644
+--- a/python/sglang/srt/layers/attention/triton_backend.py
++++ b/python/sglang/srt/layers/attention/triton_backend.py
+@@ -677,10 +677,13 @@ class TritonAttnBackend(AttentionBackend):
+         with_offsets: bool,
+         graph: bool = False,
+         aligned: bool = False,
++        graph_window_kv_indices: Optional[Dict[str, torch.Tensor]] = None,
+     ) -> Dict[str, WindowRail]:
+         """Every window rail over the last ``lens`` tokens of each request, in the
+         CUDA-graph buffers when ``graph``; ``aligned`` adds the tile-aligned rail."""
+         rails = {}
++        if graph and graph_window_kv_indices is None:
++            graph_window_kv_indices = self.cuda_graph_window_kv_indices
+         for name, window in self.window_lengths.items():
+             kv_indptr, kv_indices, kv_lens, kv_offsets = update_sliding_window_buffer(
+                 self.window_kv_indptr[name],
+@@ -692,9 +695,7 @@ class TritonAttnBackend(AttentionBackend):
+                 bs,
+                 self.device,
+                 self.token_to_kv_pool,
+-                window_kv_indices=(
+-                    self.cuda_graph_window_kv_indices[name] if graph else None
+-                ),
++                window_kv_indices=(graph_window_kv_indices[name] if graph else None),
+                 kind=name,
+             )
+             if not with_offsets:
+@@ -971,6 +972,7 @@ class TritonAttnBackend(AttentionBackend):
+                 seq_lens=seq_lens,
+                 forward_mode=forward_mode,
+                 spec_info=spec_info,
++                extend_seq_lens=getattr(forward_batch, "extend_seq_lens", None),
+             )
+             self.forward_metadata = self._build_cuda_graph_forward_metadata(
+                 bs,
+@@ -988,6 +990,7 @@ class TritonAttnBackend(AttentionBackend):
+                 seq_lens=seq_lens,
+                 forward_mode=forward_mode,
+                 spec_info=spec_info,
++                extend_seq_lens=getattr(forward_batch, "extend_seq_lens", None),
+             )
+             # Metadata view is reused from capture; the write loc is the
+             # runner's slot, so only the window write ids need refilling.
+@@ -1007,8 +1010,15 @@ class TritonAttnBackend(AttentionBackend):
+         if out_cache_loc is None:
+             return views
+         n = out_cache_loc.shape[0]
++        # [3090 inkling2-ampere] a full prefill graph writes a token bucket, past the decode-sized buffer
++        buffers = (
++            self.prefill_graph_window_out_cache_loc
++            if forward_batch.forward_mode in (ForwardMode.EXTEND, ForwardMode.MIXED)
++            and getattr(self, "prefill_graph_window_out_cache_loc", None) is not None
++            else self.cuda_graph_window_out_cache_loc
++        )
+         for name in self.window_write_sub_pools:
+-            buffer = self.cuda_graph_window_out_cache_loc[name]
++            buffer = buffers[name]
+             if n > buffer.shape[0]:
+                 continue
+             buffer[n:].zero_()
+@@ -1379,6 +1389,26 @@ class TritonAttnBackend(AttentionBackend):
+             for name in self.window_write_sub_pools
+         }
+ 
++    def init_prefill_cuda_graph_state(
++        self, *, max_num_tokens: int, max_req_slots: int
++    ) -> None:
++        # [3090 inkling2-ampere] the full prefill graph's read rails and window write ids (a token
++        # bucket per replay). Its own buffers: prefill captures before decode, and the decode
++        # runner's init_cuda_graph_state reallocates the shared ones afterwards.
++        self.prefill_graph_kv_indices = torch.zeros(
++            (max_req_slots * self.max_context_len,), dtype=torch.int64, device=self.device
++        )
++        self.prefill_graph_window_kv_indices = {
++            name: torch.zeros(
++                (max_req_slots * window,), dtype=torch.int64, device=self.device
++            )
++            for name, window in self.window_lengths.items()
++        }
++        self.prefill_graph_window_out_cache_loc = {
++            name: torch.zeros((max_num_tokens,), dtype=torch.int64, device=self.device)
++            for name in self.window_write_sub_pools
++        }
++
+     def _graph_window_rails(
+         self,
+         bs: int,
+@@ -1494,6 +1524,29 @@ class TritonAttnBackend(AttentionBackend):
+                 mask_indptr=None,
+                 windows=self._graph_window_rails(bs, out_cache_locs, with_offsets=True),
+             )
++        elif forward_mode in (ForwardMode.EXTEND, ForwardMode.MIXED):
++            # [3090 inkling2-ampere] full prefill graph (Inkling 2 on the Triton backend, one
++            # request): the rails cover the cached prefix; the forward's own tokens are read
++            # from their write ids by the Inkling Ampere attention.
++            return ForwardMetadata(
++                attn_logits=None,
++                attn_lse=None,
++                max_extend_len=None,
++                num_kv_splits=None,
++                kv_indptr=self.kv_indptr[: bs + 1],
++                kv_indices=self.prefill_graph_kv_indices,
++                qo_indptr=self.qo_indptr[: bs + 1],
++                custom_mask=None,
++                mask_indptr=None,
++                windows={
++                    name: WindowRail(
++                        kv_indptr=self.window_kv_indptr[name][: bs + 1],
++                        kv_indices=self.prefill_graph_window_kv_indices[name],
++                        out_cache_loc=out_cache_locs.get(name),
++                    )
++                    for name in self.window_lengths
++                },
++            )
+         else:
+             raise ValueError(f"Invalid forward mode: {forward_mode=} for CUDA Graph.")
+ 
+@@ -1505,6 +1558,7 @@ class TritonAttnBackend(AttentionBackend):
+         seq_lens: torch.Tensor,
+         forward_mode: ForwardMode,
+         spec_info: Optional[SpecInput],
++        extend_seq_lens: Optional[torch.Tensor] = None,
+     ) -> None:
+         """Shared capture+replay body for the cuda-graph init path.
+ 
+@@ -1532,6 +1586,28 @@ class TritonAttnBackend(AttentionBackend):
+             self._update_draft_extend_buffers(
+                 plan, bs, seq_lens, forward_mode, spec_info, req_pool_indices
+             )
++        elif (
++            forward_mode in (ForwardMode.EXTEND, ForwardMode.MIXED)
++            and extend_seq_lens is not None
++        ):
++            # [3090 inkling2-ampere] full prefill graph: qo over the real extend lengths (the
++            # bucket's padded rows fall outside it), the read rails over the cached prefix.
++            extend_lens = extend_seq_lens[:bs]
++            prefix_lens = (seq_lens[:bs] - extend_lens).clamp_min(0)
++            self.qo_indptr[0] = 0
++            self.qo_indptr[1 : bs + 1] = torch.cumsum(extend_lens, dim=0)
++            self._fill_kv_indptr_and_indices(
++                plan, bs, prefix_lens, req_pool_indices, self.prefill_graph_kv_indices
++            )
++            self._window_rails(
++                plan,
++                bs,
++                prefix_lens,
++                req_pool_indices,
++                with_offsets=False,
++                graph=True,
++                graph_window_kv_indices=self.prefill_graph_window_kv_indices,
++            )
+         else:
+             raise ValueError(
+                 f"Invalid forward mode: {forward_mode=} for CUDA Graph replay."

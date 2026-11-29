@@ -764,7 +764,8 @@ apply_preset() {
             # Ampere port patches/inkling2-main/001 -- tree /data/sglang-main-inkling, env
             # sglang-main; the v0.5.23 production tree has no Inkling 2 (issue #32).
             #  * triton attention: the port's rel-bias Triton kernels replace FA4.
-            #  * decode CUDA graphs (65 -> 47 tok/s 1K -> 250K); prefill graphs off.
+            #  * decode CUDA graphs (65 -> 47 tok/s 1K -> 250K); full prefill graphs for <=256-token
+            #    extends (patch 003): follow-up first token 194 -> 84 ms @10K, 209 -> 116 ms @63K.
             #  * --enable-multimodal: upstream leaves Inkling 2 text-only by default.
             ENV_NAME="${INKLING_ENV:-sglang-main}"
             MODEL="${MODEL:-$MODELS_DIR/hf-3rdparty/Inkling-2-Mini}"
@@ -774,7 +775,7 @@ apply_preset() {
             CTX="${_ENV_CTX:-262144}"; MEM="${_ENV_MEM:-0.80}"; MAX_RUNNING=1; CHUNKED="${_ENV_CHUNKED:-4096}"
             WATCHDOG=1800
             REASONING="--reasoning-parser inkling"
-            CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill disabled"
+            CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill full --cuda-graph-bs-prefill 1 2 4 8 16 32 64 128 256 --cuda-graph-max-bs-prefill 1"
             EXTRA_ARGS="${EXTRA_ARGS:-} --attention-backend triton --tool-call-parser inkling2 --enable-multimodal"
             ;;
         flint)
