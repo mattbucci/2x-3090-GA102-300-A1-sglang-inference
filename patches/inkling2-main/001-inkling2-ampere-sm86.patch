@@ -235,7 +235,7 @@ index 98b9a58cda..3368069418 100644
    constexpr int kRowLoads = DECODE ? 1 : W;
 diff --git a/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py b/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
 new file mode 100644
-index 0000000000..d9dd5bcc0a
+index 0000000000..7b240e60e6
 --- /dev/null
 +++ b/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
 @@ -0,0 +1,416 @@
@@ -590,7 +590,7 @@ index 0000000000..d9dd5bcc0a
 +    # SGLANG_INKLING2_AMPERE_DEEP_TILE: 0 restores 64 x 48 everywhere, bf16 keeps the tile off fp8 KV.
 +    fp8_kv = k_buf.dtype != q.dtype
 +    deep_env = os.environ.get("SGLANG_INKLING2_AMPERE_DEEP_TILE", "1")
-+    deep = (not window and not bidir and num_splits is None and block_n is None
++    deep = (not window and num_splits is None and block_n is None  # bidir too: the draft's global layer, 0.85 -> 0.72 ms
 +            and (n_blocks <= 2 if decode else grouped_extend and n_blocks * hkv <= 8)
 +            and deep_env != "0" and not (fp8_kv and deep_env == "bf16"))
 +    if block_n is None:

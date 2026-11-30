@@ -77,8 +77,11 @@ What that cell is (`deeptile-needle-*.log`, `deeptile-needle-budget.log`):
   same on bf16 and fp8); fp8 KV against bf16 KV moves it 5.9 %.
 
 Gate on bf16 + tile + DSpark (`KV_DTYPE=auto`): capabilities 4/4, HumanEval 30/30, MMLU 51/57, needle 6/6, 256K
-reasoning 9/9 (`deeptile-gate.log`). The fp8 DSpark cycle gains less than its kernels because the draft's own global
-layer keeps the 64 x 48 tile.
+reasoning 9/9 (`deeptile-gate.log`).
+
+The draft's own global layer (one bidirectional visit a cycle) takes the tile too: 0.85 -> 0.72 ms on bf16 KV, 0.74 ->
+0.49 ms on fp8 over 250K keys; the fp8 cycle reads 15.0 / 16.1 / 18.5 / 21.7 ms at 1K / 32K / 131K / 250K against
+15.3 / 16.1 / 18.7 / 22.0 (`deeptile-draft-layer.log`; 304.6 / 153.0 / 126.9 / 117.9 tok/s on that run's accepted path).
 
 ## Slots and KV dtype (DSpark, window ratio 0.25, prefill graphs off)
 
