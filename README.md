@@ -30,7 +30,7 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 
 ![Single-user decode tok/s vs context length, one panel per class (filled marker: MoE, hollow: dense)](benchmarks/all_models_context.png)
 
-Charts: `scripts/bench/generate_charts.py` (fleet style shared with R9700).
+Charts: `scripts/bench/generate_charts.py`.
 Every deep point is server-verified at its labeled depth (`actual_input_tokens`; the deepest honest point is
 255K = 262144 − output − margin), single-user, fresh prefill, at each model's real KV pool. Receipts:
 `benchmarks/<preset>/results.json`, the lever ledger in [`docs/decode-levers.md`](docs/decode-levers.md).
@@ -47,11 +47,11 @@ Every deep point is server-verified at its labeled depth (`actual_input_tokens`;
 ![Single-user decode, plain vs + draft, per model and depth (green: with draft)](benchmarks/specdec_comparison.png)
 
 Drafts are default where gated (`SPEC_DECODE=0` off), tok/s at 1K / 32K / 131K / 250K on natural text:
-`qwen36-dense` and `qwen36` use their checkpoint's own MTP head, 86 / 80 / 69 / 58 → **157 / 144 / 101 / 85** and
-286 / 261 / 220 / 184 → **362 / 288 / 254 / 210**; `inkling2-mini` a retrained DSpark draft, 118 / 112 / 98 / 85 →
-**315 / 163 / 122 / 112**; `gemma4-31b` Google's MTP assistant, 71 / 66 / 55 / 45 → **177 / 174 / 119 / 80**; `flint`
-DFlash2, 136 → **195** at 253K. DSpark on `qwen38` is opt-in (**1.21×** at 250K)
-([ledger](docs/decode-levers.md#speculative-decoding)).
+the Qwen3.6 / 3.8 presets use their checkpoint's own MTP head (`qwen36-dense` 86 / 80 / 69 / 58 → **157 / 144 /
+101 / 85**, `qwen36` 286 / 261 / 220 / 184 → **362 / 288 / 254 / 210**, `qwen38` 86 / 81 / 69 / 58 → **167 / 118 /
+99 / 80**; [receipts](benchmarks/qwen-mtp-2026-11-30/README.md)); `inkling2-mini` a retrained DSpark draft, 118 /
+112 / 98 / 85 → **315 / 163 / 122 / 112**; `gemma4-31b` Google's MTP assistant, 71 / 66 / 55 / 45 → **177 / 174 /
+119 / 80**; `flint` DFlash2, 136 → **195** at 253K ([ledger](docs/decode-levers.md#speculative-decoding)).
 
 ### Agentic follow-up turns and prefill
 
@@ -144,7 +144,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 
 | Preset | Model | Type | Ctx | tok/s 32K → deep | HF |
 |---|---|---|:--:|:--:|---|
-| `qwen36-ream` | Qwen3.6-REAM-A3B AWQ | DeltaNet+MoE A3B (192 exp, VL) | 262K | 260 → **187** | [link](https://huggingface.co/mattbucci/Qwen3.6-REAM-A3B-AWQ) |
+| `qwen36-ream` | Qwen3.6-REAM-A3B AWQ | DeltaNet+MoE A3B (192 exp, VL) | 262K | 260 → **187** (draft 299 → ~200) | [link](https://huggingface.co/mattbucci/Qwen3.6-REAM-A3B-AWQ) |
 | `qwen35-moe` | Qwen3.5-28B-A3B-REAP AWQ | DeltaNet+MoE A3B (205 exp, VL) | 262K | 258 → **186** | [link](https://huggingface.co/mattbucci/Qwen3.5-28B-A3B-REAP-AWQ) |
 | `qwen36` | Qwen3.6-35B-A3B AWQ-Marlin | DeltaNet+MoE A3B (256 exp, VL) | 262K | 260 → **186** (draft 288 → **210**) | [link](https://huggingface.co/mattbucci/Qwen3.6-35B-A3B-AWQ) |
 | `flint` | Flint 40B-A2.5B AWQ (calibrated g32) | MoE A2.5B, 35 SWA + 14 NoPE layers, learned sinks, thinking + tools | 262K | 190 → **136** | [link](https://huggingface.co/mattbucci/Flint-AWQ-g32) |
@@ -156,8 +156,8 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `gemma4-21b-reap` | Gemma 4 21B REAP AWQ | MoE (VL) | 262K | 222 → **151** | [link](https://huggingface.co/mattbucci/gemma-4-21B-REAP-AWQ) |
 | `gemma4-12b` | Gemma 4 12B Unified AWQ | omni, encoder-free (5/5) | 262K | 137 → **99** | [link](https://huggingface.co/mattbucci/gemma-4-12B-AWQ) |
 | `gemma4-31b` | Gemma 4 31B Dense AWQ | dense (VL), fp8_e5m2 KV, triton, MTP draft | 262K | 65 → **44** (draft 174 → **80**) | [link](https://huggingface.co/mattbucci/gemma-4-31B-AWQ) |
-| `qwen38` | Qwen3.8-27B AWQ | dense + DeltaNet (VL + video); `SPEC_DECODE=1` = DSpark | 262K | 81 → **58** (spec 125 → 58 @250K) | [link](https://huggingface.co/mattbucci/Qwen3.8-27B-AWQ) |
-| `qwopus38` | Qwopus3.8-27B-Coder-Flash AWQ (coding / agentic SFT of Qwen3.8) | dense + DeltaNet (VL + video), same stack as `qwen38` | 262K | 80 → **58** | [link](https://huggingface.co/mattbucci/Qwopus3.8-27B-Coder-Flash-AWQ) |
+| `qwen38` | Qwen3.8-27B AWQ | dense + DeltaNet (VL + video), MTP-head draft | 262K | 81 → **58** (draft 118 → **80**) | [link](https://huggingface.co/mattbucci/Qwen3.8-27B-AWQ) |
+| `qwopus38` | Qwopus3.8-27B-Coder-Flash AWQ (coding / agentic SFT of Qwen3.8) | dense + DeltaNet (VL + video), same stack as `qwen38` | 262K | 80 → **58** (draft 112 → **78**) | [link](https://huggingface.co/mattbucci/Qwopus3.8-27B-Coder-Flash-AWQ) |
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL), MTP-head draft | 262K | 81 → **58** (draft 144 → **85**) | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |

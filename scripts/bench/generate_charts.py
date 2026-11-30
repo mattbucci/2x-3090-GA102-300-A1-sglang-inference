@@ -505,7 +505,7 @@ def make_specdec_comparison_chart():
 # Presets that ship a draft by default: the sweep bars are their plain arm (a random-prompt sweep is not a draft
 # instrument), so the decode chart extends them to the as-shipped speed from the natural-text receipts.
 DEFAULT_DRAFT = {"inkling2-mini": "DSpark", "gemma4-31b": "MTP", "flint": "DFlash2", "qwen36": "MTP-head",
-                 "qwen36-dense": "MTP-head"}
+                 "qwen36-dense": "MTP-head", "qwen36-ream": "MTP-head", "qwen38": "MTP-head", "qwopus38": "MTP-head"}
 
 
 def default_draft_speeds(preset):

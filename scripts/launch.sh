@@ -760,20 +760,45 @@ apply_preset() {
             # verified at 250,550 actual tokens, 58.5 vs 48.4 tok/s no-spec).
             # A bf16-KV DSpark server only reaches 153K — do not "fix" the
             # window down to 128K, fix the KV dtype. SPEC_CTX overrides.
-            if [[ -n "${SPEC_DECODE:-}" ]]; then
-                DSPARK_DRAFT="${DSPARK_DRAFT:-$MODELS_DIR/drafts/qwen38-dspark}"
-                [[ -f "$DSPARK_DRAFT/config.json" ]] || { echo "ERROR: qwen38 SPEC_DECODE: DSpark draft not found at $DSPARK_DRAFT (run scripts/specforge/flatten_dspark_speculators_config.py)" >&2; exit 1; }
-                CTX="${SPEC_CTX:-262144}"
-                DTYPE="bfloat16"
-                EXTRA_ARGS="$EXTRA_ARGS \
-                    --speculative-algorithm DSPARK \
-                    --speculative-draft-model-path $DSPARK_DRAFT \
-                    --speculative-draft-model-quantization unquant \
-                    --speculative-num-draft-tokens 9 \
-                    --speculative-attention-mode decode \
-                    --disable-overlap-schedule \
-                    --mamba-radix-cache-strategy extra_buffer"
-            fi
+            # Default draft since 2026-11-30: the checkpoint's own MTP head (scripts/specforge/extract_qwen_mtp.py
+            # Qwen/Qwen3.8-27B; the base model's head also serves the Qwopus fine-tune). Natural-text decode at 1K /
+            # 32K / 131K / 250K: plain 86 / 81 / 69 / 58, MTP head 167 / 118 / 99 / 80 (qwopus38 171 / 112 / 102 / 78),
+            # DSpark 147 / 126 / 82 / 83. The head's cycle is cheaper at every depth (19.7-33.2 against 24.6-33.7 ms: it
+            # verifies 4 tokens, DSpark 9), its pool is 449K tokens against DSpark's 321K, and it needs no bf16 target.
+            # Gate head vs plain in one session: caps 5/5 both, HumanEval 29/30 both (qwopus 30/30 both), MMLU 54/54
+            # (qwopus 52/51), needle 6/6 to 229K, 256K reasoning 9/9. Receipts benchmarks/qwen-mtp-2026-11-30/.
+            # SPEC_DECODE=0 serves plain, SPEC_DECODE=dspark the DSpark draft above; without the head's directory the
+            # preset serves plain.
+            case "${SPEC_DECODE:-1}" in
+                0) ;;
+                dspark)
+                    DSPARK_DRAFT="${DSPARK_DRAFT:-$MODELS_DIR/drafts/qwen38-dspark}"
+                    [[ -f "$DSPARK_DRAFT/config.json" ]] || { echo "ERROR: qwen38 SPEC_DECODE: DSpark draft not found at $DSPARK_DRAFT (run scripts/specforge/flatten_dspark_speculators_config.py)" >&2; exit 1; }
+                    CTX="${SPEC_CTX:-262144}"
+                    DTYPE="bfloat16"
+                    EXTRA_ARGS="$EXTRA_ARGS \
+                        --speculative-algorithm DSPARK \
+                        --speculative-draft-model-path $DSPARK_DRAFT \
+                        --speculative-draft-model-quantization unquant \
+                        --speculative-num-draft-tokens 9 \
+                        --speculative-attention-mode decode \
+                        --disable-overlap-schedule \
+                        --mamba-radix-cache-strategy extra_buffer"
+                    ;;
+                *)
+                    QWEN_MTP="${QWEN_MTP:-$MODELS_DIR/drafts/Qwen3.8-27B-mtp}"
+                    if [[ -f "$QWEN_MTP/config.json" ]]; then
+                        EXTRA_ARGS="$EXTRA_ARGS \
+                            --speculative-algorithm NEXTN \
+                            --speculative-draft-model-path $QWEN_MTP \
+                            --speculative-draft-model-quantization unquant \
+                            --speculative-num-steps 3 --speculative-eagle-topk 1 --speculative-num-draft-tokens 4 \
+                            --speculative-attention-mode decode"
+                    else
+                        echo "NOTE: $PRESET: no MTP draft at $QWEN_MTP, serving without one (scripts/specforge/extract_qwen_mtp.py Qwen/Qwen3.8-27B)" >&2
+                    fi
+                    ;;
+            esac
             ;;
         inkling2-mini)
             # thinkingmachines/Inkling-2-Mini (Inkling2LoopForConditionalGeneration, 2026-11):
@@ -1180,6 +1205,24 @@ apply_preset() {
             # capabilities under graph replay, ~4x single-user 256K decode).
             CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill disabled"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen3_coder"
+            # MTP draft default ON (SPEC_DECODE=0 opts out): the Qwen3.6-35B-A3B checkpoint's MTP head works on the
+            # merged-expert model too. Natural-text decode 287 / 262 / 222 / 184 -> 344 / 299 / 241 tok/s at 1K / 32K /
+            # 131K (250K: 260 on a 3.35-token-a-cycle sample; about 200 at the usual 2.6); pool 1.65M tokens (2.18M
+            # plain). Gate head vs plain: caps 5/5, HumanEval 30/30, MMLU 46/46, needle 6/6 to 229K; the 256K reasoning
+            # probe is 8/9 on both arms (the same multikey cell at 234K). Without the directory the preset serves plain.
+            if [[ "${SPEC_DECODE:-1}" != "0" ]]; then
+                QWEN_MTP="${QWEN_MTP:-$MODELS_DIR/drafts/Qwen3.6-35B-A3B-mtp}"
+                if [[ -f "$QWEN_MTP/config.json" ]]; then
+                    EXTRA_ARGS="$EXTRA_ARGS \
+                        --speculative-algorithm NEXTN \
+                        --speculative-draft-model-path $QWEN_MTP \
+                        --speculative-draft-model-quantization unquant \
+                        --speculative-num-steps 3 --speculative-eagle-topk 1 --speculative-num-draft-tokens 4 \
+                        --speculative-attention-mode decode"
+                else
+                    echo "NOTE: qwen36-ream: no MTP draft at $QWEN_MTP, serving without one (scripts/specforge/extract_qwen_mtp.py Qwen/Qwen3.6-35B-A3B)" >&2
+                fi
+            fi
             ;;
         nemotron3-omni)
             # Nemotron-3-Nano-Omni-30B-A3B-Reasoning AWQ (mattbucci, calib-device

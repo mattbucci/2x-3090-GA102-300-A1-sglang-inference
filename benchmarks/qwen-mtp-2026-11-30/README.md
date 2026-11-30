@@ -29,4 +29,22 @@ Gate, plain and draft in one session (`gate.log`):
 | natural needle, 131K + 229K x 3 depths, checkpoint sampling defaults (draft arm) | 6/6 | 6/6 |
 | 256K reasoning probe (draft arm) | 9/9 | 9/9 |
 
-The draft is the default on both presets (`SPEC_DECODE=0` opts out); without the draft directory they serve plain.
+The draft is the default on these presets (`SPEC_DECODE=0` opts out); without the draft directory they serve plain.
+
+## qwen36-ream, qwen38 and qwopus38
+
+| preset | plain | MTP head, 3 steps | DSpark (`SPEC_DECODE=dspark`) |
+|---|---|---|---|
+| `qwen36-ream` (35B-A3B head on the merged-expert model) | 287.2 / 262.2 / 221.8 / 184.4 | **343.7 / 298.5 / 240.6 / 259.5** | |
+| `qwen38` | 86.3 / 80.6 / 68.8 / 58.3 | **166.9 / 117.7 / 98.5 / 80.2** | 146.8 / 125.9 / 82.4 / 82.6 |
+| `qwopus38` (the base model's head on the fine-tune) | 86.1 / 80.3 / 68.6 / 58.2 | **171.4 / 112.1 / 101.8 / 77.8** | |
+
+- `qwen36-ream` at 250K rode a 3.35-token-a-cycle sample; at the 2.5 to 2.9 of its other points it would read about 200.
+- `qwen38`: the head and DSpark trade points with the accepted path, but the head's cycle is cheaper at every depth
+  (19.7 / 21.5 / 26.8 / 33.2 against 24.6 / 25.7 / 29.3 / 33.7 ms: it verifies 4 tokens, DSpark 9), its pool is 449K
+  tokens against 321K, and it runs on the fp16 target. It replaces plain as the default; DSpark stays as an opt-in.
+- Gate, plain / head in one session: `qwen38` caps 5/5 / 5/5, HumanEval 29 / 29, MMLU 54 / 54, needle 6/6, 256K
+  reasoning 9/9; `qwopus38` 5/5 / 5/5, 30 / 30, 52 / 51, 6/6, 9/9; `qwen36-ream` 5/5 / 5/5, 30 / 30, 46 / 46, 6/6, and
+  8/9 on the reasoning probe on both arms (the same multikey cell at 234K).
+
+Google's assistants on the smaller Gemma 4 presets lose here: `../gemma-assistant-ab-2026-11-30/`.
