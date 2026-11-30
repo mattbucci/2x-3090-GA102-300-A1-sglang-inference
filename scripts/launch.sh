@@ -761,7 +761,7 @@ apply_preset() {
             # 4 global layers with a compact relative bias + per-token sinks, text + image.
             # Shipped checkpoint only: NVFP4 / MXFP8 experts (ModelOpt), BF16 elsewhere.
             # Runs on UPSTREAM MAIN 884b0b9 (Inkling native, Hopper/Blackwell only) with our Ampere
-            # port patches/inkling2-main/001-005 -- worktree /home/letsrtfm/sglang-main-1129, env
+            # port patches/inkling2-main/001-006 -- worktree /home/letsrtfm/sglang-main-1129, env
             # sglang-main-1129 (rollback: INKLING_ENV=sglang-main, the PR-51926 tree); the v0.5.23
             # production tree has no Inkling 2 (issue #32).
             #  * triton attention: the port's rel-bias Triton kernels replace FA4; Triton norm / clip /

@@ -129,3 +129,16 @@ On GA102 the tier pays from 24 requests: DSpark beats plain through 12 and ties 
 over 1,000 samples match plain (largest chi2 6.4 against 21.0). Receipt
 `benchmarks/inkling2/upstream-main-2026-11-29/concurrency-no-draft-tier.json`.
 
+
+## 006: a prefill with NaN logits is aborted and not cached (R9700 patch 151)
+
+Upstream sanitizes a NaN row, samples from it and inserts the state into the prefix cache; on R9700 one cold prefill
+in about 1,100 came back all-NaN and the cached state then served 440 later rows. `ModelRunner.sample` flags the row
+before sampling, the scheduler ends the request with a 500 ("Prefill returned non-finite logits; retry the request")
+and skips the insert. On by default; `SGLANG_RDNA4_PREFILL_NAN_GUARD=0` restores upstream,
+`SGLANG_RDNA4_PREFILL_NAN_INJECT=N` poisons the Nth prefill sample for the gate. Their three hunks re-anchored on
+upstream main (the result processor reads `still_in_batch_rows` here). Gate with an injected NaN
+(`scripts/eval/prefill_nan_guard_probe.py`, their probe): DSpark and plain with the guard fail exactly the poisoned
+request, its repeat runs cold (0 of 869 tokens cached) and succeeds, the other nine repeats hit the cache; with the
+guard off nothing fails and the broken prefill is served from the cache (832 of 869). No NaN warning in 79 server
+logs / 16,600 prefill batches on this rig so far. Receipt `benchmarks/inkling2/prefill-nan-guard-2026-11-30/`.
