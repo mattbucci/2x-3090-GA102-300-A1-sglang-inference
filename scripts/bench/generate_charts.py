@@ -502,6 +502,29 @@ def make_specdec_comparison_chart():
     print(f"  {out}")
 
 
+# Presets that ship a draft by default: the sweep bars are their plain arm (a random-prompt sweep is not a draft
+# instrument), so the decode chart extends them to the as-shipped speed from the natural-text receipts.
+DEFAULT_DRAFT = {"inkling2-mini": "DSpark", "gemma4-31b": "MTP", "flint": "DFlash2"}
+
+
+def default_draft_speeds(preset):
+    """(short, deep) tok/s with the preset's default draft: the <preset>-spec tripwire arm in baselines.json
+    (natural text, depth-verified) plus the short-context rows of specdec-comparison.json; None when absent."""
+    pts, deep = [], None
+    try:
+        arm = json.load(open(os.path.join(BENCH_DIR, "baselines.json"))).get(f"{preset}-spec") or {}
+        pts += [v["tok_per_sec"] for v in arm.values()]
+        deep = (arm.get("deep") or {}).get("tok_per_sec")
+        rows = [m for m in json.load(open(os.path.join(BENCH_DIR, "specdec-comparison.json")))["models"]
+                if str(m.get("preset", "")).split(" ")[0] == preset]
+        pts += [m["spec_toks"] for m in rows]
+        if deep is None and rows:
+            deep = max(rows, key=lambda m: m["ctx_k"])["spec_toks"]
+    except (OSError, ValueError, KeyError):
+        pass
+    return (max(pts), deep) if pts and deep else None
+
+
 def make_decode_bar_chart(all_data):
     """Per-model single-user decode tok/s — peak (short ctx) vs deep (256K where
     the KV pool reaches it, else the model's real max ctx), in the R9700 fleet
@@ -522,7 +545,8 @@ def make_decode_bar_chart(all_data):
         deep = sweep[-1]
         rows.append({"meta": meta, "peak": peak["tok_per_sec"], "deep": deep["tok_per_sec"],
                      "deep_ctx": deep["context"], "reaches": reaches_256k(key, results, deep["context"]),
-                     "date": str(results.get("timestamp", ""))[:10]})
+                     "date": str(results.get("timestamp", ""))[:10],
+                     "draft": default_draft_speeds(meta["preset"]) if meta["preset"] in DEFAULT_DRAFT else None})
     if not rows:
         print("  SKIP decode bar chart (no fresh fleet data)")
         return
@@ -531,7 +555,7 @@ def make_decode_bar_chart(all_data):
 
     panel = plt.rcParams["axes.facecolor"]
     fig, ax = plt.subplots(figsize=(11, 0.46 * len(rows) + 0.45 * len(sections) + 2.0))
-    top = max(max(r["peak"], r["deep"]) for r in rows)
+    top = max(max(r["peak"], r["deep"], *(r["draft"] or ())) for r in rows)
     h, pad, y, ticks, labels = 0.37, top * 0.008, 0.0, [], []
     for title, section in sections:
         ax.axhline(y, color="#484f58", linewidth=1.0, zorder=1)
@@ -541,13 +565,21 @@ def make_decode_bar_chart(all_data):
         for r in section:
             c = r["meta"]["color"]
             ax.barh(y - h / 2, r["peak"], h, color=c, alpha=0.45, zorder=5)
-            ax.text(r["peak"] + pad, y - h / 2, f'{r["peak"]:.0f}', va="center",
-                    fontsize=9, color=INK, fontweight="bold")
             ax.barh(y + h / 2, r["deep"], h, color=c, alpha=0.95, zorder=5,
                     hatch=None if r["reaches"] else "////", edgecolor=panel, linewidth=0.6)
             ctx_lbl = "256K" if r["reaches"] else f'{r["deep_ctx"] // 1024}K'
-            ax.text(r["deep"] + pad, y + h / 2, f'{r["deep"]:.0f} @{ctx_lbl}',
-                    va="center", fontsize=9, color=INK)
+            ends, tags = (r["peak"], r["deep"]), (f'{r["peak"]:.0f}', f'{r["deep"]:.0f} @{ctx_lbl}')
+            if r["draft"]:  # hollow extension from the plain bar to the as-shipped (draft) speed
+                name = DEFAULT_DRAFT[r["meta"]["preset"]]
+                for dy, plain, spec in ((-h / 2, r["peak"], r["draft"][0]), (h / 2, r["deep"], r["draft"][1])):
+                    if spec > plain:
+                        ax.barh(y + dy, spec - plain, h * 0.86, left=plain, facecolor="none", edgecolor=c,
+                                linewidth=1.3, zorder=6)
+                ends = tuple(max(e, d) for e, d in zip(ends, r["draft"]))
+                tags = (f'{r["peak"]:.0f} → {r["draft"][0]:.0f} with its {name} draft',
+                        f'{r["deep"]:.0f} → {r["draft"][1]:.0f} with draft @{ctx_lbl}')
+            ax.text(ends[0] + pad, y - h / 2, tags[0], va="center", fontsize=9, color=INK, fontweight="bold")
+            ax.text(ends[1] + pad, y + h / 2, tags[1], va="center", fontsize=9, color=INK)
             ticks.append(y)
             labels.append(r["meta"]["label"])
             y += 1.0
@@ -565,13 +597,18 @@ def make_decode_bar_chart(all_data):
         Patch(facecolor="#8b949e", alpha=0.95, label="deep: true 256K window, server-verified depth"),
         Patch(facecolor="#8b949e", alpha=0.95, hatch="////", edgecolor="#0d1117",
               label="at the model's own cap (< 256K)"),
-    ], loc="lower right", framealpha=0.5, edgecolor="#30363d", facecolor="#161b22", fontsize=9)
+        Patch(facecolor="none", edgecolor="#8b949e", linewidth=1.3,
+              label="as shipped with the preset's default draft (natural text)"),
+    ], loc="upper center", bbox_to_anchor=(0.5, -0.045), ncol=2,  # below the axis: every row's label stays clear
+        framealpha=0.5, edgecolor="#30363d", facecolor="#161b22", fontsize=9)
     ax.grid(True, axis="x", linestyle="--")
     dates = sorted({r["date"] for r in rows})
     note = ("newest depth-verified sweep per model (results.json or a later tripwire run; streaming "
             "TPOT, decode-only, server-verified actual tokens), every preset as shipped at the 300 W cap; "
-            f"measured {dates[0]}" + (f" .. {dates[-1]}" if len(dates) > 1 else ""))
-    ax.annotate(textwrap.fill(note, 150), xy=(0, 0), xycoords="axes fraction", xytext=(0, -40),
+            f"measured {dates[0]}" + (f" .. {dates[-1]}" if len(dates) > 1 else "") + ". Filled bars are the "
+            "plain arm on random prompts; a draft's speed depends on the text, so the outlined extension uses "
+            "the natural-text tripwire arm (benchmarks/baselines.json) and specdec-comparison.json")
+    ax.annotate(textwrap.fill(note, 150), xy=(0, 0), xycoords="axes fraction", xytext=(0, -92),
                 textcoords="offset points", va="top", fontsize=7.5, color="#8b949e")
     fig.tight_layout()
     out = os.path.join(BENCH_DIR, "all_models_decode.png")
