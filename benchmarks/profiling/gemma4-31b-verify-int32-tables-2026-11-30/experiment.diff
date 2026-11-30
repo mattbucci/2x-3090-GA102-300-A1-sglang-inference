@@ -1,0 +1,44 @@
+--- triton_backend.orig.py	2026-11-30 00:45:05.283521283 -0800
++++ triton_backend.int32-experiment.py	2026-11-30 01:32:55.119223372 -0800
+@@ -66,6 +66,7 @@
+ # 0 (default) = off. Port of R9700's patch 107 (c159375) with learned-sink support.
+ _EXTEND_SPLITKV_MAX = int(os.environ.get("SGLANG_EXTEND_SPLITKV_MAX_TOKENS", "0") or 0)
+ _EXTEND_SPLITKV_MIN_PREFIX = int(os.environ.get("SGLANG_EXTEND_SPLITKV_MIN_PREFIX", "4096") or 0)
++_VERIFY_KV_INT32 = os.environ.get("SGLANG_VERIFY_KV_INT32", "0") == "1"
+ # Prefix-aware cap: the chunked route's advantage grows with the prefix (the kernel test read a
+ # 128-token route at 2.9x per layer at 197K but <= 1.2x at 8K), so a second cap applies once the
+ # cached prefix is >= SGLANG_EXTEND_SPLITKV_DEEP_PREFIX tokens. Defaults keep the single cap.
+@@ -2017,6 +2018,24 @@
+             verify_fwd = self.verify_splitkv_fwd
+         else:
+             verify_fwd = None
++        # [3090 int32-verify-tables, experiment] The verify kernels read the slot table once per key and program; as
++        # int64 (the backend's dtype) Inkling's extend kernel lost 30-40 %. SGLANG_VERIFY_KV_INT32=1 hands the verify
++        # kernel an int32 copy, cast once per forward and table (the metadata object lives for one forward / graph).
++        verify_kv_indices = kv_indices
++        if (
++            verify_fwd is not None
++            and _VERIFY_KV_INT32
++            and forward_batch.forward_mode.is_target_verify()
++            and kv_indices is not None
++            and kv_indices.dtype == torch.int64
++        ):
++            # keyed on the capture state too: graph capture runs warmup forwards on the same metadata object, and a
++            # copy made there would never be refreshed by the replay
++            memo = self.forward_metadata.__dict__.setdefault("_kv_int32", {})
++            key = (id(kv_indices), torch.cuda.is_current_stream_capturing())
++            verify_kv_indices = memo.get(key)
++            if verify_kv_indices is None:
++                verify_kv_indices = memo[key] = kv_indices.to(torch.int32)
+         if (
+             verify_fwd is not None
+             and score_mod is None
+@@ -2030,7 +2049,7 @@
+                 self.token_to_kv_pool.get_value_buffer(layer.layer_id),
+                 self.forward_metadata.qo_indptr,
+                 kv_indptr,
+-                kv_indices,
++                verify_kv_indices,
+                 self.forward_metadata.custom_mask,
+                 causal,
+                 self.forward_metadata.mask_indptr,
