@@ -644,6 +644,26 @@ apply_preset() {
             # The bucket list is the token-count capture list — without it the capture silently disables.
             CUDA_GRAPH="--cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill 128"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen3_coder"
+            # MTP draft default ON (SPEC_DECODE=0 opts out): the checkpoint's own multi-token-prediction head, which the
+            # AWQ conversion dropped, extracted from the original repo (scripts/specforge/extract_qwen_mtp.py Qwen/Qwen3.6-27B;
+            # after the M4 rig's finding). An EAGLE-style draft: one full-attention block, the target's embedding and
+            # LM head shared, a one-layer KV pool of its own. Natural-text decode 86 / 80 / 69 / 58 -> 157 / 144 / 101 / 85
+            # tok/s at 1K / 32K / 131K / 250K (3 steps; 2 and 1 lose); pool 449K tokens (661K plain), cold TTFT +5 %; MMLU 55/57 both.
+            # Gate draft vs plain in one session: caps 5/5 both, HumanEval 30/30 both, needle 6/6 to 229K, 256K
+            # reasoning 9/9. Receipts benchmarks/qwen-mtp-2026-11-30/. Without the draft directory the preset serves plain.
+            if [[ "${SPEC_DECODE:-1}" != "0" ]]; then
+                QWEN_MTP="${QWEN_MTP:-$MODELS_DIR/drafts/Qwen3.6-27B-mtp}"
+                if [[ -f "$QWEN_MTP/config.json" ]]; then
+                    EXTRA_ARGS="$EXTRA_ARGS \
+                        --speculative-algorithm NEXTN \
+                        --speculative-draft-model-path $QWEN_MTP \
+                        --speculative-draft-model-quantization unquant \
+                        --speculative-num-steps 3 --speculative-eagle-topk 1 --speculative-num-draft-tokens 4 \
+                        --speculative-attention-mode decode"
+                else
+                    echo "NOTE: qwen36-dense: no MTP draft at $QWEN_MTP, serving without one (scripts/specforge/extract_qwen_mtp.py Qwen/Qwen3.6-27B)" >&2
+                fi
+            fi
             ;;
         qwen36-dense-ct)
             # CT-format variant of qwen36-dense (Qwen3.6-27B Dense, compressed-
@@ -1123,27 +1143,26 @@ apply_preset() {
             # Coder-30B/REAP-25B work in claw because their presets already
             # carry this flag. Add it here so qwen36 routes correctly.
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen3_coder"
-            # SPEC_DECODE opt-in: DFlash spec-decode (validated 2026-05-29:
-            # 4.10x decode, 30.6 -> 126.3 tok/s, accept_len 5.62). Context cap
-            # drops 256K -> 32K and MEM 0.85 -> 0.70 to fit draft + cuda graphs.
-            # Requires --dtype bfloat16 (BF16 draft mismatches FP16 target),
-            # SGLANG_ENABLE_SPEC_V2=1 + --mamba-scheduler-strategy extra_buffer
-            # (DFlash on Qwen3_5MoeForConditionalGeneration boot-rejects without
-            # these). Gate via the swebench bench (evals/swebench/bench_swebench_instance_time.py)
-            # before enabling for a multi-day re-sweep; gate is median wall
-            # speedup >= 1.5x AND no resolved-count regression.
-            if [[ -n "${SPEC_DECODE:-}" ]]; then
-                MEM=0.70
-                CTX=32768
-                DTYPE="bfloat16"
-                export SGLANG_ENABLE_SPEC_V2=1
-                EXTRA_ARGS="$EXTRA_ARGS \
-                    --speculative-algorithm DFLASH \
-                    --speculative-draft-model-path $MODELS_DIR/drafts/qwen36-dflash \
-                    --speculative-draft-model-quantization unquant \
-                    --speculative-attention-mode decode \
-                    --disable-overlap-schedule \
-                    --mamba-scheduler-strategy extra_buffer"
+            # MTP draft default ON (SPEC_DECODE=0 opts out): the checkpoint's own multi-token-prediction head, which the
+            # AWQ conversion dropped, extracted from the original repo (scripts/specforge/extract_qwen_mtp.py Qwen/Qwen3.6-35B-A3B;
+            # after the M4 rig's finding). An EAGLE-style draft: one full-attention block, the target's embedding and
+            # LM head shared, a one-layer KV pool of its own. Natural-text decode 286 / 261 / 220 / 184 -> 362 / 288 / 254 / 210
+            # tok/s at 1K / 32K / 131K / 250K (3 steps); pool 1.26M tokens (1.76M plain), cold TTFT +8 %; MMLU 53 vs 50 of 57.
+            # (The 2026-05 DFlash opt-in that lived here capped the window at 32K and used a flag v0.5.23 no longer has.)
+            # Gate draft vs plain in one session: caps 5/5 both, HumanEval 30/30 both, needle 6/6 to 229K, 256K
+            # reasoning 9/9. Receipts benchmarks/qwen-mtp-2026-11-30/. Without the draft directory the preset serves plain.
+            if [[ "${SPEC_DECODE:-1}" != "0" ]]; then
+                QWEN_MTP="${QWEN_MTP:-$MODELS_DIR/drafts/Qwen3.6-35B-A3B-mtp}"
+                if [[ -f "$QWEN_MTP/config.json" ]]; then
+                    EXTRA_ARGS="$EXTRA_ARGS \
+                        --speculative-algorithm NEXTN \
+                        --speculative-draft-model-path $QWEN_MTP \
+                        --speculative-draft-model-quantization unquant \
+                        --speculative-num-steps 3 --speculative-eagle-topk 1 --speculative-num-draft-tokens 4 \
+                        --speculative-attention-mode decode"
+                else
+                    echo "NOTE: qwen36: no MTP draft at $QWEN_MTP, serving without one (scripts/specforge/extract_qwen_mtp.py Qwen/Qwen3.6-35B-A3B)" >&2
+                fi
             fi
             ;;
         qwen36-ream)

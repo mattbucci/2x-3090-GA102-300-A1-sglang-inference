@@ -1,0 +1,48 @@
+{
+  "model": "qwen36-dense-mtp-s1",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-11-30 05:28:17",
+  "output_tokens": 256,
+  "max_total_num_tokens": 466664,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 1030,
+      "ttft_ms": 367.29,
+      "tpot_ms": 8.2,
+      "throughput": 104.18,
+      "tok_per_sec": 122.0,
+      "completion_tokens": 256
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 33266,
+      "ttft_ms": 8371.34,
+      "tpot_ms": 8.79,
+      "throughput": 24.12,
+      "tok_per_sec": 113.8,
+      "completion_tokens": 256
+    },
+    {
+      "context": 131072,
+      "actual_input_tokens": 132365,
+      "ttft_ms": 53560.46,
+      "tpot_ms": 10.63,
+      "throughput": 4.55,
+      "tok_per_sec": 94.1,
+      "completion_tokens": 256
+    },
+    {
+      "context": 250000,
+      "actual_input_tokens": 256578,
+      "ttft_ms": 153757.03,
+      "tpot_ms": 11.74,
+      "throughput": 1.63,
+      "tok_per_sec": 85.2,
+      "completion_tokens": 256
+    }
+  ]
+}

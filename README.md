@@ -20,7 +20,7 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 
 ## Results
 
-- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen35-moe` 186, `qwen36` 186, `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**80** with its default draft), `inkling2-mini` 85 (**112** with its default draft).
+- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**80** with its default draft), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
 - **Cold prefill at 131K:** `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
 - **SWE-bench Lite:** `qwen38` 65.3 %, `qwopus38` 63.3 %, `flint` 60.7 %; scaffolds tie within noise.
 
@@ -35,8 +35,6 @@ Every deep point is server-verified at its labeled depth (`actual_input_tokens`;
 255K = 262144 − output − margin), single-user, fresh prefill, at each model's real KV pool. Receipts:
 `benchmarks/<preset>/results.json`, the lever ledger in [`docs/decode-levers.md`](docs/decode-levers.md).
 
-- **True-256K decoders:** the Mamba2-hybrid `nemotron3-omni` leads near-flat, the A3B DeltaNet MoEs follow, the
-  30B-A3B coder trio and the dense DeltaNet 27Bs fall off hardest with depth (values in the chart above).
 - **Expert pruning or merging does not speed M=1 decode**; REAP/REAM win on KV headroom and footprint.
 - **The dense presets sit at or near the GA102 memory roofline** ([`docs/roofline.md`](docs/roofline.md)); only a draft beats it.
 - **Power:** the 300 W cap costs 0–6 % against 400 W; weight-streaming decode saturates near 320 W
@@ -48,11 +46,11 @@ Every deep point is server-verified at its labeled depth (`actual_input_tokens`;
 
 ![Single-user decode, plain vs + draft, per model and depth (green: with draft)](benchmarks/specdec_comparison.png)
 
-DSpark on `qwen38` holds **1.21× at 250K actual** with the true 256K window and serves its bake-off cycle
-(`SPEC_DECODE=1`); `inkling2-mini` ships a retrained DSpark draft by default: 118 / 112 / 98 / 85 → **315 / 163 /
-122 / 112 tok/s** at 1K / 32K / 131K / 250K; `flint` ships
-DFlash2 by default (`SPEC_DECODE=0` off): 136 → **195 tok/s at 253K**; `gemma4-31b` ships Google's MTP assistant draft by
-default: 71 / 66 / 55 / 45 → **177 / 174 / 119 / 80 tok/s** at 1K / 32K / 131K / 256K on natural text
+Drafts are default where gated (`SPEC_DECODE=0` off), tok/s at 1K / 32K / 131K / 250K on natural text:
+`qwen36-dense` and `qwen36` use their checkpoint's own MTP head, 86 / 80 / 69 / 58 → **157 / 144 / 101 / 85** and
+286 / 261 / 220 / 184 → **362 / 288 / 254 / 210**; `inkling2-mini` a retrained DSpark draft, 118 / 112 / 98 / 85 →
+**315 / 163 / 122 / 112**; `gemma4-31b` Google's MTP assistant, 71 / 66 / 55 / 45 → **177 / 174 / 119 / 80**; `flint`
+DFlash2, 136 → **195** at 253K. DSpark on `qwen38` is opt-in (**1.21×** at 250K)
 ([ledger](docs/decode-levers.md#speculative-decoding)).
 
 ### Agentic follow-up turns and prefill
@@ -148,7 +146,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 |---|---|---|:--:|:--:|---|
 | `qwen36-ream` | Qwen3.6-REAM-A3B AWQ | DeltaNet+MoE A3B (192 exp, VL) | 262K | 260 → **187** | [link](https://huggingface.co/mattbucci/Qwen3.6-REAM-A3B-AWQ) |
 | `qwen35-moe` | Qwen3.5-28B-A3B-REAP AWQ | DeltaNet+MoE A3B (205 exp, VL) | 262K | 258 → **186** | [link](https://huggingface.co/mattbucci/Qwen3.5-28B-A3B-REAP-AWQ) |
-| `qwen36` | Qwen3.6-35B-A3B AWQ-Marlin | DeltaNet+MoE A3B (256 exp, VL) | 262K | 260 → **186** | [link](https://huggingface.co/mattbucci/Qwen3.6-35B-A3B-AWQ) |
+| `qwen36` | Qwen3.6-35B-A3B AWQ-Marlin | DeltaNet+MoE A3B (256 exp, VL) | 262K | 260 → **186** (draft 288 → **210**) | [link](https://huggingface.co/mattbucci/Qwen3.6-35B-A3B-AWQ) |
 | `flint` | Flint 40B-A2.5B AWQ (calibrated g32) | MoE A2.5B, 35 SWA + 14 NoPE layers, learned sinks, thinking + tools | 262K | 190 → **136** | [link](https://huggingface.co/mattbucci/Flint-AWQ-g32) |
 | `nemotron3-omni` | Nemotron-3-Nano-Omni-30B-A3B AWQ | Mamba2-hybrid MoE A3B (AVLM, 6/6 caps, `moe_wna16`) | 262K | 228 → **196** | [link](https://huggingface.co/mattbucci/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-AWQ) |
 | `coder-30b` / `coder-30b-eval` | Qwen3-Coder-30B-A3B AWQ (CT) | MoE A3B (128 exp) | 262K | 191 → **79** | [link](https://huggingface.co/mattbucci/Qwen3-Coder-30B-A3B-AWQ) |
@@ -160,7 +158,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `gemma4-31b` | Gemma 4 31B Dense AWQ | dense (VL), fp8_e5m2 KV, triton, MTP draft | 262K | 65 → **44** (draft 174 → **80**) | [link](https://huggingface.co/mattbucci/gemma-4-31B-AWQ) |
 | `qwen38` | Qwen3.8-27B AWQ | dense + DeltaNet (VL + video); `SPEC_DECODE=1` = DSpark | 262K | 81 → **58** (spec 125 → 58 @250K) | [link](https://huggingface.co/mattbucci/Qwen3.8-27B-AWQ) |
 | `qwopus38` | Qwopus3.8-27B-Coder-Flash AWQ (coding / agentic SFT of Qwen3.8) | dense + DeltaNet (VL + video), same stack as `qwen38` | 262K | 80 → **58** | [link](https://huggingface.co/mattbucci/Qwopus3.8-27B-Coder-Flash-AWQ) |
-| `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL) | 262K | 81 → **58** | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
+| `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL), MTP-head draft | 262K | 81 → **58** (draft 144 → **85**) | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |
 | `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, fp8 KV, DSpark draft | 262K | 118 → **85** (draft 315 → **112**) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
