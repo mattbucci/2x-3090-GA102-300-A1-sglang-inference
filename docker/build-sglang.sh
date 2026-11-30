@@ -36,19 +36,52 @@ download_verified() {
     printf '%s  %s\n' "$expected_sha256" "$output" | sha256sum --check --strict -
 }
 
+# archive.ubuntu.com and security.ubuntu.com time out from the hosted runners now and then (2 of the 3 failed
+# image builds on 2026-11-29/30). Three things make that survivable:
+#  * Error-Mode=any turns an index that failed to download into an error. By default `apt-get update` only warns
+#    and exits 0, the install then dies with "Unable to locate package", and retrying the install cannot help.
+#  * update + install retry as one unit, with short fetch timeouts so a dead mirror fails an attempt in about a
+#    minute and a longer back-off between attempts (7 minutes of waits in all instead of 2.5).
+#  * from the second attempt the Ubuntu pockets come from azure.archive.ubuntu.com, the mirror the runners' own
+#    images use. Packages stay signature-checked against the image's Ubuntu keys whichever mirror serves them.
+APT_OPTS=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+
 apt_update() {
     rm -rf /var/lib/apt/lists/*
-    apt-get update
+    apt-get "${APT_OPTS[@]}" -o APT::Update::Error-Mode=any update
+}
+
+apt_use_fallback_mirror() {
+    local f
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list; do
+        [[ -f "$f" ]] || continue
+        sed -i -E 's#https?://(archive|security)\.ubuntu\.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' "$f"
+    done
+    echo "apt: switched the Ubuntu pockets to azure.archive.ubuntu.com" >&2
+}
+
+apt_install() {
+    local attempt
+    for attempt in 1 2 3 4 5 6; do
+        if (( attempt == 2 )); then
+            apt_use_fallback_mirror
+        fi
+        if apt_update && apt-get "${APT_OPTS[@]}" install -y --no-install-recommends "$@"; then
+            rm -rf /var/lib/apt/lists/*
+            return 0
+        fi
+        echo "apt_install: attempt ${attempt}/6 failed; retrying in $((attempt * 20))s" >&2
+        sleep $((attempt * 20))
+    done
+    echo "apt_install: failed after 6 attempts" >&2
+    return 1
 }
 
 install_toolchain() {
     : "${MINIFORGE_VERSION:?MINIFORGE_VERSION is required}"
     : "${MINIFORGE_SHA256:?MINIFORGE_SHA256 is required}"
 
-    retry apt_update
-    retry apt-get install -y --no-install-recommends \
-        git curl ca-certificates build-essential
-    rm -rf /var/lib/apt/lists/*
+    apt_install git curl ca-certificates build-essential
 
     download_verified \
         "https://github.com/conda-forge/miniforge/releases/download/${MINIFORGE_VERSION}/Miniforge3-${MINIFORGE_VERSION}-Linux-x86_64.sh" \
@@ -110,8 +143,13 @@ case "${1:-}" in
     build-sglang)
         build_sglang
         ;;
+    install-runtime-packages)
+        # the runtime stage's own apt step (bind-mounted there, not copied into the image)
+        shift
+        apt_install "$@"
+        ;;
     *)
-        echo "Usage: $0 {install-toolchain|build-sglang}" >&2
+        echo "Usage: $0 {install-toolchain|build-sglang|install-runtime-packages <pkg>...}" >&2
         exit 64
         ;;
 esac

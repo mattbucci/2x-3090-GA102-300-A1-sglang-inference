@@ -36,9 +36,10 @@ ARG APP_GID=10001
 # libav* family at runtime; bare metal gets it from the host ffmpeg install,
 # the container must ship it itself (without it, video capability silently
 # degrades — the torchcodec import falls through its FFmpeg 8→7→6 probe chain).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+# Through build-sglang.sh's apt_install (retries, a failed index download is an error, mirror fallback): a bare
+# `apt-get update && apt-get install` failed the image build whenever archive.ubuntu.com timed out.
+RUN --mount=type=bind,source=docker/build-sglang.sh,target=/tmp/build-sglang.sh \
+    bash /tmp/build-sglang.sh install-runtime-packages ffmpeg
 ENV HOME=/home/sglang XDG_CACHE_HOME=/home/sglang/.cache \
     CONDA_BASE=/opt/conda ENV_NAME=sglang-v0523 \
     REPO_DIR=/opt/3090-inference SGLANG_DIR=/opt/3090-inference/components/sglang \
