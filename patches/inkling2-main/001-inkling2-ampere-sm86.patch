@@ -235,10 +235,10 @@ index 98b9a58cda..3368069418 100644
    constexpr int kRowLoads = DECODE ? 1 : W;
 diff --git a/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py b/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
 new file mode 100644
-index 0000000000..b98cc136f0
+index 0000000000..d9dd5bcc0a
 --- /dev/null
 +++ b/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
-@@ -0,0 +1,415 @@
+@@ -0,0 +1,416 @@
 +"""[3090 inkling2-ampere] Paged attention with Inkling 2's compact relative bias for GPUs without FA4
 +(Ampere sm_80/sm_86): scores = q.k * scale + rel_bias[token, head, d] for backward distance
 +0 <= d < extent (0 elsewhere), causal, optional sliding window. Returns the softmax-normalized output
@@ -584,14 +584,15 @@ index 0000000000..b98cc136f0
 +    # One request reading a whole (unwindowed) prefix -- a decode step or a spec-verify block on a global layer: the
 +    # kernel is KV-read bound, and on GA102 a 128-key tile over 96 splits reads 250K keys in 0.68 ms (decode) / 0.75 ms
 +    # (8-token verify) against 0.83 / 0.99 ms at 64 keys x 48 splits; with fp8 e5m2 KV 0.43 / 0.61 ms against 0.51 /
-+    # 1.11 ms. No change at 1K / 32K (microbench 2026-11-29). bf16 KV only by default: with fp8 KV the 229K natural
-+    # needle at depth 0.1 misses with this tile and passes without it (bf16 passes 5/5 with it).
-+    # SGLANG_INKLING2_AMPERE_DEEP_TILE: 0 restores 64 x 48 everywhere, 2 also uses the tile with fp8 KV.
++    # 1.11 ms. No change at 1K / 32K (microbench 2026-11-29). The tile changes the output by 0.18 % (value-sum rounding;
++    # the normaliser is bit-identical), fp8 KV by 5.9 %. With fp8 KV + the tile one 229K needle cell (depth 0.1) runs
++    # past a 512-token budget before answering and answers at 2,048 -- a longer deliberation, not a lost needle.
++    # SGLANG_INKLING2_AMPERE_DEEP_TILE: 0 restores 64 x 48 everywhere, bf16 keeps the tile off fp8 KV.
 +    fp8_kv = k_buf.dtype != q.dtype
 +    deep_env = os.environ.get("SGLANG_INKLING2_AMPERE_DEEP_TILE", "1")
 +    deep = (not window and not bidir and num_splits is None and block_n is None
 +            and (n_blocks <= 2 if decode else grouped_extend and n_blocks * hkv <= 8)
-+            and deep_env != "0" and (not fp8_kv or deep_env == "2"))
++            and deep_env != "0" and not (fp8_kv and deep_env == "bf16"))
 +    if block_n is None:
 +        block_n = 128 if deep else 64
 +    if num_splits is None:

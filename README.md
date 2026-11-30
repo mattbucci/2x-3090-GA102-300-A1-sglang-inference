@@ -20,7 +20,7 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 
 ## Results
 
-- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen35-moe` 186, `qwen36` 186, `gemma4-21b-reap` 151, `flint` 136 (162 with its default draft), `gemma4-31b` 45 (**80** with its default draft), `inkling2-mini` 75 (**99** with its default draft).
+- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen35-moe` 186, `qwen36` 186, `gemma4-21b-reap` 151, `flint` 136 (162 with its default draft), `gemma4-31b` 45 (**80** with its default draft), `inkling2-mini` 85 (**112** with its default draft).
 - **Cold prefill at 131K:** `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
 - **SWE-bench Lite:** `qwen38` 65.3 %, `qwopus38` 63.3 %, `flint` 60.7 %; scaffolds tie within noise.
 
@@ -49,8 +49,8 @@ Every deep point is server-verified at its labeled depth (`actual_input_tokens`;
 ![Single-user decode, plain vs + draft, per model and depth (green: with draft)](benchmarks/specdec_comparison.png)
 
 DSpark on `qwen38` holds **1.21× at 250K actual** with the true 256K window and serves its bake-off cycle
-(`SPEC_DECODE=1`); `inkling2-mini` ships a retrained DSpark draft by default: 120 / 112 / 91 / 75 → **309 / 155 /
-135 / 99 tok/s** at 1K / 32K / 131K / 250K; `flint` ships
+(`SPEC_DECODE=1`); `inkling2-mini` ships a retrained DSpark draft by default: 118 / 112 / 98 / 85 → **315 / 163 /
+122 / 112 tok/s** at 1K / 32K / 131K / 250K; `flint` ships
 DFlash2 by default (`SPEC_DECODE=0` off): 122 → **162 tok/s at 262K**; `gemma4-31b` ships Google's MTP assistant draft by
 default: 71 / 66 / 55 / 45 → **177 / 174 / 119 / 80 tok/s** at 1K / 32K / 131K / 256K on natural text
 ([ledger](docs/decode-levers.md#speculative-decoding)).
@@ -163,7 +163,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL) | 262K | 81 → **58** | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |
-| `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, DSpark draft | 262K | 120 → **75** (draft 309 → **99**) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
+| `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, DSpark draft | 262K | 118 → **85** (draft 315 → **112**) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
 
 Every `mattbucci/*-AWQ` is built from the linked upstream BF16 base (GPTQ → CT → native AWQ-Marlin,
 scales audit, capability probes); the three rows calibrated on third-party pre-pruned BF16 are marked in
