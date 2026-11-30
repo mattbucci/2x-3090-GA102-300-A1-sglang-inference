@@ -20,7 +20,7 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 
 ## Results
 
-- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen35-moe` 186, `qwen36` 186, `gemma4-21b-reap` 151, `flint` 136 (162 with its default draft), `gemma4-31b` 45 (**80** with its default draft), `inkling2-mini` 85 (**112** with its default draft).
+- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen35-moe` 186, `qwen36` 186, `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**80** with its default draft), `inkling2-mini` 85 (**112** with its default draft).
 - **Cold prefill at 131K:** `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
 - **SWE-bench Lite:** `qwen38` 65.3 %, `qwopus38` 63.3 %, `flint` 60.7 %; scaffolds tie within noise.
 
@@ -39,7 +39,7 @@ Every deep point is server-verified at its labeled depth (`actual_input_tokens`;
   30B-A3B coder trio and the dense DeltaNet 27Bs fall off hardest with depth (values in the chart above).
 - **Expert pruning or merging does not speed M=1 decode**; REAP/REAM win on KV headroom and footprint.
 - **The dense presets sit at or near the GA102 memory roofline** ([`docs/roofline.md`](docs/roofline.md)); only a draft beats it.
-- **Power:** the 300 W cap costs 0–5 % against 400 W; weight-streaming decode saturates near 320 W
+- **Power:** the 300 W cap costs 0–6 % against 400 W; weight-streaming decode saturates near 320 W
   ([sweep](benchmarks/power-sweep-2026-10-24/)).
 
 ![Decode at 1K / 32K / 256K per model under a 300 W vs 400 W cap (pale: 300 W)](benchmarks/all_models_power_300v400.png)
@@ -51,7 +51,7 @@ Every deep point is server-verified at its labeled depth (`actual_input_tokens`;
 DSpark on `qwen38` holds **1.21× at 250K actual** with the true 256K window and serves its bake-off cycle
 (`SPEC_DECODE=1`); `inkling2-mini` ships a retrained DSpark draft by default: 118 / 112 / 98 / 85 → **315 / 163 /
 122 / 112 tok/s** at 1K / 32K / 131K / 250K; `flint` ships
-DFlash2 by default (`SPEC_DECODE=0` off): 122 → **162 tok/s at 262K**; `gemma4-31b` ships Google's MTP assistant draft by
+DFlash2 by default (`SPEC_DECODE=0` off): 136 → **195 tok/s at 253K**; `gemma4-31b` ships Google's MTP assistant draft by
 default: 71 / 66 / 55 / 45 → **177 / 174 / 119 / 80 tok/s** at 1K / 32K / 131K / 256K on natural text
 ([ledger](docs/decode-levers.md#speculative-decoding)).
 
