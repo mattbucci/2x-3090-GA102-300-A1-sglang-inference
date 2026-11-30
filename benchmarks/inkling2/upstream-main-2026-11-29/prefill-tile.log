@@ -1,0 +1,29 @@
+[22:26:46] plain bench rc=0 [(932, 118.7, 217), (32147, 113.0, 5680), (134095, 98.8, 37935), (253134, 85.3, 103631)] cycles 
+[22:30:24] dspark bench rc=0 [(932, 304.1, 214), (32147, 153.0, 5724), (134095, 126.1, 38230), (253134, 117.1, 104679)] cycles [(56, 4.71), (104, 2.48), (109, 2.38), (100, 2.59)]
+[22:31:31] caps rc=0 --- 4/4 passed in 2.0s ---
+[22:33:23] he4096 PASSED 30 / 30
+[22:43:38] mmlu+needle rc=0 mmlu {'correct': 53, 'total': 57, 'accuracy': 0.9298245614035088} needle 1.0 [(0.1, True), (0.5, True), (0.9, True), (0.1, True), (0.5, True), (0.9, True)] 
+[22:51:52] reason rc=0 9 of 9
+[22:51:58] DONE
+[22:56:07] plain bench rc=0 [(932, 117.6, 219), (32147, 111.9, 7796), (134095, 97.7, 37795), (253134, 84.4, 102195)] cycles 
+[22:59:44] dspark bench rc=0 [(932, 302.7, 216), (32147, 150.3, 5741), (134095, 124.5, 37847), (253134, 106.0, 102230)] cycles [(56, 4.71), (105, 2.43), (110, 2.34), (110, 2.36)]
+[23:00:49] caps rc=0 --- 4/4 passed in 2.0s ---
+[23:02:42] he4096 PASSED 30 / 30
+[23:12:45] mmlu+needle rc=0 mmlu {'correct': 53, 'total': 57, 'accuracy': 0.9298245614035088} needle 1.0 [(0.1, True), (0.5, True), (0.9, True), (0.1, True), (0.5, True), (0.9, True)] 
+[23:20:46] reason rc=0 9 of 9
+[23:20:48] DONE
+[23:27:30] tile1 rc=0 [(28805, 116.0, 5046), (136313, 100.2, 38307)] | [ink-debug] extend T=4096 rows=32 block_n=128 long_ext=True splits=1 n_blocks=410 q=torch.bfloat16 k=torch.float8_e5m2 bias=torch.bfloat16 fixed=True qc=True kshape=(678468, 4, 128) kstride=(512, 128, 1) idx=torch.int64 newloc=torch.int64
+[23:29:16] tile0 rc=0 [(28805, 116.0, 5076), (136313, 99.8, 39177)] | [ink-debug] extend T=4096 rows=32 block_n=64 long_ext=False splits=1 n_blocks=410 q=torch.bfloat16 k=torch.float8_e5m2 bias=torch.bfloat16 fixed=True qc=True kshape=(678468, 4, 128) kstride=(512, 128, 1) idx=torch.int64 newloc=torch.int64
+[23:29:34] DONE
+[23:34:40] plain bench rc=0 [(932, 118.4, 1156), (32147, 113.0, 7286), (134095, 98.5, 31504), (253134, 85.1, 80786)] cycles 
+[23:37:51] dspark bench rc=0 [(932, 302.6, 215), (32147, 153.0, 5337), (134095, 130.9, 31704), (253134, 114.7, 81270)] cycles [(56, 4.71), (105, 2.43), (110, 2.34), (110, 2.36)]
+[23:38:55] caps rc=0 --- 4/4 passed in 2.3s ---
+[23:40:48] he4096 PASSED 30 / 30
+[23:49:39] mmlu+needle rc=0 mmlu {'correct': 53, 'total': 57, 'accuracy': 0.9298245614035088} needle 1.0 [(0.1, True), (0.5, True), (0.9, True), (0.1, True), (0.5, True), (0.9, True)] 
+[23:56:14] reason rc=0 9 of 9
+[23:56:16] DONE
+[23:59:54] bf16 plain bench rc=0 [(932, 119.7, 1018), (32147, 111.3, 6883), (134095, 90.8, 30672), (253134, 74.7, 77786)]
+[00:04:46] tripwire save rc=0   inkling2-mini: baseline SAVED (1024=116.7 tok/s, 32768=111.4 tok/s, deep=83.6 tok/s)   inkling2-mini-spec: baseline SAVED (32768=170.0 tok/s) RESULT: PASS 
+[00:05:41] fanout up: full_layer_tokens=369218, swa_layer_tokens=92304, kv fp8_e5m2, no-draft tier active: batch sizes [24, 26, 28, 30, 31]
+[00:12:44] fanout run1 rc=0 modules preflight: 24 units, 0 problems|inkling2-3090-team32-fp8-i32-r1: resolved 24/24 edited 24 notes 24 report True wall 414s rc 0 half 200.1 all 348.1|wire: {"requests": 345, "status": {"200": 345}, "finish": {"tool_calls": 320, "None": 24, "stop": 1}, "errors": [], "conversations": 26, "max_inf
+[00:12:52] DONE

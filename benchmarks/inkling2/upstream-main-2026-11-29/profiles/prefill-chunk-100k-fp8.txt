@@ -1,0 +1,31 @@
+7297 GPU events, span 3167.7 ms, busy 3156.0 ms over 2 steps -> 1583.83 ms/step span, 1578.01 busy, 3648 kernels/step
+kernel                                                                    ms/step  n/step  us/each
+_rel_bias_extend_grouped                                                 1036.955    48.0  21603.2
+void sglang::device::marlin_moe::Marlin                                   148.557    96.0   1547.5
+ncclDevKernel_AllReduce_Sum_f32_RING_LL                                    71.462    48.0   1488.8
+void cutlass::Kernel2                                                      67.733    92.0    736.2
+ncclDevKernel_AllReduce_Sum_bf16_RING_LL                                   62.664    49.0   1278.9
+_attn_res_kernel                                                           57.893   144.0    402.0
+_controller_mix                                                            16.609    48.0    346.0
+_swiglu_fake_quantize                                                      14.640    44.0    332.7
+ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_tn                 13.996    20.0    699.8
+_controller_norm                                                           12.819    48.0    267.1
+_rms_norm_kernel                                                           11.217   162.0     69.2
+_source_partial                                                             6.561    48.0    136.7
+void at::native::vectorized_elementwise_kernel                              6.362   323.5     19.7
+_qk_l2_clip_kernel                                                          6.089   144.0     42.3
+ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn                  5.984    48.0    124.7
+_sconv_prefill_kernel                                                       5.890   192.0     30.7
+_controller_down                                                            5.330    48.0    111.0
+_fake_quantize_rows                                                         4.099    44.0     93.1
+_residual_add_kernel                                                        3.533    40.0     88.3
+_merge_partials                                                             3.094    48.0     64.5
+void sglang::inkling2_gate_sink::gate_sink_kernel                           2.913    48.0     60.7
+ampere_s1688gemm_bf16_128x128_ldg8_stages_32x1_tn                           2.508    48.0     52.2
+void at::native::elementwise_kernel                                         2.114    96.0     22.0
+_route_topk                                                                 1.262    48.0     26.3
+void at_cuda_detail::cub::detail::radix_sort::DeviceRadixSortDownsweep      1.058   144.0      7.3
+_marlin_route                                                               0.906    48.0     18.9
+_swiglu_fake_quantize_mxfp8                                                 0.832     4.0    208.0
+void at::native::unrolled_elementwise_kernel                                0.705   311.5      2.3
+kernels averaging < 6 us: 3.63 ms/step, 1420 launches/step

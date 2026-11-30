@@ -83,6 +83,32 @@ The draft's own global layer (one bidirectional visit a cycle) takes the tile to
 0.49 ms on fp8 over 250K keys; the fp8 cycle reads 15.0 / 16.1 / 18.5 / 21.7 ms at 1K / 32K / 131K / 250K against
 15.3 / 16.1 / 18.7 / 22.0 (`deeptile-draft-layer.log`; 304.6 / 153.0 / 126.9 / 117.9 tok/s on that run's accepted path).
 
+## Cold prefill: the long-extend tile and int32 slot tables
+
+A cold prefill chunk about 100K tokens in takes 1.58 s; 1.04 s of it is attention, nearly all in the 8 global-layer
+visits at 121 ms each (the 40 windowed visits take 1 ms each; `profiles/prefill-chunk-100k-fp8.txt`). Two changes:
+
+- **Tile.** A 4096-token chunk reading the whole prefix is compute-bound: 128-key tiles with 3 pipeline stages, 64
+  rows on 8 warps (bf16 KV) or 32 rows on 4 warps (fp8 KV). Per rank over 250K keys: 218 -> 158 ms (bf16), 259 ->
+  173 ms (fp8); faster at every prefix from 0 (`prefill-kernel-sweep.log`, 110 configurations).
+- **Slot tables as int32.** The server hands the kernels int64 slot tables. With them the tile gives its gain back
+  (a chunk over 131K keys: 131 against 92 ms), the 64-row tile does not fit shared memory, and the fp8 8-token verify
+  runs 0.85 against 0.62 ms over 250K keys; the decode kernel is unaffected. Cast once per forward and rail.
+
+Served, cold, fp8 e5m2 KV (`prefill-tile.log`; the first two runs in it are the tile without the cast):
+
+| ctx | cold TTFT before | tile, int64 tables | tile + int32 tables | DSpark cycle before -> after (same accepted path) |
+|---|---|---|---|---|
+| 32K | 5.7 s | 5.7 s | **5.3 s** | 16.2 -> 15.9 ms |
+| 131K | 37.9 s | 37.8 s | **31.5 s** | 18.7 -> 17.8 ms |
+| 250K | 103.6 s | 102.2 s | **80.8 s** | 22.0 -> 20.3 ms |
+
+bf16 KV (`KV_DTYPE=auto`, the 64-row tile): cold TTFT 30.7 s at 131K and 77.8 s at 250K (94.3 s before), plain
+119.7 / 111.3 / 90.8 / 74.7 tok/s. Fan-out eval on `INKLING_TEAM=32` with both changes: 24/24 in 414 s.
+
+Gate: capabilities 4/4, HumanEval 30/30, MMLU 53/57, needle 6/6, 256K reasoning 9/9. A microbench of this kernel must
+pass int64 tables to be worth anything; ours used int32 and predicted 20 s off before the cast existed.
+
 ## Slots and KV dtype (DSpark, window ratio 0.25, prefill graphs off)
 
 | KV | slots | full pool (tokens) | window pool | free after capture |

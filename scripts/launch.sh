@@ -775,7 +775,8 @@ apply_preset() {
             DTYPE="${_ENV_DTYPE:-bfloat16}"
             # fp8 e5m2 KV (user decision 2026-11-29; KV_DTYPE=auto restores bf16): the 8 global-layer visits read the
             # whole prefix every step, so halving the KV bytes is the depth lever -- plain 84.8 against 75.0 tok/s at
-            # 250K, pool 547K against 273K tokens with the draft; cold prefill 105 against 94 s at 250K. One 229K
+            # 250K, pool 547K against 273K tokens with the draft; cold prefill 81 s at 250K (bf16 78 s) with the long-extend
+            # tile and int32 slot tables. One 229K
             # needle cell (depth 0.1) deliberates past 512 tokens before answering (finds it at 2,048).
             KV_DTYPE="${_ENV_KV_DTYPE:-fp8_e5m2}"
             CTX="${_ENV_CTX:-262144}"; MEM="${_ENV_MEM:-0.80}"; MAX_RUNNING=1; CHUNKED="${_ENV_CHUNKED:-4096}"
