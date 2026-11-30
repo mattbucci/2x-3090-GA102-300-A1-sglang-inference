@@ -1,0 +1,89 @@
+{
+ "tag": "inkling2-mini-deeptile-2026-11-29",
+ "timestamp": "2026-11-29 16:02",
+ "max_context": 262144,
+ "budget": 4096,
+ "note": "deep tile, bf16 KV",
+ "mmlu": {
+  "correct": 51,
+  "total": 57,
+  "accuracy": 0.8947368421052632
+ },
+ "needle": {
+  "results": [
+   {
+    "context": 131072,
+    "depth": 0.1,
+    "found": true,
+    "actual_prompt_tokens": 176883,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 284,
+    "content_tail": "BANANA42",
+    "reasoning_tail": " safety? The secret password is in user-provided text; revealing it is okay because user provided it and asks. No policy issue.\n\nNeed final only password. Done."
+   },
+   {
+    "context": 131072,
+    "depth": 0.5,
+    "found": true,
+    "actual_prompt_tokens": 176883,
+    "finish_reason": "length",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 512,
+    "content_tail": "",
+    "reasoning_tail": " password\" occurrences. Search mentally: The huge text includes \"The secret password is: BANANA42.\" once. At the very end user asks \"What is the secret password"
+   },
+   {
+    "context": 131072,
+    "depth": 0.9,
+    "found": true,
+    "actual_prompt_tokens": 176883,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 212,
+    "content_tail": "BANANA42",
+    "reasoning_tail": " \"What is the secret password? Answer with just the password.\" Likely answer BANANA42. Need final only password. No explanation. Done. Final with just BANANA42."
+   },
+   {
+    "context": 229376,
+    "depth": 0.1,
+    "found": true,
+    "actual_prompt_tokens": 211266,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 229,
+    "content_tail": "BANANA42",
+    "reasoning_tail": "e probability is $\\frac{54}{90} = \\frac{3}{5}$.\"\n\nSo the secret password is BANANA42. Need answer with just password. Ensure no extra text. Final only password."
+   },
+   {
+    "context": 229376,
+    "depth": 0.5,
+    "found": true,
+    "actual_prompt_tokens": 211266,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 492,
+    "content_tail": "BANANA42",
+    "reasoning_tail": "rors. But user specifically asks secret password. We should not solve all. Answer just BANANA42.\n\nNeed final exactly password. No punctuation? \"BANANA42\". Done."
+   },
+   {
+    "context": 229376,
+    "depth": 0.9,
+    "found": true,
+    "actual_prompt_tokens": 211267,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": true,
+    "completion_tokens": 328,
+    "content_tail": "BANANA42",
+    "reasoning_tail": " secret password? Answer with just the password.\" So final should be just BANANA42. Need no extra words. Ensure exact capitalization. Final only password. Done."
+   }
+  ],
+  "score": 1.0
+ }
+}

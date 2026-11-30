@@ -14,6 +14,8 @@ Ampere, with one Triton launch each. 005 is R9700 patch 146 (DSpark no-draft tie
 | 131K (134,095) | 53.8 | **86.8** | 95.8 | **132.5** | |
 | 250K (253,134) | 46.6 | **69.1** | 83.7 | **95.5** | 51.9 / 70.5 (237K) |
 
+With the deep tile (below) the 250K row is 75.0 plain and 99.4 with DSpark.
+
 Cold TTFT, torch → Triton: 7.2 → 5.5 s at 32K, 42.4 → 35.2 s at 131K, 108.4 → 94.3 s at 250K. Receipts `plain.json`,
 `dspark.json` (torch fallbacks), `fused-plain-cold.json`, `fused-dspark-cold.json`, `fused-ab-cold.log`.
 
@@ -42,6 +44,32 @@ Over HumanEval-30 the acceptance is the same: 4.31 against 4.31 tokens a cycle o
 length, 4.27 against 4.20 per problem over all 30 (round 3 higher on 12). Gate on the verify build: capabilities
 4/4, HumanEval 29/30, MMLU 52/57, needle 6/6, 256K reasoning 9/9 (`fused-gate.log`,
 `benchmarks/quality/*inkling2-mini-fuse3-2026-11-29.json`).
+
+## Deep tile on the global layers
+
+A DSpark cycle at 250K (23.9 ms, `profiles/dspark-cycle-250k-fused.txt`) spends 8.6 ms in the verify attention, against
+0.9 ms at 1K: the 8 global-layer visits, about 1 ms each; the rest of the cycle is flat with depth. One visit over
+250K keys, one rank (`deeptile-kernel-sweep.log`, 360 configurations of tile, splits, warps, stages):
+
+| Kernel | bf16 KV, 64 keys x 48 splits | bf16, 128 x 96 | fp8 e5m2, 64 x 48 | fp8 e5m2, 128 x 96 |
+|---|---|---|---|---|
+| decode, 1 token | 0.83 ms | **0.68 ms** | 0.51 ms | 0.44 ms |
+| verify, 8 tokens | 0.98 ms | **0.75 ms** | 1.09 ms | 0.62 ms |
+
+Served, cold, same instrument (`deeptile-ab-cold.log`):
+
+| ctx | plain bf16 | plain fp8 + tile | DSpark bf16: tok/s, tokens a cycle, cycle | DSpark fp8 + tile |
+|---|---|---|---|---|
+| 1K | 120.0 | 118.1 | 308.7, 4.57, 14.8 ms | 314.8, 4.83, 15.3 ms |
+| 32K | 111.5 | 112.4 | 155.4, 2.46, 15.8 ms | 162.5, 2.61, 16.1 ms |
+| 131K | 91.2 | 98.0 | 134.6, 2.49, 18.5 ms | 122.0, 2.29, 18.7 ms |
+| 250K | **75.0** (was 69.1) | 84.8 | 99.4, 2.13, **21.5 ms** (was 23.9) | 112.1, 2.46, 22.0 ms |
+
+The tile ships for bf16 KV only. With fp8 KV and the tile the 229K natural needle misses at depth 0.1 (twice, the
+model reasons that the text holds no password); fp8 without the tile and bf16 with it score 5/5 over depths 0.1 to
+0.9 (`deeptile-needle-isolation.log`). Gate on bf16 + tile + DSpark: capabilities 4/4, HumanEval 30/30, MMLU 51/57,
+needle 6/6, 256K reasoning 9/9 (`deeptile-gate.log`). The fp8 DSpark cycle gains less than its kernels because the
+draft's own global layer keeps the 64 x 48 tile.
 
 ## Slots and KV dtype (DSpark, window ratio 0.25, prefill graphs off)
 

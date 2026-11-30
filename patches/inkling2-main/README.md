@@ -26,6 +26,10 @@ What 001 changes for SM8x (all marked `[3090 inkling2-ampere]`):
   (`SGLANG_INKLING2_AMPERE_FUSED_PROLOGUE`: `0` off, `decode` decode only). The rail metadata is computed once per
   forward and the block tables are cached. Plain step 2,165 -> 1,497 kernels; a verify cycle 15.4 / 16.9 / 20.1 /
   24.6 -> 14.8 / 16.0 / 19.5 / 23.9 ms at 1K / 32K / 131K / 250K.
+- deep tile: one request reading a whole prefix on a global layer (a decode step, a spec-verify block) uses 128-key
+  tiles over 96 splits instead of 64 x 48. One layer visit over 250K keys: decode 0.83 -> 0.68 ms, 8-token verify
+  0.98 -> 0.75 ms (690-750 GB/s of KV read). bf16 KV only: with fp8 e5m2 KV the tile is faster still (0.44 / 0.62
+  ms) but the 229K natural needle misses at depth 0.1 (`SGLANG_INKLING2_AMPERE_DEEP_TILE`: `0` off, `2` also fp8).
 - experts: Marlin NVFP4 / MXFP8 path enabled on SM8x; cluster GEMV disabled (thread-block clusters are sm_90).
 - e4m3 activation fake-quant: Triton cannot cast to fp8e4nv below sm_89 → exact fp32 round-to-e4m3 emulation.
 - PDL (`griddepcontrol`) guarded to sm_90 in the Inkling 2 CUDA/Triton kernels (upstream now guards `inkling2_route.py`
@@ -38,10 +42,10 @@ Tests (`tests/`): rel-bias attention vs fp32 reference (3e-3), bidirectional blo
 
 | ctx | plain, torch fallbacks | plain | DSpark (intuit draft, preset default) | cold TTFT, torch → Triton |
 |---|---|---|---|---|
-| 1K | 64.9 | **120.4** | **326.4** | 0.29 → 0.21 s |
-| 32K | 61.6 | **110.1** | **152.6** | 7.2 → 5.5 s |
-| 131K | 53.8 | **86.8** | **132.5** | 42.4 → 35.2 s |
-| 250K | 46.6 | **69.1** | **95.5** | 108.4 → 94.3 s |
+| 1K | 64.9 | **120.0** | **308.7** | 0.29 → 0.21 s |
+| 32K | 61.6 | **111.5** | **155.4** | 7.2 → 5.5 s |
+| 131K | 53.8 | **91.2** | **134.6** | 42.4 → 35.1 s |
+| 250K | 46.6 | **75.0** | **99.4** | 108.4 → 94.2 s |
 
 A DSpark point is one 256-token sample: its tok/s moves about 10 % with the accepted path, so compare builds on the
 cycle time.
