@@ -485,7 +485,10 @@ def make_specdec_comparison_chart():
                  fontsize=13, fontweight="bold", pad=10)
     ax.legend(handles=[Patch(facecolor=PLAIN, label="no draft (AWQ int4; Inkling: vendor NVFP4)"),
                        Patch(facecolor=SPEC, label="+ draft (speculative decoding)")],
-              loc="lower right", framealpha=0.5, edgecolor="#30363d", facecolor="#161b22", fontsize=9)
+              # beside the shortest pair of bars, so the legend never covers a value label
+              loc="center right", bbox_to_anchor=(1.0, 1 - (min(range(len(models)), key=lambda i: max(
+                  models[i]["spec_toks"], models[i]["awq_toks"])) + 0.6) / (len(models) + 0.2)),
+              framealpha=0.5, edgecolor="#30363d", facecolor="#161b22", fontsize=9)
     ax.grid(True, axis="x", linestyle="--")
     note = data.get("chart_note") or ("natural-text prompts, greedy, cache flushed per point, plain arm on the same "
                                       "boot; each row is labelled with the stack and date it was measured on — "

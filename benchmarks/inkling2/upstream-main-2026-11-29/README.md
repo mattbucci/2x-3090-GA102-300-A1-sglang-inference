@@ -67,7 +67,8 @@ Served, cold, same instrument (`deeptile-ab-cold.log`):
 
 The tile ships for bf16 KV only. With fp8 KV and the tile the 229K natural needle misses at depth 0.1 (twice, the
 model reasons that the text holds no password); fp8 without the tile and bf16 with it score 5/5 over depths 0.1 to
-0.9 (`deeptile-needle-isolation.log`). Gate on bf16 + tile + DSpark: capabilities 4/4, HumanEval 30/30, MMLU 51/57,
+0.9 (`deeptile-needle-isolation.log`). Over 180K and 229K x 9 depths fp8 scores 17/18 with the tile (the same cell) and
+18/18 without it (`deeptile-needle-fp8-18cell.log`): one cell, so fp8 + tile stays opt-in, not rejected. Gate on bf16 + tile + DSpark: capabilities 4/4, HumanEval 30/30, MMLU 51/57,
 needle 6/6, 256K reasoning 9/9 (`deeptile-gate.log`). The fp8 DSpark cycle gains less than its kernels because the
 draft's own global layer keeps the 64 x 48 tile.
 
