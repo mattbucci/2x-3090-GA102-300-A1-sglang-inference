@@ -105,6 +105,12 @@ the no-draft tier from 24 requests. With bf16 KV the pool fills (0.95), prefixes
 follow-up TTFT up to 15.8 s) and the session ends without its report. `INKLING_TEAM=32` on the preset selects the
 fp8 setting. Receipts `benchmarks/quality/fanout-inkling2-3090-s32-*.json`.
 
+Repeated in the evening on the fp8-KV default build (`fanout-inkling2-3090-team32-fp8-*.json`): 24/24 in 525 and 423 s
+(365 / 363 output tok/s), and with the deep tile off 24/24 in 517 and 505 s (231 / 296). Output tok/s here is tokens
+generated over the session's wall time, so it follows how the session went (119K to 192K output tokens a run), not
+serving capacity: six fp8 runs span 423 to 525 s and 231 to 397 tok/s with every module resolved. The tile shows no
+effect in team mode.
+
 ## Where the step went (plain decode at 1K, 12 steps, rank 0, `profiles/`)
 
 | | kernels a step | GPU time a step | launches under 6 us |
