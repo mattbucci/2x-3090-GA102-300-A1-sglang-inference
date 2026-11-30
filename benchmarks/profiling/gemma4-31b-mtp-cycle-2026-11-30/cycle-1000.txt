@@ -1,0 +1,31 @@
+22204 GPU events, span 245.3 ms, busy 236.3 ms over 12 steps -> 20.44 ms/step span, 19.69 busy, 1850 kernels/step
+kernel                                                                    ms/step  n/step  us/each
+void sglang::device::marlin::Marlin                                        10.854   241.0     45.0
+void gemv2T_kernel_val                                                      1.536     5.0    307.3
+_verify_mla_prefix_stage1                                                   1.059    60.0     17.7
+void cutlass::Kernel2                                                       1.010    45.0     22.4
+_verify_mla_combine_stage2                                                  0.813    60.0     13.5
+std::enable_if                                                              0.736    45.0     16.4
+void sglang::all_reduce_1shot_push_kernel                                   0.620   165.0      3.8
+void at::native::elementwise_kernel                                         0.531   249.0      2.1
+void flashinfer::norm::RMSNormKernel                                        0.388   166.0      2.3
+_fwd_grouped_kernel_stage1                                                  0.378    20.0     18.9
+void flashinfer::norm::FusedAddRMSNormKernel                                0.218    80.0      2.7
+_gemma_rmsnorm_residual_kernel                                              0.203    80.0      2.5
+_fwd_kernel_stage2                                                          0.176    20.0      8.8
+_gemma_qkv_rmsnorm_kernel                                                   0.161    80.0      2.0
+void at::native::vectorized_elementwise_kernel                              0.147   117.0      1.3
+void sglang::fused_rope_kernel                                              0.135    80.0      1.7
+void sglang::act_and_mul_kernel                                             0.135    80.0      1.7
+void at::native::reduce_kernel                                              0.115    17.0      6.7
+void sglang::store_kvcache_kernel                                           0.078    60.0      1.3
+ncclDevKernel_AllGather_RING_LL                                             0.070     1.0     70.1
+void at::native::unrolled_elementwise_kernel                                0.052    34.0      1.5
+void gemmSN_TN_kernel                                                       0.035     1.0     34.7
+void at::native::index_elementwise_kernel                                   0.031    10.1      3.1
+void at::native::                                                           0.028    15.0      1.9
+memcpy_post                                                                 0.023    20.0      1.1
+void at::native::_scatter_gather_elementwise_kernel                         0.021    11.0      1.9
+Memcpy DtoD                                                                 0.012    10.0      1.2
+memcpy32_post                                                               0.012    10.0      1.2
+kernels averaging < 6 us: 2.89 ms/step, 1333 launches/step
