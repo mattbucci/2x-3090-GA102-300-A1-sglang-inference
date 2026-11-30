@@ -235,10 +235,10 @@ index 98b9a58cda..3368069418 100644
    constexpr int kRowLoads = DECODE ? 1 : W;
 diff --git a/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py b/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
 new file mode 100644
-index 0000000000..f1ed9e08a0
+index 0000000000..ce3ffa16e4
 --- /dev/null
 +++ b/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,438 @@
 +"""[3090 inkling2-ampere] Paged attention with Inkling 2's compact relative bias for GPUs without FA4
 +(Ampere sm_80/sm_86): scores = q.k * scale + rel_bias[token, head, d] for backward distance
 +0 <= d < extent (0 elsewhere), causal, optional sliding window. Returns the softmax-normalized output
@@ -569,7 +569,12 @@ index 0000000000..f1ed9e08a0
 +                    and row_tile is None and block_n is None
 +                    and os.environ.get("SGLANG_INKLING2_AMPERE_LONG_EXTEND_TILE", "1") != "0")
 +        fp8_long = k_buf.dtype != q.dtype
-+        rows = row_tile or (64 if long_ext and not fp8_long else 32)
++        # A batch of one-token extends (the DSpark no-draft tier's width-1 verifies; R9700 patch 147's case) holds one
++        # token's heads per tile: the decode kernel's 16 rows read faster than 32 (31 requests over 30K keys: 1.77
++        # against 2.57 ms on a global layer, 89 against 134 us on a windowed one). SGLANG_INKLING2_AMPERE_W1_TILE=0: 32 rows.
++        one_token = (max_q == 1 and len(q_len_cpu) > 1 and not fixed_blocks and not bidir
++                     and os.environ.get("SGLANG_INKLING2_AMPERE_W1_TILE", "1") != "0")
++        rows = row_tile or (64 if long_ext and not fp8_long else 16 if one_token else 32)
 +        if long_ext:
 +            block_n = 128
 +            # The server's slot tables are int64: with them the 128-key tile gives its gain back (131 against 92 ms

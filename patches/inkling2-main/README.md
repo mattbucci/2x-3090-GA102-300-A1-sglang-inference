@@ -142,3 +142,20 @@ upstream main (the result processor reads `still_in_batch_rows` here). Gate with
 request, its repeat runs cold (0 of 869 tokens cached) and succeeds, the other nine repeats hit the cache; with the
 guard off nothing fails and the broken prefill is served from the cache (832 of 869). No NaN warning in 79 server
 logs / 16,600 prefill batches on this rig so far. Receipt `benchmarks/inkling2/prefill-nan-guard-2026-11-30/`.
+
+## 007: DSpark verify widths 0..gamma and a cost-aware policy (R9700 patch 148)
+
+Incremental on 005. Adaptive candidate steps may be any 0..gamma; each narrower width gets its own target-verify graph
+set and executor (capturing only its own batch sizes, R9700's #46 fix, which 005's override did not achieve on this
+base), `_forward_decode_narrow` drafts the full block and verifies its first k tokens, `on_verify_complete_cpu` feeds
+the per-slot controller, and `"policy": "cost"` selects `CostAwareStepSlot`. 005's four deviations hold for every
+width; upstream main needed five more: `accept_and_finalize` takes a route, the truncated draft block forwards
+`vocab_shard` / `noise`, `decode.bs` is narrowed only for a non-empty list, sampling-mask batches keep full width above
+width 1, and the narrow path commits hidden states inside the draft context. Unset, the hot path is one `None` check.
+On GA102 a narrower verify trades cycle time for tokens a cycle about evenly at depth and loses at short context, so
+it stays opt-in (`benchmarks/inkling2/dspark-verify-widths-2026-11-30/`). CPU tests `tests/test_port148.py`,
+`tests/test_width.py`.
+
+One-token verify tile (in 001, the Ampere equivalent of R9700 patch 147): a batch of one-token extends uses the decode
+kernel's 16-row tile; 24 requests on the no-draft tier 1,071 -> 1,096 tok/s with short prompts and 788 -> 887 with 11K
+tokens of context each (`benchmarks/inkling2/dspark-verify-widths-2026-11-30/`).
