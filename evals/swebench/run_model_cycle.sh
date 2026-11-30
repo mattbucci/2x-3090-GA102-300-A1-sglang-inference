@@ -235,6 +235,10 @@ for SCAFFOLD in $SCAFFOLDS; do
   mkdir -p "$OUT"
   N_FLAG=()
   [ "$INSTANCES" -gt 0 ] && N_FLAG=(--instances "$INSTANCES")
+  # INSTANCE_IDS="id id ...": an explicit id list for a one-off sample (overrides INSTANCES in docker_rollout.py;
+  # ids not in the dataset are dropped, order follows the dataset).
+  # shellcheck disable=SC2206
+  [ -n "${INSTANCE_IDS:-}" ] && N_FLAG=(--instance-ids $INSTANCE_IDS)
 
   RELAUNCHES=0
   while :; do
