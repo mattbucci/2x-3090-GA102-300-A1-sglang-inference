@@ -19,6 +19,8 @@ since run its omp cells on the same 26 instances, all committed to the M4 repo u
 | `qwen3-moe-omp-26inst-predictions.jsonl` | omp | 1/26 |
 | `nemotron-30b-omp-26inst-predictions.jsonl` | omp | 1/26 |
 | `flint-oQ8e-omp-26inst-predictions.jsonl` | omp, bash-only 64K | 0/26 |
+| `inkling2-omp-26inst-predictions.jsonl` | omp, Inkling-2-Mini | 5/26 |
+| `inkling2-loopcd-omp-26inst-predictions.jsonl` | omp, Inkling-2-Mini with LoopCD (M4 patch 053) | 7/26 |
 | `qwen36-p023-predictions.jsonl`, `qwopus38-coder-flash-26inst-predictions.jsonl`, `qwen38-27b-community-26inst-predictions.jsonl` | opencode (archived lane) | see M4 docs/agentic.md |
 
 ## What to run
@@ -32,3 +34,6 @@ since run its omp cells on the same 26 instances, all committed to the M4 repo u
 ## Deliverable
 
 Official resolve counts per export, any local-vs-Docker flips, and a Status line on M4 issue #21.
+
+The two Inkling exports are a pair (same instances, LoopCD off and on; +2 / -0 resolved locally, p = 0.50), so
+their official counts and any flips between them answer M4 issue #49 as well.
