@@ -1,7 +1,7 @@
 # NVIDIA Inference: SGLang on 2x RTX 3090
 
 Single-user, **256K-context** LLM inference on 2× NVIDIA RTX 3090 (GA102, Ampere, 48 GB total): SGLang
-**v0.5.23** + 59 local patches, CUDA 13.2 / PyTorch cu130, every model but one an **AWQ-int4 ship calibrated
+**v0.5.23** + 61 local patches, CUDA 13.2 / PyTorch cu130, every model but one an **AWQ-int4 ship calibrated
 in-house** from the upstream BF16 base (`inkling2-mini` runs the vendor's NVFP4 release on an upstream-main tree). This rig owns all evals and the AWQ/INT4 calibrations; FP8 work
 lives with the [R9700 RDNA4 stack](https://github.com/mattbucci/2x-R9700-RDNA4-GFX1201-sglang-inference).
 
@@ -163,7 +163,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL) | 262K | 81 → **58** | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |
-| `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, DSpark draft | 262K | 118 → **85** (draft 315 → **112**) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
+| `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, fp8 KV, DSpark draft | 262K | 118 → **85** (draft 315 → **112**) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
 
 Every `mattbucci/*-AWQ` is built from the linked upstream BF16 base (GPTQ → CT → native AWQ-Marlin,
 scales audit, capability probes); the three rows calibrated on third-party pre-pruned BF16 are marked in
@@ -197,7 +197,7 @@ live under [`evals/swebench/`](evals/swebench/).
 
 | Component | Version |
 |-----------|---------|
-| SGLang | v0.5.23 + 59 local patches (serving tree under `/data`, env `sglang-v0523`; the v0.5.22 tree + env kept as the one-revert rollback) |
+| SGLang | v0.5.23 + 61 local patches (serving tree under `/data`, env `sglang-v0523`; the v0.5.22 tree + env kept as the one-revert rollback) |
 | PyTorch | 2.14.1 + cu130 |
 | CUDA | 13.2 driver (595.71.05) / cu130 wheel |
 | transformers | 5.19.0 (Mistral `tekken.json` routing countered by patch 057) |
