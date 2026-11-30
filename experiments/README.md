@@ -24,6 +24,7 @@ Vetted execution queue from the 2026-07-18 fleet audit. Each doc is a self-conta
 | 16 | 3090-P | [Docker-score the M4's omp SWE-bench exports on the 3090 harness](16-score-m4-omp-exports-docker.md) | task | ready (M4 issue #21; twelve exports under the M4 repo's evals/swebench/exports/, the Inkling LoopCD pair among them) | 3090-box (Docker) | first run builds images; a few hours per export after |
 | 17 | 3090-Q | [Hybrid cache hits: the divergence is prefill batching; port R9700 patch 141 (bit-exact qwen38 hits)](17-hybrid-cache-hits-exact.md) | task | ready | 3090-box | ~1 h CPU port, ~2 h GPU probes |
 | 18 | 3090-R | [Template and sampling checks from the M4: the enable_thinking audit, sampling fallback, history-preserving templates](18-m4-template-and-sampling-checks.md) | task | steps 1-2 done 2026-11-29 (enable_thinking audit fixed: every Qwen3.x / Gemma 4 / Nemotron template toggles; all 256K checkpoints set sampling defaults); step 3 queued with patch 100's gemma4-31b handoff A/B | any (CPU); 3090-box for probes | ~1 h CPU, one probe per preset |
+| 19 | 3090-S | [The Qwen3.8 DSpark draft on `qwopus38`](19-qwopus38-dspark-draft.md) | experiment | ready (M4 patch 065: Qwopus accepts the Qwen3.8 draft nearly as often, 14 → 20 / 27 tok/s prose / code on the M4) | 3090-box | ~1 h |
 
 ## Cross-rig edges touching this lane
 
