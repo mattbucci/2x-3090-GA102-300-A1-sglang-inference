@@ -13,3 +13,20 @@ the default-effort reference. Cells `evals/swebench/runs/inkling2-mini-omp-v5-{l
   with it at this size (the per-instance times move both ways).
 - Effort 0.2 ends two sessions within two minutes and loses one resolved instance.
 - Eight instances: one flip is not a result. Effort is a live lever worth a larger paired cell; nothing ships on this.
+
+## 24 further instances, effort 0.9 against 0.5 (2026-12-01)
+
+Cells `inkling2-mini-omp-v5-eff6-{09,05}`; ids in each cell's `predictions.jsonl`.
+
+| effort | resolved | rollout time, median / total without sphinx-8801 | thinking characters written |
+|---|---|---|---|
+| 0.9 (default) | 15/24 | 441 s / 12,319 s | 1,394,451 |
+| 0.5 | 14/24 | 426 s / 11,270 s | 386,559 |
+
+- 14 instances resolve in both arms, one only at 0.9, none only at 0.5 (exact p = 1.0). With the first 8: 21/32
+  against 20/32, one discordant pair.
+- Effort 0.5 writes 28 % of the thinking text for 9 % less rollout time: session time is tool calls and image
+  builds more than thinking.
+- sphinx-8801 is left out of the times: its image build hung on a package mirror for an hour in the 0.5 arm.
+- The 0.5 arm was scored a second time; the first scoring ran with the root disk full.
+- Not adopted: the time saved is small and one flip in 32 pairs does not show that it is free.
