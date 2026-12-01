@@ -11,14 +11,46 @@ audits and is scored with the docker harness. Ids are from the M4 rig's 26-insta
 | 2 | django-11039, matplotlib-18869, seaborn-2848, flask-4045, requests-1963, requests-2148, xarray-3364, pylint-5859 | off | 2/8 | | 294 s / 3,630 s |
 | 2 | | LoopCD, strength 0.5 | 2/8 | 0 | 468 s / 4,279 s |
 | 2 | | LoopCD, strength 1.0 | 2/8 | 0 | 304 s / 3,258 s |
+| 3 | pylint-6506, pytest-11143, pytest-11148, scikit-learn-10297, sphinx-10325, sphinx-10451, sympy-11400, sympy-11870 | off | 3/8 | | 336 s / 3,891 s |
+| 3 | | LoopCD 0.5, thinking rows guided too | 3/8 | 0 | 294 s / 2,964 s |
+| 3 | | LoopCD 1.0, thinking rows guided too | 4/8 | 1 (sympy-11400 resolved) | 297 s / 2,529 s |
 
 - Text-row guidance changes patches (6 of 10 in batch 1, 7 of 8 in batch 2 differ from the off arm) but not one
   outcome in 18 pairs at strength 0.5 or 8 pairs at 1.0. One empty patch with LoopCD off became a (failing) patch with
   it on.
 - Session time moves by more between arms of one batch (+4 %, +18 %, -10 %) than LoopCD's decode cost explains: it is
   run-to-run variation of the sessions.
+- Guiding thinking rows as well (batch 3, what the paper does: it guides every token) gives 3/8 at strength 0.5
+  with no discordant instance, and 4/8 at 1.0: one instance gained (sympy-11400) and one unresolved patch became an
+  empty one (sympy-11870, the session ended without an edit). One flip in 8 pairs is not a result (exact p = 1.0).
+- Sample size: no flip in 18 pairs bounds the discordant share below about 15 %. An effect of the size the paper
+  reports for capable models (0 to 3 points) needs on the order of a thousand pairs, so these batches can catch a
+  breakage or a large effect and cannot tune strength on resolve rate.
 - The M4 rig's own sample read 5/26 off against 7/26 on, on its local scorer.
 
 Batch 2's off arm was scored a second time: the first scoring crashed on a docker image deleted between the
 harness's list and inspect calls.
-Cells: `evals/swebench/runs/inkling2-mini-omp-v5-lcd{1,2}-*` (each with `arm-env.txt`).
+Cells: `evals/swebench/runs/inkling2-mini-omp-v5-lcd{1,2,3}-*` (each with `arm-env.txt`).
+
+## First pass against final pass, teacher-forced (no new GPU time)
+
+`scripts/eval/loopcd_onepass_gap.py` over the port gate's receipts: 1,799 prefill-sampled rows of six written
+conversations (1,286 text rows, 513 thinking rows), top-40 from the stock server and from the one-pass server, the
+document's own next token as reference. Summary: `benchmarks/inkling2/loopcd-2026-11-30/onepass-gap-teacher-forced.json`.
+
+| rows | first pass top-1 differs from final | reference token is top-1: final | first pass | guide 0.25 | guide 0.5 | guide 1.0 |
+|---|---|---|---|---|---|---|
+| all 1,799 | 35.2 % | 70.5 % | 57.9 % | 70.2 % | 68.9 % | 67.9 % |
+| text 1,286 | 32.0 % | 74.3 % | 62.3 % | 74.3 % | 72.9 % | 72.0 % |
+| thinking 513 | 43.1 % | 61.0 % | 47.0 % | 59.8 % | 58.7 % | 57.5 % |
+
+- The first pass is a real "weak" branch on this model: it disagrees with the final pass on a third of rows and on
+  61-77 % of rows where the final margin is under 0.5, the range the paper reports for its models.
+- Extrapolating past the final pass does not move toward the written text: at strength 0.5 the guide changes the top
+  token on 9.2 % of rows, 29 toward the reference token and 58 away from it; at 1.0, 40 toward and 87 away. Rows with a
+  final margin of 0.9 or more never change.
+- The simulated guide matches the served guided arm's top token on 98.2 % of text rows; the served arm itself reads
+  72.9 % against 74.3 %.
+- Limits: the reference is one written continuation, and a low-margin row often has several valid next tokens, so a
+  flip away from it is not always an error. The follow-up uses rows with one right token (answer letters, digits,
+  verbatim copies).
