@@ -1,0 +1,49 @@
+{
+  "model": "inkling2-mini-recipe-base",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-11-30 21:27:00",
+  "output_tokens": 256,
+  "max_total_num_tokens": 546858,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 932,
+      "ttft_ms": 209.75,
+      "tpot_ms": 3.3,
+      "throughput": 243.26,
+      "tok_per_sec": 302.6,
+      "completion_tokens": 256,
+      "depth_shortfall": true
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32147,
+      "ttft_ms": 5368.14,
+      "tpot_ms": 6.53,
+      "throughput": 36.4,
+      "tok_per_sec": 153.1,
+      "completion_tokens": 256
+    },
+    {
+      "context": 131072,
+      "actual_input_tokens": 134095,
+      "ttft_ms": 31713.67,
+      "tpot_ms": 7.61,
+      "throughput": 7.61,
+      "tok_per_sec": 131.4,
+      "completion_tokens": 256
+    },
+    {
+      "context": 250000,
+      "actual_input_tokens": 253134,
+      "ttft_ms": 80839.76,
+      "tpot_ms": 8.69,
+      "throughput": 3.08,
+      "tok_per_sec": 115.1,
+      "completion_tokens": 256
+    }
+  ]
+}
