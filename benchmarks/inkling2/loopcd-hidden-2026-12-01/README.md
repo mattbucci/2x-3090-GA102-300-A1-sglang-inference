@@ -24,3 +24,9 @@ Rows with one right token (16,638, `scripts/eval/loopcd_teacher_probe.py`), serv
 | hidden 0.5 | 79.07 % | 70.1 % | 98.61 % | 90.92 % | 87.85 % (+177 / -189) |
 
 No gain and no significant loss; unlike the plain logit guide it does not lose on code.
+
+SWE-bench Lite, omp, the eight instances of LoopCD batch 4 (cells `inkling2-mini-omp-v5-lcd7-hid025` and
+`-lcd7b-hid025`, a repeat): hidden 0.25 resolves 6/8 twice, the same six instances as LoopCD off, as the gated logit
+guide at 1.0, and as reasoning effort 0.5. Five arms, one resolved set: these eight instances do not discriminate
+(six the model always solves, two it never does), so a further arm on them reads nothing. A cell that can show a
+difference has to be built from instances that flip between repeats of one arm.
