@@ -14,6 +14,8 @@ audits and is scored with the docker harness. Ids are from the M4 rig's 26-insta
 | 3 | pylint-6506, pytest-11143, pytest-11148, scikit-learn-10297, sphinx-10325, sphinx-10451, sympy-11400, sympy-11870 | off | 3/8 | | 336 s / 3,891 s |
 | 3 | | LoopCD 0.5, thinking rows guided too | 3/8 | 0 | 294 s / 2,964 s |
 | 3 | | LoopCD 1.0, thinking rows guided too | 4/8 | 1 (sympy-11400 resolved) | 297 s / 2,529 s |
+| 4 | django-12184, django-13964, django-15851, matplotlib-25332, pytest-8365, sphinx-8627, sympy-16281, sympy-22840 | off | 6/8 | | 345 s / 3,667 s |
+| 4 | | LoopCD 1.0, all rows, only where the passes disagree | 6/8 | 0 | 266 s / 3,917 s |
 
 - Text-row guidance changes patches (6 of 10 in batch 1, 7 of 8 in batch 2 differ from the off arm) but not one
   outcome in 18 pairs at strength 0.5 or 8 pairs at 1.0. One empty patch with LoopCD off became a (failing) patch with
@@ -80,3 +82,14 @@ simulated from the two receipts; full table `benchmarks/inkling2/loopcd-2026-11-
   calls with LoopCD off, 23 of 70 with text rows guided, 1 of 22 with thinking guided too) are not explained by the
   top token of copy rows.
 - The gate is served as `SGLANG_RDNA4_INKLING_LOOPCD_GATE=disagree`.
+
+## The disagreement gate, served (batch 4 and the 16,638 rows)
+
+- Served at strength 1.0 on the single-right-token rows, the gate's top token equals the simulation's on 99.15 % of
+  rows and it is right on 87.92 % against the stock server's 87.93 % (MMLU 79.40 vs 79.10, digits 69.7 vs 70.9, copy
+  98.74 vs 98.72, code 90.64 vs 90.83): neutral. Digits match the simulation on 95 % of rows only, which was not
+  re-checked against a second stock boot.
+- SWE-bench batch 4, all rows guided: the same six instances resolve in both arms. One unresolved patch became an
+  empty one (sympy-16281); with sympy-11870 in batch 3 that is 2 empty patches in 16 sessions with thinking guided
+  at strength 1.0 against 0 in 42 sessions with LoopCD off.
+- Over the four batches: 42 arm-against-off pairs, one outcome flip.
