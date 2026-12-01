@@ -54,3 +54,29 @@ document's own next token as reference. Summary: `benchmarks/inkling2/loopcd-202
 - Limits: the reference is one written continuation, and a low-margin row often has several valid next tokens, so a
   flip away from it is not always an error. The follow-up uses rows with one right token (answer letters, digits,
   verbatim copies).
+
+## Rows with one right token (16,638 rows, stock server and one-pass server)
+
+`scripts/eval/loopcd_teacher_probe.py`: 6,000 MMLU answer letters without reasoning, 1,000 digits of sums and
+products, 5,320 tokens of file lines repeated verbatim, 4,318 tokens of HumanEval canonical solutions. Guides are
+simulated from the two receipts; full table `benchmarks/inkling2/loopcd-2026-11-30/teacher-forced-sweep.txt`.
+
+| top-1 on the right token | MMLU | digits | copy | code | all |
+|---|---|---|---|---|---|
+| final pass | 79.10 % | 70.9 % | 98.72 % | 90.83 % | 87.93 % |
+| first pass | 10.83 % | 2.0 % | 81.64 % | 86.27 % | 52.52 % |
+| guide, adaptive 0.5 | 79.30 % (+66 / -54) | 71.0 % (+1 / -0) | 98.74 % (+5 / -4) | 90.18 % (+12 / -40, p 0.0001) | 87.84 % |
+| guide, adaptive 1.0 | 79.25 % (+94 / -85) | 71.4 % (+5 / -0) | 98.72 % (+6 / -6) | 89.90 % (+19 / -59) | 87.77 % |
+| adaptive 1.0, only rows where the passes disagree | 79.43 % (+78 / -58, p 0.10) | 71.2 % (+3 / -0) | 98.68 % (+1 / -3) | 90.69 % (+2 / -8) | 88.02 % |
+
+- On answer rows the first pass is not a weak model but an uninformed one (11 % on four-way questions, below
+  chance on the letter because it rarely proposes a letter at all); the guide's gain there is a fraction of a point
+  and not significant at 6,000 questions.
+- On code the plain guide is a significant loss: it moves the top token off the canonical one three times as often
+  as onto it. Restricting the guide to rows where the two passes disagree removes that loss and keeps the MMLU and
+  digit gains, so it is the only variant that is never worse than the stock model.
+- A plausibility mask (0.1) changes no top token at any strength; it only matters under sampling.
+- Verbatim copies are unaffected (98.7 % either way), so the failed-edit counts in the SWE-bench cells (1 of 40 edit
+  calls with LoopCD off, 23 of 70 with text rows guided, 1 of 22 with thinking guided too) are not explained by the
+  top token of copy rows.
+- The gate is served as `SGLANG_RDNA4_INKLING_LOOPCD_GATE=disagree`.
