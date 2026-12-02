@@ -1,0 +1,558 @@
+102 mtp-draft-top-pages: the frozen-KV MTP draft reads the top pages of the target KV, not all of it
+
+The Gemma 4 assistant draft's one full-attention layer reads the whole target KV on each of its 5 steps a cycle:
+about 3.7 ms of a 37 ms cycle at a 250K prefix on GA102. With SGLANG_MTP_DRAFT_TOPK_PAGES=N (0 / unset = off,
+today's behaviour) the draft scores pages of the target's keys once a cycle (per-page min / max of K against the
+GQA-averaged query, the bounding-box score of patch 059), keeps the top N plus the first page, the last complete
+page and the tail, and its steps read those through the unchanged decode kernel. Static shapes, captured in the
+draft's CUDA graph; dense below SGLANG_MTP_DRAFT_TOPK_MIN_KEYS (65536) through the same graph; each rank selects for
+its own heads. SGLANG_MTP_DRAFT_TOPK_PAGE_SIZE (64), SGLANG_MTP_DRAFT_TOPK_RESELECT (1 = first step only).
+Only the draft changes: the target verify decides every token. Also SGLANG_DECODE_TOPK_DEBUG=1, a counter on the
+059 path. Receipts: benchmarks/profiling/gemma4-31b-mtp-draft-toppages-2026-12-02/.
+
+--- a/python/sglang/srt/layers/attention/triton_backend.py
++++ b/python/sglang/srt/layers/attention/triton_backend.py
+@@ -42,6 +42,38 @@
+     return score
+ 
+ 
++# [3090 100] draft-only top-pages KV read for the Frozen-KV MTP assistant (SGLANG_MTP_DRAFT_TOPK_PAGES,
++# 0 / unset = off). Static-shape twin of the scorer above for use inside the draft CUDA graph: one
++# program per page SLOT (not per complete page), the number of complete pages is read from the device,
++# slots at or beyond it score -inf, and the first and last complete page score +inf so a plain top-k
++# always keeps them. Output goes to a persistent buffer.
++@triton.jit
++def _mtp_page_score_kernel(
++    pmin_ptr, pmax_ptr, q_ptr, score_ptr, n_ptr, HD, BLOCK: tl.constexpr
++):
++    pid = tl.program_id(0)
++    n = tl.load(n_ptr)
++    offs = tl.arange(0, BLOCK)
++    mask = offs < HD
++    q = tl.load(q_ptr + offs, mask=mask, other=0.0).to(tl.float32)
++    base = pid * HD
++    pmn = tl.load(pmin_ptr + base + offs, mask=mask, other=0.0).to(tl.float32)
++    pmx = tl.load(pmax_ptr + base + offs, mask=mask, other=0.0).to(tl.float32)
++    crit = tl.where(q >= 0, q * pmx, q * pmn)
++    s = tl.sum(tl.where(mask, crit, 0.0), axis=0)
++    if pid >= n:
++        s = -float("inf")
++    if (pid == 0) | (pid == n - 1):
++        s = float("inf")
++    tl.store(score_ptr + pid, s)
++
++
++# Debug counter for the 069 --decode-topk-pages path (SGLANG_DECODE_TOPK_DEBUG=1): logs which
++# backend (target / draft) the eager selection ran on and how many keys it kept.
++_DECODE_TOPK_DEBUG = os.environ.get("SGLANG_DECODE_TOPK_DEBUG", "0") == "1"
++_decode_topk_debug_calls = {}
++
++
+ from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
+ from sglang.kernels.ops.attention.mla_kv_pack_quantize_fp8 import (
+     mla_kv_pack_quantize_fp8,
+@@ -313,6 +345,10 @@
+         self._topk_n = {}       # layer_id -> #pages currently repped
+         self._topk_len = {}     # layer_id -> seq_len at last update (staleness detect)
+         self._topk_slot0 = {}   # layer_id -> first physical slot (request identity)
++        # [3090 100] draft-only top-pages read (Frozen-KV MTP assistant). None = off: no code path
++        # below is taken. Armed only by FrozenKVMTPDraftWorker through mtp_draft_topk_init().
++        self._mtp_tk = None
++        self.mtp_draft_step = None  # set by draft_forward before each assistant forward
+         max_bs = model_runner.req_to_token_pool.size
+         self.sliding_window_size = model_runner.sliding_window_size
+         self.req_to_token_pool = model_runner.req_to_token_pool
+@@ -2753,6 +2789,287 @@
+         out_indices = torch.cat(chunks).to(kv_indices.dtype)
+         return out_indptr, out_indices
+ 
++    # ------------------------------------------------------------------------------------------
++    # [3090 100] draft-only top-pages KV read for the Frozen-KV MTP assistant.
++    #
++    # The assistant's one full-attention layer reads every committed target key once per draft
++    # step (5 steps a cycle, the keys are identical on all of them, only Q changes). With
++    # SGLANG_MTP_DRAFT_TOPK_PAGES=K the layer instead reads the K pages (of
++    # SGLANG_MTP_DRAFT_TOPK_PAGE_SIZE keys) with the highest Quest bounding-box score against the
++    # GQA-averaged query -- first and last complete page forced -- plus the partial tail page.
++    # Only the draft changes: the target verify decides every emitted token.
++    #
++    # Split of work, so the whole draft loop stays in its one CUDA graph:
++    #   outside the graph, once a cycle (mtp_draft_topk_prepare): per-page min/max of K in fixed
++    #     buffers, extended when a page completes and rebuilt on the 069-v2 rules; the device-side
++    #     `dense` flag and the complete-page count;
++    #   inside the graph, static shapes only (_mtp_draft_topk_select): score every page slot, top-k,
++    #     expand to key positions + a fixed-width tail block, gather the slots, and write the
++    #     effective indptr / indices into persistent buffers that the unchanged decode kernel reads.
++    # `dense` (short prefix, or batch size != 1) reproduces the full read through the same graph:
++    # the effective buffers then hold the full slot table and its length.
++    # ------------------------------------------------------------------------------------------
++    def mtp_draft_topk_init(self, layer_id: int, k_buffer: torch.Tensor, num_steps: int) -> bool:
++        """Allocate the fixed buffers. Called once by FrozenKVMTPDraftWorker before the draft graph
++        is captured. Returns False (and stays off) when the switch is unset or the shape is not
++        the one this path was written for."""
++        from types import SimpleNamespace
++
++        pages = int(os.environ.get("SGLANG_MTP_DRAFT_TOPK_PAGES", "0") or 0)
++        if pages <= 0:
++            return False
++        page = int(os.environ.get("SGLANG_MTP_DRAFT_TOPK_PAGE_SIZE", "64") or 64)
++        min_keys = int(os.environ.get("SGLANG_MTP_DRAFT_TOPK_MIN_KEYS", "65536") or 65536)
++        resel = int(os.environ.get("SGLANG_MTP_DRAFT_TOPK_RESELECT", "1") or 1)
++        debug = os.environ.get("SGLANG_MTP_DRAFT_TOPK_DEBUG", "0") == "1"
++        cap = int(self.max_context_len)
++        width = pages * page + page  # selected keys + the fixed-width tail block
++        if (
++            not self.is_draft_runner
++            or self.dcp_size != 1
++            or self.use_mla
++            or self.page_size != 1
++            or k_buffer.dim() != 3
++            or pages < 3
++            or page < 1
++            or width > cap
++        ):
++            logger.warning(
++                "[mtp-draft-toppages] requested (pages=%d page=%d) but not applicable here "
++                "(draft=%s dcp=%d mla=%s kv_page=%d k_buffer=%s cap=%d); staying dense",
++                pages, page, self.is_draft_runner, self.dcp_size, self.use_mla,
++                self.page_size, tuple(k_buffer.shape), cap,
++            )
++            return False
++        hkv, d = int(k_buffer.shape[1]), int(k_buffer.shape[2])
++        n_slots = (cap + page - 1) // page
++        dev = self.device
++        num_steps = max(1, int(num_steps))
++        st = SimpleNamespace(
++            pages=pages,
++            page=page,
++            # the top-k needs more complete pages than it keeps (two of them are forced)
++            min_keys=max(min_keys, (pages + 2) * page),
++            resel=min(num_steps, max(1, resel)),
++            num_steps=num_steps,
++            debug=debug,
++            layer_id=int(layer_id),
++            hkv=hkv,
++            d=d,
++            cap=cap,
++            n_slots=n_slots,
++            width=width,
++            block=triton.next_power_of_2(hkv * d),
++            pmin=torch.zeros((n_slots, hkv, d), dtype=torch.bfloat16, device=dev),
++            pmax=torch.zeros((n_slots, hkv, d), dtype=torch.bfloat16, device=dev),
++            score=torch.zeros((n_slots,), dtype=torch.float32, device=dev),
++            n_dev=torch.zeros((1,), dtype=torch.int32, device=dev),
++            dense_dev=torch.ones((1,), dtype=torch.bool, device=dev),
++            eff_indptr=torch.zeros((2,), dtype=torch.int32, device=dev),
++            eff_indices=torch.zeros((cap,), dtype=torch.int64, device=dev),
++            offs=torch.arange(page, dtype=torch.int64, device=dev),
++            # host-side state of the page representatives
++            n=0,
++            tracked=-1,
++            valid=False,
++            dense=True,
++            seq_len=0,
++            src=None,
++            rebuilds=0,
++            dbg_q=None,
++            dbg_top=None,
++            dbg_calls=0,
++        )
++        if debug:
++            st.dbg_q = torch.zeros((hkv, self.num_head // hkv, d), dtype=torch.float32, device=dev)
++            st.dbg_top = torch.zeros((pages,), dtype=torch.int64, device=dev)
++        self._mtp_tk = st
++        logger.info(
++            "[mtp-draft-toppages] ON: %d pages x %d keys (+%d tail) on target layer %d, dense below "
++            "%d keys, %d selection(s) per %d draft steps, reps 2 x %s bf16 (%.1f MiB), K dtype %s%s",
++            pages, page, page, st.layer_id, st.min_keys, st.resel, num_steps,
++            tuple(st.pmin.shape), 2 * st.pmin.numel() * 2 / 2**20, k_buffer.dtype,
++            ", DEBUG checks on" if debug else "",
++        )
++        return True
++
++    def mtp_draft_topk_invalidate(self) -> None:
++        """A prefill ran since the last draft cycle: the request (or its prefix) may have changed
++        under the same page indices, so the next non-dense cycle rebuilds every representative."""
++        st = self._mtp_tk
++        if st is not None:
++            st.valid = False
++
++    def _mtp_draft_topk_reps(self, st, kv_indices: torch.Tensor, p0: int, p1: int) -> None:
++        """min / max of K over pages [p0, p1) of the committed prefix, in chunks of 64 pages so the
++        gathered temporaries stay at a few MiB (the same per-page values as 069 v2)."""
++        k_buffer = self.token_to_kv_pool.get_key_buffer(st.layer_id)
++        page = st.page
++        for a in range(p0, p1, 64):
++            b = min(a + 64, p1)
++            kb = k_buffer[kv_indices[a * page : b * page]]
++            if kb.dtype not in (torch.float16, torch.bfloat16, torch.float32):
++                kb = kb.to(torch.bfloat16)
++            kb = kb.view(b - a, page, st.hkv, st.d)
++            st.pmin[a:b] = kb.amin(1)
++            st.pmax[a:b] = kb.amax(1)
++
++    def mtp_draft_topk_prepare(self, bs: int, seq_len: int, graph: bool) -> None:
++        """Outside the graph, once per cycle, after kv_indptr / kv_indices are filled and with the
++        target pool bound: set the device-side dense flag and bring the page representatives up to
++        the committed prefix. Host-side control flow only (seq_len is a Python int)."""
++        st = self._mtp_tk
++        if st is None:
++            return
++        seq_len = int(seq_len) if bs == 1 else 0
++        dense = bs != 1 or seq_len < st.min_keys
++        kv_indices = (
++            self.cuda_graph_kv_indices if graph else self.forward_metadata.kv_indices
++        )
++        st.dense = dense
++        st.seq_len = seq_len
++        st.src = kv_indices
++        st.dense_dev.fill_(dense)
++        if dense:
++            # representatives are not maintained while dense
++            st.valid = False
++            if graph and bs == 1:
++                # the graph's `where(dense, ...)` covers the first `width` entries; the rest of the
++                # full slot table is mirrored here
++                st.eff_indices[:seq_len].copy_(kv_indices[:seq_len])
++            return
++        page = st.page
++        n = seq_len // page
++        rebuild = (
++            not st.valid
++            or st.n > n
++            or st.tracked > seq_len
++            or st.tracked < 0
++            or (seq_len - st.tracked) > 4 * page
++        )
++        start = 0 if rebuild else st.n
++        if n > start:
++            self._mtp_draft_topk_reps(st, kv_indices, start, n)
++        if rebuild:
++            st.rebuilds += 1
++            logger.info(
++                "[mtp-draft-toppages] selection active: %d keys, %d complete pages, reading %d "
++                "pages + tail (representatives rebuilt, #%d)",
++                seq_len, n, st.pages, st.rebuilds,
++            )
++        st.n = n
++        st.tracked = seq_len
++        st.valid = True
++        st.n_dev.fill_(n)
++
++    def _mtp_draft_topk_select(self, q, kv_indptr, kv_indices, in_graph: bool):
++        """Static-shape selection (see the block comment above). `q` is [1, Hq, D]. Returns the
++        persistent effective (indptr, indices). No host read of any tensor value in here."""
++        st = self._mtp_tk
++        step = self.mtp_draft_step
++        if step == 0 or (step * st.resel) // st.num_steps != (
++            (step - 1) * st.resel
++        ) // st.num_steps:
++            qb = q[0].view(st.hkv, q.shape[1] // st.hkv, st.d).float()
++            if st.debug:
++                st.dbg_q.copy_(qb)
++            qb = qb.mean(1).contiguous()  # GQA-averaged query [Hkv, D] fp32
++            _mtp_page_score_kernel[(st.n_slots,)](
++                st.pmin, st.pmax, qb, st.score, st.n_dev, st.hkv * st.d, BLOCK=st.block
++            )
++            top = torch.sort(torch.topk(st.score, st.pages).indices).values  # [K] ascending
++            if st.debug:
++                st.dbg_top.copy_(top)
++            pos = (top.unsqueeze(1) * st.page + st.offs.unsqueeze(0)).reshape(-1)
++            tail = st.n_dev.to(torch.int64) * st.page + st.offs  # the partial page after the last complete one
++            pos = torch.cat([pos, tail]).clamp_(max=kv_indices.shape[0] - 1)
++            slots = kv_indices.index_select(0, pos)  # [K * page + page]
++            seq_len = kv_indptr[1:2]
++            sel_len = seq_len - st.n_dev * st.page + st.pages * st.page
++            if in_graph:
++                st.eff_indices[: st.width].copy_(
++                    torch.where(st.dense_dev, kv_indices[: st.width], slots)
++                )
++                st.eff_indptr[1:2].copy_(torch.where(st.dense_dev, seq_len, sel_len))
++            else:
++                st.eff_indices[: st.width].copy_(slots)
++                st.eff_indptr[1:2].copy_(sel_len)
++        return st.eff_indptr, st.eff_indices
++
++    def mtp_draft_topk_debug_check(self, where: str) -> None:
++        """SGLANG_MTP_DRAFT_TOPK_DEBUG=1, outside the graph, after a draft loop, target pool bound:
++        compare what the decode kernel was handed on the last selection of the cycle (the effective
++        indptr / indices buffers) against an independent reference -- representatives recomputed
++        from the K buffer, the eager 069 scoring formula, the forced first / last page, the tail."""
++        st = self._mtp_tk
++        if st is None or not st.debug or st.dense or not st.valid:
++            return
++        st.dbg_calls += 1
++        if st.dbg_calls > 6 and st.dbg_calls % 25 != 0:
++            return
++        page, n, seq_len, pages = st.page, st.n, st.seq_len, st.pages
++        kv_indices = st.src
++        k_buffer = self.token_to_kv_pool.get_key_buffer(st.layer_id)
++        pmin = torch.empty((n, st.hkv, st.d), dtype=torch.bfloat16, device=self.device)
++        pmax = torch.empty_like(pmin)
++        score = torch.empty((n,), dtype=torch.float32, device=self.device)
++        qv = st.dbg_q.mean(1).unsqueeze(0)
++        for a in range(0, n, 64):
++            b = min(a + 64, n)
++            kb = k_buffer[kv_indices[a * page : b * page]]
++            kb = kb.to(torch.bfloat16).view(b - a, page, st.hkv, st.d)
++            pmin[a:b] = kb.amin(1)
++            pmax[a:b] = kb.amax(1)
++            score[a:b] = torch.where(
++                qv >= 0, qv * pmax[a:b].float(), qv * pmin[a:b].float()
++            ).sum(dim=(1, 2))
++        reps_equal = bool(torch.equal(pmin, st.pmin[:n]) and torch.equal(pmax, st.pmax[:n]))
++        kth = torch.topk(score[1 : n - 1], pages - 2)
++        ref_pages = sorted(set((kth.indices + 1).tolist()) | {0, n - 1})
++        got_pages = st.dbg_top.tolist()
++        ref_pos = (
++            torch.tensor(ref_pages, device=self.device, dtype=torch.int64).unsqueeze(1) * page
++            + st.offs.unsqueeze(0)
++        ).reshape(-1)
++        ref_pos = torch.cat(
++            [ref_pos, torch.arange(n * page, seq_len, device=self.device, dtype=torch.int64)]
++        )
++        ref_slots = kv_indices[ref_pos]
++        eff_len = int(st.eff_indptr[1])
++        eff = st.eff_indices[:eff_len]
++        # position of every key the kernel was handed, recovered through the slot table
++        inv = torch.full((int(k_buffer.shape[0]),), -1, dtype=torch.int64, device=self.device)
++        inv[kv_indices[:seq_len]] = torch.arange(seq_len, device=self.device, dtype=torch.int64)
++        eff_pos = inv[eff]
++        eff_pages = sorted(set((eff_pos[: pages * page] // page).tolist()))
++        tail_ok = bool(
++            torch.equal(
++                eff_pos[pages * page :],
++                torch.arange(n * page, seq_len, device=self.device, dtype=torch.int64),
++            )
++        )
++        whole_pages = bool(
++            torch.equal(
++                eff_pos[: pages * page].view(pages, page),
++                eff_pos[: pages * page : page].unsqueeze(1) + st.offs.unsqueeze(0),
++            )
++        )
++        logger.info(
++            "[mtp-draft-toppages debug] %s check %d: keys=%d complete_pages=%d | kernel read %d "
++            "keys (expected %d) | exact match with the independent reference: %s | pages read %d "
++            "(distinct), whole pages only: %s, first page read: %s, last complete page read: %s, "
++            "tail %d keys read exactly: %s | pages differing from the reference: %d | graph top-k "
++            "== pages read: %s | representatives == from-scratch: %s | k-th / (k+1)-th reference "
++            "score %.4f / %.4f",
++            where, st.dbg_calls, seq_len, n, eff_len, int(ref_slots.numel()),
++            bool(eff_len == ref_slots.numel() and torch.equal(eff, ref_slots)),
++            len(eff_pages), whole_pages, 0 in eff_pages, (n - 1) in eff_pages,
++            seq_len - n * page, tail_ok,
++            len(set(eff_pages) ^ set(ref_pages)), eff_pages == got_pages, reps_equal,
++            float(kth.values[-1]),
++            float(torch.topk(score[1 : n - 1], pages - 1).values[-1]),
++        )
++
+     def forward_decode(
+         self,
+         q: torch.Tensor,
+@@ -2836,13 +3153,44 @@
+         # R9700 069: top-K sparse-KV decode. On full-attention layers, replace the full
+         # kv_indices with the K most query-relevant pages (+ sink + recent) so decode reads
+         # a criticality-selected budget instead of the whole context.
++        # [3090 100] draft-only top-pages read (off unless the MTP draft worker armed it): on the
++        # assistant's full-attention layer at batch 1, hand the kernel the effective indptr /
++        # indices. Under capture the selection is recorded with a device-side dense flag; eager
++        # forwards branch on the host copy of that flag instead.
++        mtp_tk = self._mtp_tk
++        mtp_tk_engaged = False
++        if (
++            mtp_tk is not None
++            and self.mtp_draft_step is not None
++            and layer.layer_id == mtp_tk.layer_id
++            and (layer.sliding_window_size is None or layer.sliding_window_size <= -1)
++            and q.shape[0] == 1
++            and kv_indptr.shape[0] == 2
++        ):
++            from sglang.srt.model_executor.runner_utils.capture_mode import (
++                get_is_capture_mode as _mtp_tk_capture_mode,
++            )
++
++            _mtp_tk_in_graph = _mtp_tk_capture_mode()
++            if _mtp_tk_in_graph or not mtp_tk.dense:
++                kv_indptr, kv_indices = self._mtp_draft_topk_select(
++                    q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
++                    kv_indptr,
++                    kv_indices,
++                    _mtp_tk_in_graph,
++                )
++                mtp_tk_engaged = True
++
+         if (
+             self.decode_topk_pages > 0
++            and not mtp_tk_engaged
+             and self.dcp_size == 1  # v0.5.17: keep topk off the new DCP decode path
+             and (layer.sliding_window_size is None or layer.sliding_window_size <= -1)
+         ):
+             qv = q.view(-1, layer.tp_q_head_num, layer.qk_head_dim)
+             bs = kv_indptr.shape[0] - 1
++            if _DECODE_TOPK_DEBUG:
++                _dbg_before = int(kv_indptr[-1])
+             if bs == 1 and self.decode_topk_scorer == "bbox":
+                 kv_indptr, kv_indices = self._build_topk_kv_indices_v2(
+                     qv, layer, kv_indptr, kv_indices
+@@ -2851,6 +3199,17 @@
+                 kv_indptr, kv_indices = self._build_topk_kv_indices(
+                     qv, layer, kv_indptr, kv_indices
+                 )
++            if _DECODE_TOPK_DEBUG:
++                _dbg_key = (self.is_draft_runner, layer.layer_id)
++                _dbg_n = _decode_topk_debug_calls.get(_dbg_key, 0) + 1
++                _decode_topk_debug_calls[_dbg_key] = _dbg_n
++                if _dbg_n <= 6 or _dbg_n % 200 == 0:
++                    logger.info(
++                        "[decode-topk debug] forward_decode call %d on the %s backend, layer %d: "
++                        "%d keys before selection, %d handed to the kernel",
++                        _dbg_n, "DRAFT" if self.is_draft_runner else "TARGET",
++                        layer.layer_id, _dbg_before, int(kv_indptr[-1]),
++                    )
+ 
+         if layer.k_scale is not None and layer.v_scale is not None:
+             k_descale = layer.k_scale_float
+--- a/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py
++++ b/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py
+@@ -111,6 +111,11 @@
+     ):
+         EagleDraftWorkerBase.__init__(self)
+ 
++        # [3090 100] draft-only top-pages KV read; armed in _capture_cuda_graphs when
++        # SGLANG_MTP_DRAFT_TOPK_PAGES > 0, otherwise every hook below is skipped.
++        self._mtp_topk_on = False
++        self._mtp_topk_debug = False
++
+         self.server_args = server_args
+         self.topk = get_spec().speculative_eagle_topk
+         self.speculative_num_steps = get_spec().speculative_num_steps
+@@ -343,6 +348,10 @@
+             forward_batch.seq_lens_sum = torch.sum(forward_batch.seq_lens).item()
+         with self._frozen_kv_target_view(forward_batch):
+             self.draft_attn_backend.init_forward_metadata(forward_batch)
++            if self._mtp_topk_on:
++                self.draft_attn_backend.mtp_draft_topk_prepare(
++                    forward_batch.batch_size, forward_batch.seq_lens_sum, graph=False
++                )
+         forward_batch.mark_forward_metadata_ready()
+ 
+     def _init_frozen_kv_metadata_capture_cuda_graph(
+@@ -352,6 +361,10 @@
+             self.draft_attn_backend.init_forward_metadata_out_graph(
+                 forward_batch, in_capture=True
+             )
++            if self._mtp_topk_on:
++                self.draft_attn_backend.mtp_draft_topk_prepare(
++                    forward_batch.batch_size, forward_batch.seq_lens_sum, graph=True
++                )
+         forward_batch.mark_forward_metadata_ready()
+ 
+     def _init_frozen_kv_metadata_replay_cuda_graph(
+@@ -380,8 +393,55 @@
+         )
+         with self._frozen_kv_target_view(forward_batch):
+             self.draft_attn_backend.init_forward_metadata_out_graph(fb_view)
++            if self._mtp_topk_on:
++                self.draft_attn_backend.mtp_draft_topk_prepare(
++                    bs, seq_lens_sum, graph=True
++                )
++
++    def _init_mtp_draft_topk(self) -> None:
++        """[3090 100] arm the draft-only top-pages read on the assistant's full-attention layer
++        (SGLANG_MTP_DRAFT_TOPK_PAGES > 0, greedy chain, Triton backend). Must run before the
++        draft graph is captured: the selection is recorded into it."""
++        if int(_os.environ.get("SGLANG_MTP_DRAFT_TOPK_PAGES", "0") or 0) <= 0:
++            return
++        backend = self.draft_attn_backend
++        if (
++            self.topk != 1
++            or self.kv_context is None
++            or not hasattr(backend, "mtp_draft_topk_init")
++        ):
++            logger.warning(
++                "[mtp-draft-toppages] requested but not applicable (topk=%s, backend=%s); "
++                "staying dense",
++                self.topk,
++                type(backend).__name__,
++            )
++            return
++        full_layers = []
++        for layer in self.draft_model_runner.model.model.layers:
++            attn = layer.self_attn.attn
++            if attn.sliding_window_size is None or attn.sliding_window_size <= -1:
++                full_layers.append(int(attn.layer_id))
++        if len(set(full_layers)) != 1:
++            logger.warning(
++                "[mtp-draft-toppages] expected one full-attention target layer under the "
++                "assistant, found %s; staying dense",
++                full_layers,
++            )
++            return
++        k_buffer = self.kv_context.target_token_to_kv_pool.get_key_buffer(full_layers[0])
++        self._mtp_topk_on = bool(
++            backend.mtp_draft_topk_init(
++                full_layers[0], k_buffer, self.speculative_num_steps
++            )
++        )
++        self._mtp_topk_debug = (
++            self._mtp_topk_on
++            and _os.environ.get("SGLANG_MTP_DRAFT_TOPK_DEBUG", "0") == "1"
++        )
+ 
+     def _capture_cuda_graphs(self) -> None:
++        self._init_mtp_draft_topk()
+         # Even a one-step frozen draft runs the assistant seed forward.
+         if cuda_graph_fully_disabled() or self.speculative_num_steps <= 0:
+             return
+@@ -508,6 +568,11 @@
+             parent_list, top_scores_index, draft_tokens = self.draft_forward(
+                 forward_batch
+             )
++        if self._mtp_topk_debug:
++            with self._target_kv_pool_view(forward_batch):
++                self.draft_attn_backend.mtp_draft_topk_debug_check(
++                    "graph replay" if can_run_cuda_graph else "eager"
++                )
+ 
+         (
+             tree_mask,
+@@ -572,6 +637,10 @@
+         forward_batch.input_ids = seed_input_ids
+         forward_batch.spec_info.hidden_states = seed_prev_hidden
+         self._set_positions(forward_batch)
++        # [3090 100] draft step index, a Python attribute recorded at capture: step 0 selects the
++        # pages, later steps reuse them (SGLANG_MTP_DRAFT_TOPK_RESELECT spreads more selections).
++        if self._mtp_topk_on:
++            self.draft_attn_backend.mtp_draft_step = 0
+ 
+         with (
+             self._target_kv_pool_view(forward_batch),
+@@ -617,6 +686,8 @@
+             forward_batch.input_ids = input_ids
+             forward_batch.spec_info.hidden_states = hidden_states
+             self._set_positions(forward_batch)
++            if self._mtp_topk_on:
++                self.draft_attn_backend.mtp_draft_step = i + 1
+ 
+             with (
+                 self._target_kv_pool_view(forward_batch),
+@@ -644,6 +715,8 @@
+             )
+             hidden_states = logits_output.hidden_states
+ 
++        if self._mtp_topk_on:
++            self.draft_attn_backend.mtp_draft_step = None
+         return organize_draft_results(
+             score_list, token_list, parents_list, self.speculative_num_draft_tokens
+         )
+@@ -673,6 +746,9 @@
+         KV (reads target KV), so unlike EAGLE there is no draft-extend forward:
+         just select the last prompt hidden + bonus token and stash the seed."""
+         del mm_input_embeds  # frozen seed needs no input embeds
++        if self._mtp_topk_on:
++            # a prefill ran: page representatives are rebuilt on the next non-dense cycle
++            self.draft_attn_backend.mtp_draft_topk_invalidate()
+         if batch.forward_mode.is_idle():
+             return self._idle_seed()
+         last_hidden = self._select_last_extend_hidden(batch, target_hidden_states)

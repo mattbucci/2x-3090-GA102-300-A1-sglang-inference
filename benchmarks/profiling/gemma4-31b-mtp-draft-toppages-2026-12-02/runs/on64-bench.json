@@ -1,0 +1,48 @@
+{
+  "model": "gemma4-31b-toppages-on64",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-12-02 02:22:36",
+  "output_tokens": 256,
+  "max_total_num_tokens": 284572,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 1067,
+      "ttft_ms": 531.29,
+      "tpot_ms": 6.04,
+      "throughput": 123.52,
+      "tok_per_sec": 165.4,
+      "completion_tokens": 256
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32731,
+      "ttft_ms": 12751.85,
+      "tpot_ms": 6.07,
+      "throughput": 17.9,
+      "tok_per_sec": 164.8,
+      "completion_tokens": 256
+    },
+    {
+      "context": 131072,
+      "actual_input_tokens": 131891,
+      "ttft_ms": 96274.99,
+      "tpot_ms": 8.31,
+      "throughput": 2.6,
+      "tok_per_sec": 120.3,
+      "completion_tokens": 256
+    },
+    {
+      "context": 250000,
+      "actual_input_tokens": 258029,
+      "ttft_ms": 300930.42,
+      "tpot_ms": 10.56,
+      "throughput": 0.84,
+      "tok_per_sec": 94.7,
+      "completion_tokens": 256
+    }
+  ]
+}

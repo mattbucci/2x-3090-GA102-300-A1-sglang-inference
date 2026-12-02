@@ -1,0 +1,99 @@
+[01:37:09] dbg-graph start env: SGLANG_MTP_DRAFT_TOPK_PAGES=256 SGLANG_MTP_DRAFT_TOPK_DEBUG=1 | gpu free MiB before boot: 23961 24105 
+[01:37:54] dbg-graph up | gpu free MiB after boot: 1805 1952  | [mtp-draft-toppages] ON: 256 pages x 64 keys (+64 tail) on target layer 59, dense below 65536 keys, 1 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2, DEBUG checks on
+[01:39:34] dbg-graph bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 165.8, 531), (131724, 114.4, 94268)] cycles (n, accepted/cycle) [(77, 3.43), (82, 3.11)] | gpu free MiB: 931 1078 
+[01:39:34] dbg-graph server log: tracebacks 4 | toppages lines: 22 | selection-active lines: 2
+[01:39:54] DONE (dbg-graph)
+[01:40:12] off start env:  | gpu free MiB before boot: 23961 24105 
+[01:40:57] off up | gpu free MiB after boot: 1825 1972  | 
+[01:47:53] off bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 167.0, 528), (32731, 166.3, 12621), (131891, 116.1, 94944), (258029, 85.1, 297851)] cycles (n, accepted/cycle) [(77, 3.43), (70, 3.76), (78, 3.36), (82, 3.17)] | gpu free MiB: 911 1058 
+[01:47:53] off parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[01:47:58] off parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 135, 111, 128, 98, 113, 114, 104]
+[01:48:31] off server log: tracebacks 4 | toppages lines: 0 | selection-active lines: 0
+[01:48:47] on256 start env: SGLANG_MTP_DRAFT_TOPK_PAGES=256 | gpu free MiB before boot: 23961 24105 
+[01:49:32] on256 up | gpu free MiB after boot: 1805 1952  | [mtp-draft-toppages] ON: 256 pages x 64 keys (+64 tail) on target layer 59, dense below 65536 keys, 1 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2
+[01:56:31] on256 bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 165.5, 532), (32731, 164.9, 12716), (131891, 114.8, 95978), (258029, 97.5, 300127)] cycles (n, accepted/cycle) [(77, 3.43), (70, 3.76), (83, 3.14), (79, 3.3)] | gpu free MiB: 889 1036 
+[01:56:31] on256 parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[01:56:37] on256 parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 135, 111, 128, 98, 113, 114, 104]
+[01:57:09] on256 server log: tracebacks 4 | toppages lines: 6 | selection-active lines: 4
+[01:57:27] off2 start env:  | gpu free MiB before boot: 23961 24105 
+[01:58:12] off2 up | gpu free MiB after boot: 1825 1972  | 
+[02:05:13] off2 bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 166.0, 538), (32731, 164.8, 12765), (131891, 115.0, 96306), (258029, 84.6, 300731)] cycles (n, accepted/cycle) [(77, 3.43), (70, 3.76), (78, 3.36), (82, 3.17)] | gpu free MiB: 911 1058 
+[02:05:13] off2 parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[02:05:19] off2 parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 135, 111, 128, 98, 113, 114, 104]
+[02:05:51] off2 server log: tracebacks 4 | toppages lines: 0 | selection-active lines: 0
+[02:06:09] on256b start env: SGLANG_MTP_DRAFT_TOPK_PAGES=256 | gpu free MiB before boot: 23961 24105 
+[02:06:54] on256b up | gpu free MiB after boot: 1805 1952  | [mtp-draft-toppages] ON: 256 pages x 64 keys (+64 tail) on target layer 59, dense below 65536 keys, 1 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2
+[02:13:54] on256b bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 165.3, 533), (32731, 164.5, 12756), (131891, 114.7, 96294), (258029, 97.4, 300812)] cycles (n, accepted/cycle) [(77, 3.43), (70, 3.76), (83, 3.14), (79, 3.3)] | gpu free MiB: 889 1036 
+[02:13:54] on256b parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[02:14:00] on256b parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 135, 111, 128, 98, 113, 114, 104]
+[02:14:33] on256b server log: tracebacks 4 | toppages lines: 6 | selection-active lines: 4
+[02:14:51] on64 start env: SGLANG_MTP_DRAFT_TOPK_PAGES=64 | gpu free MiB before boot: 23961 24105 
+[02:15:36] on64 up | gpu free MiB after boot: 1805 1952  | [mtp-draft-toppages] ON: 64 pages x 64 keys (+64 tail) on target layer 59, dense below 65536 keys, 1 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2
+[02:22:36] on64 bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 165.4, 531), (32731, 164.8, 12752), (131891, 120.3, 96275), (258029, 94.7, 300930)] cycles (n, accepted/cycle) [(77, 3.43), (70, 3.76), (80, 3.24), (81, 3.15)] | gpu free MiB: 889 1036 
+[02:22:36] on64 parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[02:22:42] on64 parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 135, 111, 128, 98, 113, 114, 104]
+[02:23:14] on64 server log: tracebacks 4 | toppages lines: 6 | selection-active lines: 4
+[02:23:33] on512 start env: SGLANG_MTP_DRAFT_TOPK_PAGES=512 | gpu free MiB before boot: 23961 24105 
+[02:24:18] on512 up | gpu free MiB after boot: 1805 1952  | [mtp-draft-toppages] ON: 512 pages x 64 keys (+64 tail) on target layer 59, dense below 65536 keys, 1 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2
+[02:31:18] on512 bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 165.2, 532), (32731, 164.5, 12754), (131891, 114.9, 96315), (258029, 99.2, 300872)] cycles (n, accepted/cycle) [(77, 3.43), (70, 3.76), (82, 3.18), (77, 3.39)] | gpu free MiB: 891 1038 
+[02:31:18] on512 parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[02:31:24] on512 parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 135, 111, 128, 98, 113, 114, 104]
+[02:31:56] on512 server log: tracebacks 4 | toppages lines: 6 | selection-active lines: 4
+[02:32:14] on256r5 start env: SGLANG_MTP_DRAFT_TOPK_PAGES=256 SGLANG_MTP_DRAFT_TOPK_RESELECT=5 | gpu free MiB before boot: 23961 24105 
+[02:32:59] on256r5 up | gpu free MiB after boot: 1803 1950  | [mtp-draft-toppages] ON: 256 pages x 64 keys (+64 tail) on target layer 59, dense below 65536 keys, 5 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2
+[02:40:00] on256r5 bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 161.2, 534), (32731, 161.0, 12745), (131891, 112.7, 96242), (258029, 89.3, 300751)] cycles (n, accepted/cycle) [(77, 3.43), (70, 3.76), (83, 3.14), (84, 3.04)] | gpu free MiB: 887 1034 
+[02:40:00] on256r5 parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[02:40:06] on256r5 parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 135, 111, 128, 98, 113, 114, 104]
+[02:40:38] on256r5 server log: tracebacks 4 | toppages lines: 6 | selection-active lines: 4
+[02:40:54] on256dense start env: SGLANG_MTP_DRAFT_TOPK_PAGES=256 SGLANG_MTP_DRAFT_TOPK_MIN_KEYS=1000000000 | gpu free MiB before boot: 23961 24105 
+[02:41:39] on256dense up | gpu free MiB after boot: 1805 1952  | [mtp-draft-toppages] ON: 256 pages x 64 keys (+64 tail) on target layer 59, dense below 1000000000 keys, 1 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2
+[02:48:40] on256dense bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 165.2, 531), (32731, 164.5, 12757), (131891, 114.6, 96256), (258029, 84.4, 300717)] cycles (n, accepted/cycle) [(77, 3.43), (70, 3.76), (78, 3.36), (82, 3.17)] | gpu free MiB: 891 1038 
+[02:48:40] on256dense parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[02:48:46] on256dense parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 135, 111, 128, 98, 113, 114, 104]
+[02:49:18] on256dense server log: tracebacks 4 | toppages lines: 2 | selection-active lines: 0
+[02:49:36] on64min0 start env: SGLANG_MTP_DRAFT_TOPK_PAGES=64 SGLANG_MTP_DRAFT_TOPK_MIN_KEYS=0 | gpu free MiB before boot: 23961 24105 
+[02:50:21] on64min0 up | gpu free MiB after boot: 1805 1952  | [mtp-draft-toppages] ON: 64 pages x 64 keys (+64 tail) on target layer 59, dense below 4224 keys, 1 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2
+[02:50:39] on64min0 bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 165.5, 533), (32731, 166.4, 12762)] cycles (n, accepted/cycle) [(77, 3.43), (71, 3.7)] | gpu free MiB: 933 1080 
+[02:50:39] on64min0 parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[02:50:45] on64min0 parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 130, 111, 115, 98, 113, 114, 106]
+[02:51:17] on64min0 server log: tracebacks 4 | toppages lines: 20 | selection-active lines: 18
+[02:51:37] dbg-eager start env: SGLANG_MTP_DRAFT_TOPK_PAGES=256 SGLANG_MTP_DRAFT_TOPK_DEBUG=1 _ENV_GEMMA_GRAPH=--cuda-graph-backend-decode disabled --cuda-graph-backend-prefill disabled | gpu free MiB before boot: 23961 24105 
+[02:52:22] dbg-eager up | gpu free MiB after boot: 1913 2060  | [mtp-draft-toppages] ON: 256 pages x 64 keys (+64 tail) on target layer 59, dense below 65536 keys, 1 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2, DEBUG checks on
+[02:54:11] dbg-eager bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(137100, 74.3, 102313)] cycles (n, accepted/cycle) [(61, 4.28)] | gpu free MiB: 991 1136 
+[02:54:11] dbg-eager server log: tracebacks 4 | toppages lines: 20 | selection-active lines: 2
+[02:54:29] dbg-eager-r5 start env: SGLANG_MTP_DRAFT_TOPK_PAGES=256 SGLANG_MTP_DRAFT_TOPK_RESELECT=5 SGLANG_MTP_DRAFT_TOPK_DEBUG=1 _ENV_GEMMA_GRAPH=--cuda-graph-backend-decode disabled --cuda-graph-backend-prefill disabled | gpu free MiB before boot: 23961 24105 
+[02:55:14] dbg-eager-r5 up | gpu free MiB after boot: 1913 2060  | [mtp-draft-toppages] ON: 256 pages x 64 keys (+64 tail) on target layer 59, dense below 65536 keys, 5 selection(s) per 5 draft steps, reps 2 x (4096, 2, 512) bf16 (16.0 MiB), K dtype torch.float8_e5m2, DEBUG checks on
+[02:57:03] dbg-eager-r5 bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(137100, 63.9, 102277)] cycles (n, accepted/cycle) [(68, 3.87)] | gpu free MiB: 991 1136 
+[02:57:03] dbg-eager-r5 server log: tracebacks 4 | toppages lines: 20 | selection-active lines: 2
+[02:57:19] old069 start env: SGLANG_DECODE_TOPK_DEBUG=1 _ENV_GEMMA_GRAPH=--cuda-graph-backend-decode disabled --cuda-graph-backend-prefill disabled _ENV_GEMMA_TOPK=--decode-topk-pages 256 --decode-topk-page-size 64 | gpu free MiB before boot: 23961 24105 
+[02:58:04] old069 up | gpu free MiB after boot: 1933 2080  | 
+[02:58:25] old069 bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(33955, 64.2, 13700)] cycles (n, accepted/cycle) [(68, 3.87)] | gpu free MiB: 1015 1160 
+[02:58:25] old069 server log: tracebacks 4 | toppages lines: 0 | selection-active lines: 0
+[02:58:45] DONE (off on256 off2 on256b on64 on512 on256r5 on256dense on64min0 dbg-eager dbg-eager-r5 old069)
+[02:58:54] acc-off start env: 
+[03:06:53] acc-off accept probe rc=0 rows 16 [('131K', 131111, 0, 116.92), ('131K', 131121, 131092, 133.27), ('250K', 255204, 0, 94.69), ('250K', 255214, 255185, 103.74)] cycles (n, accepted/cycle) [(78, 3.37), (67, 3.93), (67, 3.9), (83, 3.11), (68, 3.82), (84, 3.1), (62, 4.21), (87, 3.05), (74, 3.47), (76, 3.42), (68, 3.84), (84, 3.11), (67, 3.81), (80, 3.21), (64, 4.08), (64, 4.02)] | tracebacks 4 | selection-active lines: 0
+[03:07:10] acc-on256 start env: SGLANG_MTP_DRAFT_TOPK_PAGES=256
+[03:15:07] acc-on256 accept probe rc=0 rows 16 [('131K', 131111, 0, 120.31), ('131K', 131121, 131092, 140.4), ('250K', 255204, 0, 99.41), ('250K', 255214, 255185, 127.49)] cycles (n, accepted/cycle) [(80, 3.24), (83, 3.14), (61, 4.3), (84, 3.07), (68, 3.84), (86, 3.02), (57, 4.58), (82, 3.17), (77, 3.34), (78, 3.35), (71, 3.66), (80, 3.26), (61, 4.31), (75, 3.47), (66, 3.95), (66, 3.89)] | tracebacks 4 | selection-active lines: 32
+[03:15:25] acc-on64 start env: SGLANG_MTP_DRAFT_TOPK_PAGES=64
+[03:23:24] acc-on64 accept probe rc=0 rows 16 [('131K', 131111, 0, 124.74), ('131K', 131121, 131092, 153.61), ('250K', 255204, 0, 97.62), ('250K', 255214, 255185, 113.48)] cycles (n, accepted/cycle) [(78, 3.4), (82, 3.21), (66, 3.98), (93, 2.8), (63, 4.13), (84, 3.11), (60, 4.25), (77, 3.38), (80, 3.23), (81, 3.22), (74, 3.54), (78, 3.32), (69, 3.75), (79, 3.24), (70, 3.71), (78, 3.36)] | tracebacks 4 | selection-active lines: 32
+[03:23:42] acc-on512 start env: SGLANG_MTP_DRAFT_TOPK_PAGES=512
+[03:31:41] acc-on512 accept probe rc=0 rows 16 [('131K', 131111, 0, 130.93), ('131K', 131121, 131092, 147.93), ('250K', 255204, 0, 99.82), ('250K', 255214, 255185, 126.45)] cycles (n, accepted/cycle) [(73, 3.55), (81, 3.25), (62, 4.23), (91, 2.87), (64, 4.11), (84, 3.07), (57, 4.58), (81, 3.2), (77, 3.34), (79, 3.33), (71, 3.59), (87, 2.94), (61, 4.31), (84, 3.08), (62, 4.13), (63, 4.08)] | tracebacks 4 | selection-active lines: 32
+[03:31:59] acc-off2 start env: 
+[03:40:00] acc-off2 accept probe rc=0 rows 16 [('131K', 131111, 0, 116.38), ('131K', 131121, 131092, 132.55), ('250K', 255204, 0, 94.61), ('250K', 255214, 255185, 103.59)] cycles (n, accepted/cycle) [(78, 3.37), (67, 3.93), (67, 3.9), (83, 3.11), (68, 3.82), (84, 3.1), (62, 4.21), (87, 3.05), (74, 3.47), (76, 3.42), (68, 3.84), (84, 3.11), (67, 3.81), (80, 3.21), (64, 4.08), (64, 4.02)] | tracebacks 4 | selection-active lines: 0
+[03:40:20] DONE2 (acc-off acc-on256 acc-on64 acc-on512 acc-off2)
+[03:40:26] plain start env: SPEC_DECODE=0 | gpu free MiB before boot: 23961 24105 
+[03:41:11] plain up | gpu free MiB after boot: 1953 2098  | 
+[03:41:34] plain bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 71.3, 543), (32731, 65.4, 12719)] cycles (n, accepted/cycle) [] | gpu free MiB: 1127 1272 
+[03:41:34] plain parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[03:41:53] plain parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [124, 121, 100, 144, 107, 127, 124, 115]
+[03:42:32] plain server log: tracebacks 4 | toppages lines: 0 | selection-active lines: 0
+[03:42:53] DONE (plain)
+[03:42:53] chain3: tree files = backups for the pristine arm: 5764f7fe8691 c77972041c0a 
+[03:42:53] pristine start env:  | gpu free MiB before boot: 23961 24105 
+[03:43:38] pristine up | gpu free MiB after boot: 1825 1972  | 
+[03:50:37] pristine bench rc=0 (actual_input_tokens, tok/s, ttft ms) [(1067, 166.2, 535), (32731, 165.9, 12724), (131891, 115.3, 95791), (258029, 84.8, 299902)] cycles (n, accepted/cycle) [(77, 3.43), (70, 3.76), (78, 3.36), (82, 3.17)] | gpu free MiB: 911 1058 
+[03:50:37] pristine parity short: short prompt tokens [158, 319, 117, 80, 187, 89, 172, 310] completion tokens [192, 200, 147, 200, 188, 92, 182, 200]
+[03:50:43] pristine parity mid: mid prompt tokens [9591, 9047, 8993, 9968, 9487, 9334, 9450, 9793] completion tokens [102, 135, 111, 128, 98, 113, 114, 104]
+[03:51:16] pristine server log: tracebacks 4 | toppages lines: 0 | selection-active lines: 0
+[03:51:34] DONE (pristine)
+[03:51:34] chain3: patched files back in the tree: b6aac30288dd 1d029f17e1da 
