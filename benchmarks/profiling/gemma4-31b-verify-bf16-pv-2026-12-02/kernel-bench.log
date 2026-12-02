@@ -1,0 +1,113 @@
+[    0.2s] tensors built
+[    0.6s]   sigcheck verify/global/server-entry         _verify_mla_prefix_stage1    grid=[1, 2, 40] identical=True
+[    0.6s]   sigcheck verify/global/server-entry         _verify_mla_combine_stage2   grid=[1, 16] identical=True
+[    0.6s]   sigcheck decode/global/server-entry         _fwd_grouped_kernel_stage1   grid=[1, 2, 64] identical=True
+[    0.6s]   sigcheck decode/global/server-entry         _fwd_kernel_stage2           grid=[1, 16] identical=True
+[    0.6s]   sigcheck decode/global/bench-direct-launch  _fwd_grouped_kernel_stage1   grid=[1, 2, 64] identical=True
+[    0.6s]   sigcheck decode/global/bench-direct-launch  _fwd_kernel_stage2           grid=[1, 16] identical=True
+[    0.6s]   sigcheck verify/sliding/server-entry        _verify_mla_prefix_stage1    grid=[1, 8, 40] identical=True
+[    0.6s]   sigcheck verify/sliding/server-entry        _verify_mla_combine_stage2   grid=[1, 16] identical=True
+[    0.6s]   sigcheck decode/sliding/server-entry        _fwd_grouped_kernel_stage1   grid=[1, 8, 64] identical=True
+[    0.6s]   sigcheck decode/sliding/server-entry        _fwd_kernel_stage2           grid=[1, 16] identical=True
+[    0.6s]   sigcheck decode/sliding/bench-direct-launch _fwd_grouped_kernel_stage1   grid=[1, 8, 64] identical=True
+[    0.6s]   sigcheck decode/sliding/bench-direct-launch _fwd_kernel_stage2           grid=[1, 16] identical=True
+[    1.8s] copy-kernel launch identical to the server capture (PV aside): True 
+[    1.9s] 8x64x8 tree kernel PTX: {'mma_instructions': {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 256}, 'fma_f32': 8, 'mul_f32': 568, 'ptx_lines': 8205, 'shared_bytes': 98304, 'instructions': 4539, 'ptx_sha1': '7272a0b572dad84e6ef41063ec1f8939c4c19350'}
+[    1.9s] depth 240763 8x64x8 PV 0: built in 0.0 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 256}, shared 98304 B
+[    3.2s] depth 240763 8x64x8 PV 1: built in 1.3 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 256}, shared 98304 B
+[    4.6s] depth 240763 8x64x8 PV 2: built in 1.4 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 128, 'mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32': 256}, shared 98304 B
+[   11.5s] depth 240763 8x64x8 PV 3: OutOfResources: out of resource: shared memory, Required: 212992, Hardware limit: 101376. Reducing block sizes or `num_stages` may help.
+[   11.5s] depth 240763 8x64x8 PV 4: CompilationError: at 169:23: p = tl.exp(qk - n_e_max[:, None]) acc *= re_scale[:, None] if PV == 0 or PV == 13 or PV == 14: acc += tl.dot( ...  == 1: acc += tl.dot(p.to(tl.bfloat16), v_raw.to(tl.bfloat16)) elif PV == 2: acc += tl.dot(p, v_raw.to(tl.float32), input_precision="tf32") elif PV == 3: acc += tl.dot(p, v_raw.to(tl.float32), input_precision="ieee") elif PV == 4: acc += tl.dot(p.to(tl.bfloat16), v_raw) ^ Unsupported rhs dtype fp8e5
+[   12.8s] depth 240763 8x64x8 PV 5: built in 1.3 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 128, 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': 128}, shared 98304 B
+[   14.1s] depth 240763 8x64x8 PV 6: built in 1.3 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 128, 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': 128}, shared 98304 B
+[   15.4s] depth 240763 8x64x8 PV 7: built in 1.3 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 256}, shared 98304 B
+[   16.6s] depth 240763 8x64x8 PV 8: built in 1.2 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 128, 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': 128}, shared 98304 B
+[   18.1s] depth 240763 8x64x8 PV 9: built in 1.5 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 128, 'mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16': 128}, shared 98304 B
+[   19.4s] depth 240763 8x64x8 PV 10: built in 1.3 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 256}, shared 98304 B
+[   21.0s] depth 240763 8x64x8 PV 12: built in 1.6 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 128, 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': 128}, shared 98304 B
+[   22.2s] depth 240763 8x64x8 PV 13: built in 1.2 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': 256}, shared 98304 B
+[   23.0s] depth 240763 8x64x8 PV 11: built in 0.8 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 128}, shared 98304 B
+[   24.1s] depth 240763 8x64x8 PV 14: OutOfResources: out of resource: shared memory, Required: 163840, Hardware limit: 101376. Reducing block sizes or `num_stages` may help.
+[   24.8s] depth 240763 8x64x8 random: keys that matter 2148, tree vs fp64 2.46e-03, fp8 V storage 5.28e-02; PV0 vs shipped 0.0e+00 vs fp64 2.5e-03 =; PV1 vs shipped 0.0e+00 vs fp64 2.5e-03 =; PV2 vs shipped 2.4e-03 vs fp64 2.4e-03; PV5 vs shipped 2.3e-02 vs fp64 2.3e-02; PV6 vs shipped 2.4e-03 vs fp64 2.4e-03; PV7 vs shipped 0.0e+00 vs fp64 2.5e-03 =; PV8 vs shipped 2.4e-03 vs fp64 2.4e-03; PV9 vs shipped 2.6e-03 vs fp64 2.4e-03; PV10 vs shipped 0.0e+00 vs fp64 2.5e-03 =; PV12 vs shipped 2.3e-03 vs fp64 2.4e-03; PV13 vs shipped 2.4e-03 vs fp64 2.4e-03
+[   25.2s] depth 240763 8x64x8 flat: keys that matter 240638, tree vs fp64 2.69e-03, fp8 V storage 5.63e-02; PV0 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV1 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV2 vs shipped 3.1e-03 vs fp64 2.4e-03; PV5 vs shipped 4.9e-02 vs fp64 4.9e-02; PV6 vs shipped 3.0e-03 vs fp64 2.4e-03; PV7 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV8 vs shipped 3.0e-03 vs fp64 2.4e-03; PV9 vs shipped 3.1e-03 vs fp64 2.4e-03; PV10 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV12 vs shipped 3.0e-03 vs fp64 2.4e-03; PV13 vs shipped 3.0e-03 vs fp64 2.4e-03
+[   25.6s] depth 240763 8x64x8 sharp: keys that matter 2, tree vs fp64 1.75e-03, fp8 V storage 5.32e-02; PV0 vs shipped 0.0e+00 vs fp64 1.8e-03 =; PV1 vs shipped 0.0e+00 vs fp64 1.8e-03 =; PV2 vs shipped 2.3e-04 vs fp64 1.8e-03; PV5 vs shipped 1.4e-03 vs fp64 2.1e-03; PV6 vs shipped 2.2e-04 vs fp64 1.8e-03; PV7 vs shipped 0.0e+00 vs fp64 1.8e-03 =; PV8 vs shipped 2.2e-04 vs fp64 1.8e-03; PV9 vs shipped 2.3e-04 vs fp64 1.8e-03; PV10 vs shipped 0.0e+00 vs fp64 1.8e-03 =; PV12 vs shipped 2.2e-04 vs fp64 1.8e-03; PV13 vs shipped 2.2e-04 vs fp64 1.8e-03
+[   26.1s] depth 240763 8x64x8 planted12: keys that matter 486, tree vs fp64 2.41e-03, fp8 V storage 5.35e-02; PV0 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV1 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV2 vs shipped 1.8e-03 vs fp64 2.4e-03; PV5 vs shipped 1.3e-02 vs fp64 1.3e-02; PV6 vs shipped 1.8e-03 vs fp64 2.4e-03; PV7 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV8 vs shipped 1.8e-03 vs fp64 2.4e-03; PV9 vs shipped 2.1e-03 vs fp64 2.4e-03; PV10 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV12 vs shipped 1.8e-03 vs fp64 2.4e-03; PV13 vs shipped 1.8e-03 vs fp64 2.4e-03
+[   26.5s] depth 240763 8x64x8 planted30: keys that matter 1, tree vs fp64 4.39e-07, fp8 V storage 5.29e-02; PV0 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV1 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV2 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV5 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV6 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV7 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV8 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV9 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV10 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV12 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV13 vs shipped 0.0e+00 vs fp64 4.4e-07 =
+[   26.6s] 8x32x8 tree kernel PTX: {'mma_instructions': {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 192}, 'fma_f32': 8, 'mul_f32': 504, 'ptx_lines': 6636, 'shared_bytes': 81920, 'instructions': 3788, 'ptx_sha1': '7b6b5ed90d1c9d4279cac75f24e1d280128e76e9'}
+[   27.7s] depth 240763 8x32x8 PV 0: built in 1.1 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 192}, shared 81920 B
+[   28.8s] depth 240763 8x32x8 PV 2: built in 1.1 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 128, 'mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32': 128}, shared 81920 B
+[   33.3s] depth 240763 8x32x8 PV 3: OutOfResources: out of resource: shared memory, Required: 139264, Hardware limit: 101376. Reducing block sizes or `num_stages` may help.
+[   34.4s] depth 240763 8x32x8 PV 6: built in 1.1 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': 128, 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': 64}, shared 81920 B
+[   35.5s] depth 240763 8x32x8 PV 13: built in 1.1 s, mma {'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': 192}, shared 81920 B
+[   35.9s] depth 240763 8x32x8 random: keys that matter 2148, tree vs fp64 2.47e-03, fp8 V storage 5.28e-02; PV0 vs shipped 0.0e+00 vs fp64 2.5e-03 =; PV2 vs shipped 2.4e-03 vs fp64 2.4e-03; PV6 vs shipped 2.3e-03 vs fp64 2.4e-03; PV13 vs shipped 2.3e-03 vs fp64 2.4e-03
+[   36.3s] depth 240763 8x32x8 flat: keys that matter 240638, tree vs fp64 2.69e-03, fp8 V storage 5.63e-02; PV0 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV2 vs shipped 3.1e-03 vs fp64 2.4e-03; PV6 vs shipped 3.0e-03 vs fp64 2.4e-03; PV13 vs shipped 3.0e-03 vs fp64 2.4e-03
+[   36.8s] depth 240763 8x32x8 sharp: keys that matter 2, tree vs fp64 1.75e-03, fp8 V storage 5.32e-02; PV0 vs shipped 0.0e+00 vs fp64 1.8e-03 =; PV2 vs shipped 2.3e-04 vs fp64 1.8e-03; PV6 vs shipped 2.2e-04 vs fp64 1.8e-03; PV13 vs shipped 2.2e-04 vs fp64 1.8e-03
+[   37.2s] depth 240763 8x32x8 planted12: keys that matter 486, tree vs fp64 2.41e-03, fp8 V storage 5.35e-02; PV0 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV2 vs shipped 1.8e-03 vs fp64 2.4e-03; PV6 vs shipped 1.8e-03 vs fp64 2.4e-03; PV13 vs shipped 1.8e-03 vs fp64 2.4e-03
+[   37.6s] depth 240763 8x32x8 planted30: keys that matter 1, tree vs fp64 4.39e-07, fp8 V storage 5.29e-02; PV0 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV2 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV6 vs shipped 0.0e+00 vs fp64 4.4e-07 =; PV13 vs shipped 0.0e+00 vs fp64 4.4e-07 =
+[  256.4s]   240763 8x64x8  tree kernel (shipped)                                          stage1   1205.4 (1159-1210)   +0.0 %  full   1227.2
+[  256.4s]   240763 8x64x8  copy of the tree kernel (control)                              stage1   1206.4 (1167-1212)   +0.1 %  full   1226.7
+[  256.4s]   240763 8x64x8  (b) P.to(bf16) x V.to(bf16), fp32 acc                          stage1   1205.3 (1176-1211)   -0.0 %  full   1225.1
+[  256.4s]   240763 8x64x8  fp32 P x fp32 V, tf32 dot                                      stage1   2372.9 (2353-2378)  +96.9 %  full   2401.0
+[  256.4s]   240763 8x64x8  P.to(e5m2) x V e5m2 (upstream's non-upcast line)               stage1   1158.8 (1147-1167)   -3.9 %  full   1182.1
+[  256.4s]   240763 8x64x8  (d) P.to(fp16) x V.to(fp16), fp32 acc                          stage1   1163.6 (1156-1171)   -3.5 %  full   1187.0
+[  256.4s]   240763 8x64x8  (e) bf16 operands, acc passed into tl.dot                      stage1   1201.4 (1195-1212)   -0.3 %  full   1226.7
+[  256.4s]   240763 8x64x8  (e) fp16 operands, acc passed into tl.dot                      stage1   1161.0 (1149-1171)   -3.7 %  full   1189.0
+[  256.4s]   240763 8x64x8  (e) fp16 operands, fp16 dot output per tile, fp32 acc across t stage1   1886.0 (1877-1891)  +56.5 %  full   1914.7
+[  256.4s]   240763 8x64x8  (e) bf16 operands, fp16 dot output per tile, fp32 acc across t stage1   1205.7 (1195-1215)   +0.0 %  full   1221.9
+[  256.4s]   240763 8x64x8  (e) fp16 operands with P pre-scaled by 2^12, fp32 acc          stage1   3277.0 (3274-3278) +171.9 %  full   3307.3
+[  256.4s]   240763 8x64x8  beyond the brief: fp16 for both dots (q, K, P, V in fp16), fp3 stage1   1116.2 (1107-1129)   -7.4 %  full   1139.9
+[  256.4s]   240763 8x64x8  no P.V at all (timing floor, wrong output)                     stage1    631.7 (620-637)  -47.6 %  full    656.4
+[  256.4s]   240763 8x32x8  tree kernel                                                    stage1   1601.7 (1585-1609)   +0.0 %  full   1628.6
+[  256.4s]   240763 8x32x8  copy of the tree kernel (control)                              stage1   1603.7 (1582-1615)   +0.1 %  full   1626.6
+[  256.4s]   240763 8x32x8  fp32 P x fp32 V, tf32 dot                                      stage1   2191.6 (2176-2204)  +36.8 %  full   2211.8
+[  256.4s]   240763 8x32x8  (d) P.to(fp16) x V.to(fp16), fp32 acc                          stage1   1547.0 (1524-1557)   -3.4 %  full   1570.9
+[  256.4s]   240763 8x32x8  beyond the brief: fp16 for both dots (q, K, P, V in fp16), fp3 stage1   1427.9 (1402-1435)  -10.9 %  full   1446.7
+[  256.5s] depth 32731 8x64x8 PV 0: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 1: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 2: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 3: OutOfResources: out of resource: shared memory, Required: 212992, Hardware limit: 101376. Reducing block sizes or `num_stages` may help.
+[  256.5s] depth 32731 8x64x8 PV 4: CompilationError: at 169:23: p = tl.exp(qk - n_e_max[:, None]) acc *= re_scale[:, None] if PV == 0 or PV == 13 or PV == 14: acc += tl.dot( ...  == 1: acc += tl.dot(p.to(tl.bfloat16), v_raw.to(tl.bfloat16)) elif PV == 2: acc += tl.dot(p, v_raw.to(tl.float32), input_precision="tf32") elif PV == 3: acc += tl.dot(p, v_raw.to(tl.float32), input_precision="ieee") elif PV == 4: acc += tl.dot(p.to(tl.bfloat16), v_raw) ^ Unsupported rhs dtype fp8e5
+[  256.5s] depth 32731 8x64x8 PV 5: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 6: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 7: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 8: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 9: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 10: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 12: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 13: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 11: built in 0.0 s
+[  256.5s] depth 32731 8x64x8 PV 14: OutOfResources: out of resource: shared memory, Required: 163840, Hardware limit: 101376. Reducing block sizes or `num_stages` may help.
+[  256.6s] depth 32731 8x64x8 random: keys that matter 387, tree vs fp64 2.41e-03, fp8 V storage 5.22e-02; PV0 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV1 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV2 vs shipped 1.9e-03 vs fp64 2.4e-03; PV5 vs shipped 1.6e-02 vs fp64 1.6e-02; PV6 vs shipped 1.9e-03 vs fp64 2.4e-03; PV7 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV8 vs shipped 1.9e-03 vs fp64 2.4e-03; PV9 vs shipped 2.3e-03 vs fp64 2.4e-03; PV10 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV12 vs shipped 1.9e-03 vs fp64 2.4e-03; PV13 vs shipped 1.9e-03 vs fp64 2.4e-03
+[  256.7s] depth 32731 8x64x8 flat: keys that matter 32714, tree vs fp64 2.69e-03, fp8 V storage 5.49e-02; PV0 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV1 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV2 vs shipped 3.1e-03 vs fp64 2.4e-03; PV5 vs shipped 5.1e-02 vs fp64 5.1e-02; PV6 vs shipped 3.0e-03 vs fp64 2.4e-03; PV7 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV8 vs shipped 3.0e-03 vs fp64 2.4e-03; PV9 vs shipped 3.1e-03 vs fp64 2.4e-03; PV10 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV12 vs shipped 3.0e-03 vs fp64 2.4e-03; PV13 vs shipped 3.0e-03 vs fp64 2.4e-03
+[  256.9s] depth 32731 8x64x8 sharp: keys that matter 2, tree vs fp64 1.70e-03, fp8 V storage 5.28e-02; PV0 vs shipped 0.0e+00 vs fp64 1.7e-03 =; PV1 vs shipped 0.0e+00 vs fp64 1.7e-03 =; PV2 vs shipped 2.2e-04 vs fp64 1.7e-03; PV5 vs shipped 2.7e-03 vs fp64 3.0e-03; PV6 vs shipped 2.3e-04 vs fp64 1.7e-03; PV7 vs shipped 0.0e+00 vs fp64 1.7e-03 =; PV8 vs shipped 2.3e-04 vs fp64 1.7e-03; PV9 vs shipped 2.6e-04 vs fp64 1.7e-03; PV10 vs shipped 0.0e+00 vs fp64 1.7e-03 =; PV12 vs shipped 2.3e-04 vs fp64 1.7e-03; PV13 vs shipped 2.3e-04 vs fp64 1.7e-03
+[  257.0s] depth 32731 8x64x8 planted12: keys that matter 20, tree vs fp64 2.33e-03, fp8 V storage 5.45e-02; PV0 vs shipped 0.0e+00 vs fp64 2.3e-03 =; PV1 vs shipped 0.0e+00 vs fp64 2.3e-03 =; PV2 vs shipped 9.9e-04 vs fp64 2.3e-03; PV5 vs shipped 4.9e-03 vs fp64 4.5e-03; PV6 vs shipped 9.9e-04 vs fp64 2.3e-03; PV7 vs shipped 0.0e+00 vs fp64 2.3e-03 =; PV8 vs shipped 9.9e-04 vs fp64 2.3e-03; PV9 vs shipped 1.6e-03 vs fp64 2.4e-03; PV10 vs shipped 0.0e+00 vs fp64 2.3e-03 =; PV12 vs shipped 9.8e-04 vs fp64 2.3e-03; PV13 vs shipped 9.9e-04 vs fp64 2.3e-03
+[  257.1s] depth 32731 8x64x8 planted30: keys that matter 1, tree vs fp64 6.16e-08, fp8 V storage 5.35e-02; PV0 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV1 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV2 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV5 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV6 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV7 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV8 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV9 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV10 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV12 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV13 vs shipped 0.0e+00 vs fp64 6.2e-08 =
+[  257.2s] depth 32731 8x32x8 PV 0: built in 0.0 s
+[  257.2s] depth 32731 8x32x8 PV 2: built in 0.0 s
+[  257.2s] depth 32731 8x32x8 PV 3: OutOfResources: out of resource: shared memory, Required: 139264, Hardware limit: 101376. Reducing block sizes or `num_stages` may help.
+[  257.2s] depth 32731 8x32x8 PV 6: built in 0.0 s
+[  257.2s] depth 32731 8x32x8 PV 13: built in 0.0 s
+[  257.3s] depth 32731 8x32x8 random: keys that matter 387, tree vs fp64 2.41e-03, fp8 V storage 5.22e-02; PV0 vs shipped 0.0e+00 vs fp64 2.4e-03 =; PV2 vs shipped 1.9e-03 vs fp64 2.4e-03; PV6 vs shipped 1.9e-03 vs fp64 2.4e-03; PV13 vs shipped 1.9e-03 vs fp64 2.4e-03
+[  257.4s] depth 32731 8x32x8 flat: keys that matter 32714, tree vs fp64 2.69e-03, fp8 V storage 5.49e-02; PV0 vs shipped 0.0e+00 vs fp64 2.7e-03 =; PV2 vs shipped 3.1e-03 vs fp64 2.4e-03; PV6 vs shipped 3.0e-03 vs fp64 2.4e-03; PV13 vs shipped 3.0e-03 vs fp64 2.4e-03
+[  257.5s] depth 32731 8x32x8 sharp: keys that matter 2, tree vs fp64 1.70e-03, fp8 V storage 5.28e-02; PV0 vs shipped 0.0e+00 vs fp64 1.7e-03 =; PV2 vs shipped 2.1e-04 vs fp64 1.7e-03; PV6 vs shipped 2.3e-04 vs fp64 1.7e-03; PV13 vs shipped 2.3e-04 vs fp64 1.7e-03
+[  257.7s] depth 32731 8x32x8 planted12: keys that matter 20, tree vs fp64 2.33e-03, fp8 V storage 5.45e-02; PV0 vs shipped 0.0e+00 vs fp64 2.3e-03 =; PV2 vs shipped 9.6e-04 vs fp64 2.3e-03; PV6 vs shipped 9.5e-04 vs fp64 2.3e-03; PV13 vs shipped 9.5e-04 vs fp64 2.3e-03
+[  257.8s] depth 32731 8x32x8 planted30: keys that matter 1, tree vs fp64 6.16e-08, fp8 V storage 5.35e-02; PV0 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV2 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV6 vs shipped 0.0e+00 vs fp64 6.2e-08 =; PV13 vs shipped 0.0e+00 vs fp64 6.2e-08 =
+[  391.3s]   32731 8x64x8  tree kernel (shipped)                                          stage1    177.6 (175-179)   +0.0 %  full    199.9
+[  391.3s]   32731 8x64x8  copy of the tree kernel (control)                              stage1    177.3 (176-180)   -0.2 %  full    199.8
+[  391.3s]   32731 8x64x8  (b) P.to(bf16) x V.to(bf16), fp32 acc                          stage1    177.0 (175-178)   -0.3 %  full    200.7
+[  391.3s]   32731 8x64x8  fp32 P x fp32 V, tf32 dot                                      stage1    340.8 (340-342)  +91.9 %  full    366.9
+[  391.3s]   32731 8x64x8  P.to(e5m2) x V e5m2 (upstream's non-upcast line)               stage1    171.2 (171-173)   -3.6 %  full    194.1
+[  391.3s]   32731 8x64x8  (d) P.to(fp16) x V.to(fp16), fp32 acc                          stage1    171.4 (171-173)   -3.5 %  full    194.4
+[  391.3s]   32731 8x64x8  (e) bf16 operands, acc passed into tl.dot                      stage1    177.8 (177-179)   +0.1 %  full    199.5
+[  391.3s]   32731 8x64x8  (e) fp16 operands, acc passed into tl.dot                      stage1    171.3 (171-173)   -3.6 %  full    194.7
+[  391.3s]   32731 8x64x8  (e) fp16 operands, fp16 dot output per tile, fp32 acc across t stage1    283.2 (283-284)  +59.5 %  full    309.7
+[  391.3s]   32731 8x64x8  (e) bf16 operands, fp16 dot output per tile, fp32 acc across t stage1    177.9 (176-179)   +0.1 %  full    199.7
+[  391.3s]   32731 8x64x8  (e) fp16 operands with P pre-scaled by 2^12, fp32 acc          stage1    476.5 (476-477) +168.2 %  full    505.2
+[  391.3s]   32731 8x64x8  beyond the brief: fp16 for both dots (q, K, P, V in fp16), fp3 stage1    165.8 (164-167)   -6.7 %  full    188.6
+[  391.3s]   32731 8x64x8  no P.V at all (timing floor, wrong output)                     stage1     95.6 (95-96)  -46.2 %  full    119.8
+[  391.3s]   32731 8x32x8  tree kernel                                                    stage1    228.2 (226-230)   +0.0 %  full    251.3
+[  391.3s]   32731 8x32x8  copy of the tree kernel (control)                              stage1    227.6 (225-230)   -0.3 %  full    252.3
+[  391.3s]   32731 8x32x8  fp32 P x fp32 V, tf32 dot                                      stage1    312.6 (311-316)  +37.0 %  full    337.2
+[  391.3s]   32731 8x32x8  (d) P.to(fp16) x V.to(fp16), fp32 acc                          stage1    218.2 (218-221)   -4.4 %  full    242.6
+[  391.3s]   32731 8x32x8  beyond the brief: fp16 for both dots (q, K, P, V in fp16), fp3 stage1    203.0 (202-205)  -11.1 %  full    226.6
+[  391.4s] done

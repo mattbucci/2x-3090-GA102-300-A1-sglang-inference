@@ -1,0 +1,253 @@
+{
+ "tree": {
+  "mov.u32": 198,
+  "ld.param.b64": 8,
+  "mad.wide.u32": 1,
+  "ld.global.b32": 2,
+  "add.s64": 47,
+  "sub.s32": 9,
+  "shr.s32": 2,
+  "shr.u32": 5,
+  "add.s32": 153,
+  "ld.param.b32": 16,
+  "min.s32": 1,
+  "max.s32": 1,
+  "setp.ge.u32": 1,
+  "@%p1": 1,
+  "cvt.u64.u32": 6,
+  "shl.b32": 155,
+  "and.b32": 161,
+  "bfe.u32": 4,
+  "shl.b64": 2,
+  "mov.u64": 18,
+  "ld.global.b64": 2,
+  "sub.s64": 1,
+  "setp.lt.u32": 9,
+  "or.b32": 12,
+  "setp.gt.s64": 4,
+  "and.pred": 5,
+  "div.s32": 1,
+  "mul.lo.s32": 7,
+  "setp.eq.b32": 3,
+  "selp.b32": 2,
+  "cvt.s64.s32": 5,
+  "mul.lo.s64": 1,
+  "mad.lo.s32": 13,
+  "mad.wide.s32": 27,
+  "mul.wide.u32": 2,
+  "mov.b32": 363,
+  "@%p2": 16,
+  "xor.b32": 31,
+  "st.shared::cta.v4.b32": 50,
+  "setp.lt.s32": 12,
+  "cvt.u32.u64": 3,
+  "@!%p8": 1,
+  "bfe.s32": 3,
+  "@%p9": 4,
+  "@%p10": 4,
+  "@%p11": 4,
+  "@%p12": 4,
+  "@%p13": 4,
+  "@%p14": 4,
+  "@%p15": 4,
+  "@%p16": 4,
+  "mad.lo.s64": 16,
+  "bar.sync": 24,
+  "ldmatrix.sync.aligned.m8n8.x4.shared.b16": 8,
+  "prmt.b32": 352,
+  "lop3.b32": 256,
+  "shr.b32": 128,
+  "mul.f32": 568,
+  "ld.shared.v2.b32": 288,
+  "mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32": 256,
+  "st.shared::cta.v2.b32": 16,
+  "ld.shared.b8": 128,
+  "selp.f32": 40,
+  "max.f32": 56,
+  "shfl.sync.bfly.b32": 80,
+  "ld.shared.v4.b32": 24,
+  "sub.f32": 24,
+  "ex2.approx.f32": 24,
+  "cvt.rn.bf16.f32": 16,
+  "st.shared::cta.v2.b16": 8,
+  "add.f32": 64,
+  "fma.rn.f32": 8,
+  "@%p19": 1,
+  "bra.uni": 1,
+  "div.full.f32": 128,
+  "cvt.rn.bf16x2.f32": 64,
+  "@%p20": 8,
+  "@%p21": 8,
+  "setp.lt.f32": 8,
+  "cvt.rn.f32.s32": 8,
+  "fma.rn.ftz.f32": 96,
+  "@%p24": 1,
+  "@%p27": 1,
+  "@%p30": 1,
+  "@%p33": 1,
+  "@%p36": 1,
+  "@%p39": 1,
+  "setp.eq.f32": 8,
+  "@%p42": 1,
+  "@%p45": 1,
+  "ld.shared.b32": 1,
+  "@%p46": 1,
+  "ret": 1
+ },
+ "0": {
+  "name": "copy of the tree kernel (control)",
+  "total": [
+   4121,
+   4121
+  ],
+  "opcode_histogram_equals_tree": true,
+  "differs": {}
+ },
+ "1": {
+  "name": "(b) P.to(bf16) x V.to(bf16), fp32 acc",
+  "total": [
+   4121,
+   4121
+  ],
+  "opcode_histogram_equals_tree": true,
+  "differs": {}
+ },
+ "6": {
+  "name": "(d) P.to(fp16) x V.to(fp16), fp32 acc",
+  "total": [
+   4121,
+   3577
+  ],
+  "opcode_histogram_equals_tree": false,
+  "differs": {
+   "and.b32": [
+    161,
+    97
+   ],
+   "cvt.rn.bf16.f32": [
+    16,
+    0
+   ],
+   "cvt.rn.f16.f32": [
+    0,
+    16
+   ],
+   "lop3.b32": [
+    256,
+    128
+   ],
+   "mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32": [
+    256,
+    128
+   ],
+   "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32": [
+    0,
+    128
+   ],
+   "mov.u32": [
+    198,
+    166
+   ],
+   "mul.f32": [
+    568,
+    440
+   ],
+   "prmt.b32": [
+    352,
+    288
+   ],
+   "shl.b32": [
+    155,
+    91
+   ],
+   "shr.b32": [
+    128,
+    64
+   ]
+  }
+ },
+ "7": {
+  "name": "(e) bf16 operands, acc passed into tl.dot",
+  "total": [
+   4121,
+   4121
+  ],
+  "opcode_histogram_equals_tree": true,
+  "differs": {}
+ },
+ "10": {
+  "name": "(e) bf16 operands, fp16 dot output per tile, fp32 acc across tiles",
+  "total": [
+   4121,
+   4121
+  ],
+  "opcode_histogram_equals_tree": true,
+  "differs": {}
+ },
+ "13": {
+  "name": "beyond the brief: fp16 for both dots (q, K, P, V in fp16), fp32 acc",
+  "total": [
+   4121,
+   3289
+  ],
+  "opcode_histogram_equals_tree": false,
+  "differs": {
+   "and.b32": [
+    161,
+    33
+   ],
+   "cvt.f32.bf16": [
+    0,
+    128
+   ],
+   "cvt.rn.bf16.f32": [
+    16,
+    0
+   ],
+   "cvt.rn.f16.f32": [
+    0,
+    16
+   ],
+   "cvt.rn.f16x2.f32": [
+    0,
+    64
+   ],
+   "lop3.b32": [
+    256,
+    0
+   ],
+   "mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32": [
+    256,
+    0
+   ],
+   "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32": [
+    0,
+    256
+   ],
+   "mov.b32": [
+    363,
+    427
+   ],
+   "mov.u32": [
+    198,
+    134
+   ],
+   "mul.f32": [
+    568,
+    312
+   ],
+   "prmt.b32": [
+    352,
+    224
+   ],
+   "shl.b32": [
+    155,
+    27
+   ],
+   "shr.b32": [
+    128,
+    0
+   ]
+  }
+ }
+}
