@@ -40,3 +40,7 @@ Repeats that hit after 10 / 20 interleaved prompts:
 No preset outside the Qwen / Nemotron GDN group loses a repeat at ten interleaved prompts. Twenty 11K-token prompts
 (about 225K tokens held at once) miss on inkling2-mini, gemma4 and — at state cache 32 — qwen38: not investigated;
 the sliding-window pool is the first suspect on the first two.
+
+Tripwire compare with the new defaults (plain arms, as shipped): PASS on qwen38 (+0.0 % deep), qwen36 (-1.0 %),
+qwen36-dense (-0.3 %), nemotron3-omni (-0.6 %); every deep point reaches 261,916 tokens
+(`benchmarks/regression/*-2026-12-02.json`).
