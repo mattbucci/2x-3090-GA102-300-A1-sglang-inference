@@ -93,3 +93,19 @@ simulated from the two receipts; full table `benchmarks/inkling2/loopcd-2026-11-
   empty one (sympy-16281); with sympy-11870 in batch 3 that is 2 empty patches in 16 sessions with thinking guided
   at strength 1.0 against 0 in 42 sessions with LoopCD off.
 - Over the four batches: 42 arm-against-off pairs, one outcome flip.
+
+## Same-arm noise floor: LoopCD off twice on 58 instances (2026-12-01)
+
+Cell `inkling2-mini-omp-v5-off-rep2` re-rolls every instance already rolled once with LoopCD off at the default
+effort (batches 1-4 and the 24-instance effort reference); flips in
+`benchmarks/quality/inkling2-swebench-off-repeat-flips-2026-12-01.json`.
+
+| | resolved | both | only this run | neither |
+|---|---|---|---|---|
+| first run | 32/58 | 31 | 1 (xarray-4248) | 24 |
+| second run | 33/58 | 31 | 2 (astropy-14365, django-11964) | |
+
+- Two identical sampled runs disagree on 3 of 58 instances (5 %). Every arm-against-off comparison so far (LoopCD
+  text / thinking / gated / hidden, effort 0.5 and 0.2: 75 pairs, 3 discordant) sits inside that.
+- 55 of 58 outcomes are fixed for this model on this lane, so a cell of flip-prone instances cannot be assembled
+  from a sample this size (three instances); a decoding lever of a few points needs the full 300 more than once.
