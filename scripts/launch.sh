@@ -474,7 +474,7 @@ apply_preset() {
                     --speculative-algorithm NEXTN \
                     --speculative-draft-model-path $GEMMA_DRAFT \
                     --speculative-draft-model-quantization unquant \
-                    --speculative-num-steps 5 --speculative-num-draft-tokens 6 --speculative-eagle-topk 1 \
+                    --speculative-num-steps ${GEMMA_MTP_STEPS:-5} --speculative-num-draft-tokens $(( ${GEMMA_MTP_STEPS:-5} + 1 )) --speculative-eagle-topk 1 \
                     --speculative-attention-mode decode"
                 # Grouped verify (patch 081): one pass over each KV head serves its 8 query heads x 6 rows
                 # (per-head verify: no gain past 100K). The 512-wide global layers take an 8-head x 64-key
