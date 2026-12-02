@@ -592,7 +592,7 @@ apply_preset() {
             MODEL="${MODEL:-$MODELS_DIR/hf-mattbucci/Qwen3.6-VL-REAP-26B-A3B-AWQ}"
             QUANT="awq_marlin"
             CTX=262144; MEM=0.85; MAX_RUNNING=4; CHUNKED=8192; DECODE_STEPS=32
-            MAMBA_CACHE="--max-mamba-cache-size 8"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-8}"
             REASONING="--reasoning-parser qwen3"
             EXTRA_ARGS="${EXTRA_ARGS:-} --enable-multimodal --tool-call-parser qwen3_coder"
             # CUDA graphs ON (the qwen36 capture config) + fp8_e4m3 KV. The disabled-graph pin was
@@ -639,7 +639,7 @@ apply_preset() {
             # adds ~3 GB but AWQ-int4 weights are 13.5 GB so headroom is fine
             # at TP=2). Prior 32K was stale TP=1-era conservative.
             CTX=262144; MEM=0.85; MAX_RUNNING=8; CHUNKED=8192; DECODE_STEPS=32
-            MAMBA_CACHE="--max-mamba-cache-size 8"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-24}"
             CHAT_TEMPLATE="--chat-template \$MODEL/chat_template.jinja"
             REASONING="--reasoning-parser qwen3"
             # 2026-11-02: prefill CUDA graph (breakable, bs-1 captures for 8-128-token
@@ -679,7 +679,7 @@ apply_preset() {
             MODEL="${MODEL:-$MODELS_DIR/hf-mattbucci/Qwen3.6-27B-AWQ-CT}"
             QUANT="compressed-tensors"
             CTX=32768; MEM=0.80; MAX_RUNNING=8; CHUNKED=8192; DECODE_STEPS=32
-            MAMBA_CACHE="--max-mamba-cache-size 8"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-8}"
             CHAT_TEMPLATE="--chat-template \$MODEL/chat_template.jinja"
             REASONING="--reasoning-parser qwen3"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen3_coder"
@@ -734,7 +734,12 @@ apply_preset() {
             MODEL="${MODEL:-$MODELS_DIR/hf-mattbucci/Qwen3.8-27B-AWQ}"
             QUANT="${QUANT:-awq_marlin}"
             CTX=262144; MEM=0.85; MAX_RUNNING=1; CHUNKED=8192; DECODE_STEPS=32
-            MAMBA_CACHE="--max-mamba-cache-size 8"
+            # Recurrent-state cache (issue #42): at 8 slots a long prompt takes most of them, and a repeat
+            # after 4 interleaved 11K-token prompts re-prefilled from zero (0 of 4 hits; 0 of 10 at 1.6K). 32
+            # slots hit 10 of 10 at both sizes for ~4.4K tokens of KV pool a slot (448,977 -> 342,858, still
+            # above the window); decode unchanged. MAMBA_CACHE_SIZE overrides. qwen36 / qwen36-ream use 32 too
+            # (pools 1.01M / 1.45M); qwen36-dense 24 (a slot costs 7.7K there: 325K left; 32 leaves 254K, under the window).
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-32}"
             REASONING="--reasoning-parser qwen3"
             # prefill CUDA graph (2026-11-01): bs-1 captures for 8/16/32/64/128-token prefills, so a
             # cache-hit follow-up turn replays a graph instead of an eager 64-layer launch (the
@@ -1050,7 +1055,7 @@ apply_preset() {
             # codegen is text-only.
             MODEL="${MODEL:-$MODELS_DIR/hf-mattbucci/Qwen3.5-27B-AWQ-4bit-calibrated}"
             CTX=32768; MEM=0.80; MAX_RUNNING=8; CHUNKED=8192; DECODE_STEPS=32
-            MAMBA_CACHE="--max-mamba-cache-size 8"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-8}"
             REASONING="--reasoning-parser qwen3"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen3_coder"
             ;;
@@ -1147,7 +1152,7 @@ apply_preset() {
             # DeltaNet + thinking crashes scheduler on RDNA4; their fix was
             # =8. Ampere TP=2 thinking-mode 4/4 PASS at =32 (2026-05-09).
             CTX=262144; MEM=0.80; MAX_RUNNING=8; CHUNKED=8192; DECODE_STEPS=32
-            MAMBA_CACHE="--max-mamba-cache-size 8"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-32}"
             REASONING="--reasoning-parser qwen3"
             # 2026-06-07: CUDA graph ENABLED (was --disable-cuda-graph — stale,
             # defensive baggage). The DeltaNet+MoE hybrid captures cleanly on
@@ -1204,7 +1209,7 @@ apply_preset() {
             MODEL="${MODEL:-$MODELS_DIR/hf-mattbucci/Qwen3.6-REAM-A3B-AWQ}"
             QUANT="awq_marlin"
             CTX=262144; MEM=0.80; MAX_RUNNING=4; CHUNKED=8192; DECODE_STEPS=32
-            MAMBA_CACHE="--max-mamba-cache-size 8"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-32}"
             REASONING="--reasoning-parser qwen3"
             # 2026-06-07: CUDA graph ENABLED — same stale-disable fix as qwen36
             # (Qwen3.6 DeltaNet+MoE captures cleanly @ v0.5.12/Ampere TP=2, 5/5
@@ -1257,7 +1262,7 @@ apply_preset() {
             # benchmarks/nemotron3-omni-awq-serve-2026-06-16.md.
             QUANT="${QUANT:-moe_wna16}"
             CTX=262144; MEM=0.85; MAX_RUNNING=1; CHUNKED=4096
-            MAMBA_CACHE="--max-mamba-cache-size 8"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-8}"
             REASONING="--reasoning-parser nemotron_3"
             CHAT_TEMPLATE="--chat-template \$MODEL/chat_template.jinja"
             EXTRA_ARGS="${EXTRA_ARGS:-} --enable-multimodal --tool-call-parser qwen3_coder --trust-remote-code"
