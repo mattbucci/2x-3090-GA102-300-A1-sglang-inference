@@ -264,3 +264,10 @@ changes, the same boots come from `boot.sh` (`_ENV_CUDA_GRAPH` + `OVERRIDE_ARGS`
 - Tables and comparisons as generated: `summary-tables.md`, `greedy-comparisons.txt`, `rows-comparisons.txt`,
   `exact-comparisons.txt`.
 - Server logs: `/var/tmp/ink-prefill-graph-1202/` (3 MB, not in the repo).
+
+## Fan-out eval at team size with the new default (2026-12-02, `fanout-eval.log`)
+
+`evals/fanout/run_fanout.py`, `INKLING_TEAM=32` as shipped (prefill graphs for one request slot), two runs:
+24 / 24 resolved both times, every request HTTP 200, no tracebacks; wall 405 s and 364 s (all agents done at 344 s
+and 298 s). The four runs without prefill graphs on 2026-11-29 read 423-525 s (all done at 314-496 s). The eval's
+run-to-run spread is as large as the difference, so this confirms no harm and does not size a gain.
