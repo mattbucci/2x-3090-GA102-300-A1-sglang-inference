@@ -487,6 +487,12 @@ apply_preset() {
                 # every draft step; each rank now scores half the vocabulary and the ranks exchange the
                 # argmax. Spec cycle 24.2 -> 22.4 ms at 32K, 30.6 -> 28.9 ms at 131K, same tokens. 0 = full head.
                 export SGLANG_MTP_DRAFT_SPLIT_ARGMAX="${SGLANG_MTP_DRAFT_SPLIT_ARGMAX:-1}"
+                # Patch 102: the draft's full-attention layer read the whole target KV on each of its 5 steps;
+                # it now reads the 256 best-scoring 64-key pages (chosen once a cycle) plus the first page, the
+                # last and the tail, and stays dense below 65,536 keys. Only the draft changes. Spec cycle
+                # 37.4 -> 33.9 ms at 258K, 29.1 -> 27.4 at 131K, +0.5 % at 1K / 32K; acceptance unchanged,
+                # needle 6/6 and the 256K reasoning probe 100 % on and off. 0 = dense read.
+                export SGLANG_MTP_DRAFT_TOPK_PAGES="${SGLANG_MTP_DRAFT_TOPK_PAGES-256}"
             fi
             ;;
         gemma4-12b)

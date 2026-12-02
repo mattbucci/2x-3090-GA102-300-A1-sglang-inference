@@ -20,7 +20,7 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 
 ## Results
 
-- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**80** with its default draft), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
+- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**97** with its default draft), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
 - **Cold prefill at 131K:** `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
 - **SWE-bench Lite:** `qwen38` 65.3 %, `qwopus38` 63.3 %, `flint` 60.7 %; scaffolds tie within noise.
 
@@ -50,8 +50,8 @@ Drafts are default where gated (`SPEC_DECODE=0` off), tok/s at 1K / 32K / 131K /
 the Qwen3.6 / 3.8 presets use their checkpoint's own MTP head (`qwen36-dense` 86 / 80 / 69 / 58 → **157 / 144 /
 101 / 85**, `qwen36` 286 / 261 / 220 / 184 → **362 / 288 / 254 / 210**, `qwen38` 86 / 81 / 69 / 58 → **167 / 118 /
 99 / 80**; [receipts](benchmarks/qwen-mtp-2026-11-30/README.md)); `inkling2-mini` a retrained DSpark draft, 118 /
-112 / 98 / 85 → **315 / 163 / 122 / 112**; `gemma4-31b` Google's MTP assistant, 71 / 66 / 55 / 45 → **177 / 174 /
-119 / 80**; `flint` DFlash2, 136 → **195** at 253K ([ledger](docs/decode-levers.md#speculative-decoding)).
+112 / 98 / 85 → **315 / 163 / 122 / 112**; `gemma4-31b` Google's MTP assistant, 71 / 66 / 55 / 45 → **166 / 165 /
+115 / 97**; `flint` DFlash2, 136 → **195** at 253K ([ledger](docs/decode-levers.md#speculative-decoding)).
 
 ### Agentic follow-up turns and prefill
 
@@ -155,7 +155,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `gemma4` | Gemma 4 26B A4B MoE AWQ | MoE A4B (103 exp, VL + video + audio) | 262K | 225 → **116** | [link](https://huggingface.co/mattbucci/gemma-4-26B-AWQ) |
 | `gemma4-21b-reap` | Gemma 4 21B REAP AWQ | MoE (VL) | 262K | 222 → **151** | [link](https://huggingface.co/mattbucci/gemma-4-21B-REAP-AWQ) |
 | `gemma4-12b` | Gemma 4 12B Unified AWQ | omni, encoder-free (5/5) | 262K | 137 → **99** | [link](https://huggingface.co/mattbucci/gemma-4-12B-AWQ) |
-| `gemma4-31b` | Gemma 4 31B Dense AWQ | dense (VL), fp8_e5m2 KV, triton, MTP draft | 262K | 65 → **44** (draft 174 → **80**) | [link](https://huggingface.co/mattbucci/gemma-4-31B-AWQ) |
+| `gemma4-31b` | Gemma 4 31B Dense AWQ | dense (VL), fp8_e5m2 KV, triton, MTP draft | 262K | 65 → **44** (draft 165 → **97**) | [link](https://huggingface.co/mattbucci/gemma-4-31B-AWQ) |
 | `qwen38` | Qwen3.8-27B AWQ | dense + DeltaNet (VL + video), MTP-head draft | 262K | 81 → **58** (draft 118 → **80**) | [link](https://huggingface.co/mattbucci/Qwen3.8-27B-AWQ) |
 | `qwopus38` | Qwopus3.8-27B-Coder-Flash AWQ (coding / agentic SFT of Qwen3.8) | dense + DeltaNet (VL + video), same stack as `qwen38` | 262K | 80 → **58** (draft 112 → **78**) | [link](https://huggingface.co/mattbucci/Qwopus3.8-27B-Coder-Flash-AWQ) |
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL), MTP-head draft | 262K | 81 → **58** (draft 144 → **85**) | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
