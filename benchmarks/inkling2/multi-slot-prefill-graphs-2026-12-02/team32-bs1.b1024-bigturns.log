@@ -1,0 +1,57 @@
+served identity:
+  model_path: /home/letsrtfm/AI/models/hf-3rdparty/Inkling-2-Mini
+  attention_backend: triton
+  fp8_gemm_runner_backend: auto
+  triton_attention_num_kv_splits: 8
+  kv_cache_dtype: fp8_e5m2
+  tp_size: 2
+  context_length: 262144
+  disable_cuda_graph: False
+  enable_cache_report: True
+  depth~10000: priming prefix (cold, not measured)
+  depth~10000: primed ACTUAL prompt_tokens=10723 in 1.7s
+    k=64 run1: TTFT=63.2 ms  prompt_tokens=10784 cached=10688
+    k=64 run2: TTFT=63.9 ms  prompt_tokens=10784 cached=10688
+    k=64 run3: TTFT=62.6 ms  prompt_tokens=10784 cached=10688
+    k=64 run4: TTFT=62.5 ms  prompt_tokens=10784 cached=10688
+    k=64 run5: TTFT=62.0 ms  prompt_tokens=10784 cached=10688
+    k=400 run1: TTFT=130.1 ms  prompt_tokens=11049 cached=10688
+    k=400 run2: TTFT=130.0 ms  prompt_tokens=11049 cached=10688
+    k=400 run3: TTFT=131.1 ms  prompt_tokens=11050 cached=10688
+    k=400 run4: TTFT=130.3 ms  prompt_tokens=11049 cached=10688
+    k=400 run5: TTFT=131.0 ms  prompt_tokens=11049 cached=10688
+    k=900 run1: TTFT=199.5 ms  prompt_tokens=11445 cached=10688
+    k=900 run2: TTFT=199.2 ms  prompt_tokens=11445 cached=10688
+    k=900 run3: TTFT=198.9 ms  prompt_tokens=11446 cached=10688
+    k=900 run4: TTFT=198.1 ms  prompt_tokens=11445 cached=10688
+    k=900 run5: TTFT=198.0 ms  prompt_tokens=11445 cached=10688
+  depth~10000: decode reference TPOT=5.08 ms (196.89 tok/s) over 32 tokens at 10723 prompt tokens
+  depth~32768: priming prefix (cold, not measured)
+  depth~32768: primed ACTUAL prompt_tokens=35076 in 4.3s
+    k=64 run1: TTFT=68.9 ms  prompt_tokens=35137 cached=35072
+    k=64 run2: TTFT=68.1 ms  prompt_tokens=35137 cached=35072
+    k=64 run3: TTFT=67.7 ms  prompt_tokens=35137 cached=35072
+    k=64 run4: TTFT=67.1 ms  prompt_tokens=35137 cached=35072
+    k=64 run5: TTFT=67.7 ms  prompt_tokens=35137 cached=35072
+    k=400 run1: TTFT=154.6 ms  prompt_tokens=35402 cached=35072
+    k=400 run2: TTFT=154.5 ms  prompt_tokens=35402 cached=35072
+    k=400 run3: TTFT=153.9 ms  prompt_tokens=35403 cached=35072
+    k=400 run4: TTFT=153.5 ms  prompt_tokens=35402 cached=35072
+    k=400 run5: TTFT=154.6 ms  prompt_tokens=35402 cached=35072
+    k=900 run1: TTFT=228.5 ms  prompt_tokens=35798 cached=35072
+    k=900 run2: TTFT=228.6 ms  prompt_tokens=35798 cached=35072
+    k=900 run3: TTFT=229.5 ms  prompt_tokens=35799 cached=35072
+    k=900 run4: TTFT=227.8 ms  prompt_tokens=35798 cached=35072
+    k=900 run5: TTFT=228.3 ms  prompt_tokens=35798 cached=35072
+  depth~32768: decode reference TPOT=4.59 ms (217.91 tok/s) over 32 tokens at 35076 prompt tokens
+
+EXTEND COST SUMMARY (median TTFT for a cache-hit turn)
+    depth  suffix tok  prompt tok    TTFT ms  decode ms/tok  = N tokens
+    10000          64       10784       62.6           5.08        12.3
+    10000         400       11049      130.3           5.08        25.7
+    10000         900       11445      198.9           5.08        39.2
+    32768          64       35137       67.7           4.59        14.8
+    32768         400       35402      154.5           4.59        33.7
+    32768         900       35798      228.5           4.59        49.8
+
+wrote /home/letsrtfm/AI/2x-3090-GA102-300-A1-sglang-inference/benchmarks/inkling2/multi-slot-prefill-graphs-2026-12-02/team32-bs1.b1024-bigturns.json

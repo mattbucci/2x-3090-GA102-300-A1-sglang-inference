@@ -1,0 +1,149 @@
+{
+ "arm": "team32-bs1",
+ "max_total_num_tokens": 369218,
+ "max_running_requests": 31,
+ "available_gpu_mem_after_boot_gb": 1.92,
+ "full_layer_tokens": 369218,
+ "swa_layer_tokens": 92304,
+ "startup_timings": "load_weight=2.60, kv_cache_allocation=0.70, scheduler_e2e=26.80, cuda_graph={prefill=3.82, decode=0.00, target_verify=5.48, draft_prefill=0.00, draft_decode=1.71, draft_extend=0.00}, tokenizer_e2e=35.09",
+ "captures_tp0": [
+  {
+   "graph": "target prefill",
+   "shapes": "",
+   "elapsed_s": 3.82,
+   "mem_gb": 0.48,
+   "avail_after_gb": 4.21
+  },
+  {
+   "graph": "target verify",
+   "shapes": "bs=[1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 31]",
+   "elapsed_s": 5.48,
+   "mem_gb": 1.48,
+   "avail_after_gb": 2.73
+  },
+  {
+   "graph": "draft verify",
+   "shapes": "bs=[1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 31]",
+   "elapsed_s": 1.7,
+   "mem_gb": 0.65,
+   "avail_after_gb": 2.08
+  }
+ ],
+ "prefill_graph": {
+  "graph": "target prefill",
+  "shapes": "",
+  "elapsed_s": 3.82,
+  "mem_gb": 0.48,
+  "avail_after_gb": 4.21
+ },
+ "prefill_disabled_line": false,
+ "prefill_slots_line": null,
+ "tracebacks": 0,
+ "error_lines": 0,
+ "fallback_or_unguided_lines": {
+  "Capturing prefill shape (num_tokens=N avail_mem=N.N GB):  N%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589 | N/N [N:N<N:N,  N.Nit/s][N-N-N N:N:N TPN EPN PIDN] FABRIC handle export failed on rank N": 1,
+  "FABRIC handle export failed on rank N; falling back to POSIX fd transport: cuMemExportToShareableHandle(FABRIC): <CUresult.CUDA_ERROR_INVALID_VALUE: N>": 4,
+  "Capturing batches (bs=N avail_mem=N.N GB): N%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| N/N [N:N<N:N,  N.Nit/s][N-N-N N:N:N TPN EPN PIDN] FABRIC handle export failed on rank N; falling back ": 1
+ },
+ "prefill_batches_by_phase": {
+  "boot": {
+   "batches": 2,
+   "graph": 2,
+   "le256": 2,
+   "le256_one_req": 2,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "greedy": {
+   "batches": 117,
+   "graph": 102,
+   "le256": 105,
+   "le256_one_req": 102,
+   "le256_multi_req": 3,
+   "graph_multi_req": 0,
+   "multi_req": 15
+  },
+  "rows": {
+   "batches": 76,
+   "graph": 67,
+   "le256": 73,
+   "le256_one_req": 67,
+   "le256_multi_req": 6,
+   "graph_multi_req": 0,
+   "multi_req": 9
+  },
+  "caps": {
+   "batches": 12,
+   "graph": 7,
+   "le256": 11,
+   "le256_one_req": 7,
+   "le256_multi_req": 4,
+   "graph_multi_req": 0,
+   "multi_req": 5
+  },
+  "turns": {
+   "batches": 92,
+   "graph": 48,
+   "le256": 48,
+   "le256_one_req": 48,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "followups-sync": {
+   "batches": 97,
+   "graph": 24,
+   "le256": 30,
+   "le256_one_req": 24,
+   "le256_multi_req": 6,
+   "graph_multi_req": 0,
+   "multi_req": 25
+  },
+  "followups-bg15": {
+   "batches": 59,
+   "graph": 25,
+   "le256": 36,
+   "le256_one_req": 25,
+   "le256_multi_req": 11,
+   "graph_multi_req": 0,
+   "multi_req": 22
+  },
+  "fanout-conc": {
+   "batches": 9,
+   "graph": 3,
+   "le256": 5,
+   "le256_one_req": 3,
+   "le256_multi_req": 2,
+   "graph_multi_req": 0,
+   "multi_req": 6
+  },
+  "fanout-conc-ctx": {
+   "batches": 128,
+   "graph": 5,
+   "le256": 8,
+   "le256_one_req": 5,
+   "le256_multi_req": 3,
+   "graph_multi_req": 0,
+   "multi_req": 43
+  },
+  "end": {
+   "batches": 127,
+   "graph": 11,
+   "le256": 23,
+   "le256_one_req": 11,
+   "le256_multi_req": 12,
+   "graph_multi_req": 0,
+   "multi_req": 49
+  },
+  "rows2": {
+   "batches": 136,
+   "graph": 132,
+   "le256": 135,
+   "le256_one_req": 132,
+   "le256_multi_req": 3,
+   "graph_multi_req": 0,
+   "multi_req": 4
+  }
+ }
+}

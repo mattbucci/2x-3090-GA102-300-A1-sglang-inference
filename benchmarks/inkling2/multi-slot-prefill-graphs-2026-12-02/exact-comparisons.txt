@@ -1,0 +1,72 @@
+### exact-size cold extends: eager vs one-slot graph
+team32-off-exact.json vs team32-bs1-exact.json
+| tokens | fills a bucket | rows | bit-identical | max TV over top-5 |
+|---|---|---|---|---|
+| 1 | yes | 3 | 3 | 0.0000 |
+| 2 | yes | 3 | 3 | 0.0000 |
+| 3 | no | 3 | 0 | 0.0198 |
+| 4 | yes | 3 | 3 | 0.0000 |
+| 5 | no | 3 | 0 | 0.0260 |
+| 6 | no | 3 | 2 | 0.0302 |
+| 7 | no | 3 | 1 | 0.0013 |
+| 8 | yes | 3 | 3 | 0.0000 |
+| 12 | no | 3 | 2 | 0.0017 |
+| 16 | yes | 3 | 3 | 0.0000 |
+| 20 | no | 3 | 0 | 0.0564 |
+| 24 | no | 3 | 0 | 0.0770 |
+| 32 | yes | 3 | 3 | 0.0000 |
+| 48 | no | 3 | 0 | 0.0951 |
+| 64 | yes | 3 | 3 | 0.0000 |
+| 100 | no | 3 | 0 | 0.0395 |
+| 128 | yes | 3 | 3 | 0.0000 |
+| 200 | no | 3 | 0 | 0.0005 |
+| 256 | yes | 3 | 3 | 0.0000 |
+bucket-sized: 27/27 bit-identical; padded: 5/30 bit-identical
+### eager vs eight-slot graph
+team32-off-exact.json vs team32-multi8-exact.json
+| tokens | fills a bucket | rows | bit-identical | max TV over top-5 |
+|---|---|---|---|---|
+| 1 | yes | 3 | 3 | 0.0000 |
+| 2 | yes | 3 | 3 | 0.0000 |
+| 3 | no | 3 | 0 | 0.0198 |
+| 4 | yes | 3 | 3 | 0.0000 |
+| 5 | no | 3 | 0 | 0.0260 |
+| 6 | no | 3 | 3 | 0.0000 |
+| 7 | no | 3 | 2 | 0.0004 |
+| 8 | yes | 3 | 3 | 0.0000 |
+| 12 | no | 3 | 3 | 0.0000 |
+| 16 | yes | 3 | 3 | 0.0000 |
+| 20 | no | 3 | 0 | 0.0564 |
+| 24 | no | 3 | 0 | 0.0770 |
+| 32 | yes | 3 | 3 | 0.0000 |
+| 48 | no | 3 | 0 | 0.0937 |
+| 64 | yes | 3 | 3 | 0.0000 |
+| 100 | no | 3 | 0 | 0.0395 |
+| 128 | yes | 3 | 3 | 0.0000 |
+| 200 | no | 3 | 0 | 0.0005 |
+| 256 | yes | 3 | 3 | 0.0000 |
+bucket-sized: 27/27 bit-identical; padded: 8/30 bit-identical
+### one-slot graph vs eight-slot graph
+team32-bs1-exact.json vs team32-multi8-exact.json
+| tokens | fills a bucket | rows | bit-identical | max TV over top-5 |
+|---|---|---|---|---|
+| 1 | yes | 3 | 3 | 0.0000 |
+| 2 | yes | 3 | 3 | 0.0000 |
+| 3 | no | 3 | 2 | 0.0013 |
+| 4 | yes | 3 | 3 | 0.0000 |
+| 5 | no | 3 | 2 | 0.0007 |
+| 6 | no | 3 | 2 | 0.0302 |
+| 7 | no | 3 | 2 | 0.0013 |
+| 8 | yes | 3 | 3 | 0.0000 |
+| 12 | no | 3 | 2 | 0.0017 |
+| 16 | yes | 3 | 3 | 0.0000 |
+| 20 | no | 3 | 3 | 0.0000 |
+| 24 | no | 3 | 1 | 0.0025 |
+| 32 | yes | 3 | 3 | 0.0000 |
+| 48 | no | 3 | 1 | 0.0055 |
+| 64 | yes | 3 | 3 | 0.0000 |
+| 100 | no | 3 | 1 | 0.0012 |
+| 128 | yes | 3 | 3 | 0.0000 |
+| 200 | no | 3 | 0 | 0.0000 |
+| 256 | yes | 3 | 3 | 0.0000 |
+bucket-sized: 27/27 bit-identical; padded: 16/30 bit-identical

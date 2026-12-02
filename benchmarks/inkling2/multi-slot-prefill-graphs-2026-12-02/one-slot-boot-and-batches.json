@@ -1,0 +1,102 @@
+{
+ "arm": "one-slot",
+ "max_total_num_tokens": 546858,
+ "max_running_requests": 1,
+ "available_gpu_mem_after_boot_gb": 4.78,
+ "full_layer_tokens": 546858,
+ "swa_layer_tokens": 54685,
+ "startup_timings": "load_weight=2.61, kv_cache_allocation=0.72, scheduler_e2e=19.20, cuda_graph={prefill=3.63, decode=0.00, target_verify=0.88, draft_prefill=0.00, draft_decode=0.94, draft_extend=0.00}, tokenizer_e2e=27.50",
+ "captures_tp0": [
+  {
+   "graph": "target prefill",
+   "shapes": "",
+   "elapsed_s": 3.63,
+   "mem_gb": 0.3,
+   "avail_after_gb": 4.83
+  },
+  {
+   "graph": "target verify",
+   "shapes": "bs=[1]",
+   "elapsed_s": 0.88,
+   "mem_gb": 0.03,
+   "avail_after_gb": 4.8
+  },
+  {
+   "graph": "draft verify",
+   "shapes": "bs=[1]",
+   "elapsed_s": 0.94,
+   "mem_gb": 0.02,
+   "avail_after_gb": 4.78
+  }
+ ],
+ "prefill_graph": {
+  "graph": "target prefill",
+  "shapes": "",
+  "elapsed_s": 3.63,
+  "mem_gb": 0.3,
+  "avail_after_gb": 4.83
+ },
+ "prefill_disabled_line": false,
+ "prefill_slots_line": null,
+ "tracebacks": 0,
+ "error_lines": 0,
+ "fallback_or_unguided_lines": {
+  "FABRIC handle export failed on rank N; falling back to POSIX fd transport: cuMemExportToShareableHandle(FABRIC): <CUresult.CUDA_ERROR_INVALID_VALUE: N>": 2
+ },
+ "prefill_batches_by_phase": {
+  "boot": {
+   "batches": 2,
+   "graph": 2,
+   "le256": 2,
+   "le256_one_req": 2,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "greedy": {
+   "batches": 184,
+   "graph": 184,
+   "le256": 184,
+   "le256_one_req": 184,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "rows": {
+   "batches": 186,
+   "graph": 186,
+   "le256": 186,
+   "le256_one_req": 186,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "caps": {
+   "batches": 18,
+   "graph": 18,
+   "le256": 18,
+   "le256_one_req": 18,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "turns": {
+   "batches": 88,
+   "graph": 44,
+   "le256": 44,
+   "le256_one_req": 44,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "end": {
+   "batches": 4,
+   "graph": 4,
+   "le256": 4,
+   "le256_one_req": 4,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  }
+ }
+}

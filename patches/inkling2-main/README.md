@@ -4,7 +4,7 @@ Base: upstream SGLang main `884b0b9` (2026-11-29), which carries Inkling-2-Mini 
 Worktree `/home/letsrtfm/sglang-main-1129` + env `sglang-main-1129` (`/data` is nearly full; `pip install -e` builds
 upstream's Rust extensions, about 9 min); the preset picks it through `INKLING_ENV`. The previous base (PR #51926 head
 `9c64454bba`, `/data/sglang-main-inkling`, env `sglang-main`) stays as the rollback. Apply in order with
-`git -C /home/letsrtfm/sglang-main-1129 apply patches/inkling2-main/00{1,2,3,4,5,6,7,8,9}-*.patch`.
+`git -C /home/letsrtfm/sglang-main-1129 apply patches/inkling2-main/0*.patch`.
 
 What 001 changes for SM8x (all marked `[3090 inkling2-ampere]`):
 - attention: no FA4 (grouped-head decode + extend kernels: each K/V tile serves the KV head's 3 query heads; decode tables built on device so decode CUDA graphs capture; extend reads the cached prefix through the KV rail and the chunk's own K/V through its write locations, so a single-request extend needs no host sync or rail rebuild — the precondition for capturing prefill graphs) → `inkling2_attn_ampere.py` writes K/V through the Triton backend (window sub-pool aware) and runs
@@ -175,3 +175,12 @@ the pool and loses on code tokens, the gate and the hidden mode are neutral, the
 **009 `dspark-verify-nan-probe`** — `SGLANG_RDNA4_VERIFY_NAN_PROBE=1` logs a DSpark verify whose rows hold NaN
 (006 guards prefill rows only); the flag is read at the top of the next step. Opt-in: 2-3 % of decode
 (`benchmarks/inkling2/verify-nan-probe-2026-11-30/`). `SGLANG_RDNA4_VERIFY_NAN_INJECT=N` is its test.
+
+**010 `inkling2-prefill-graphs-multi-request`** — prefill graphs at team size (issue #37). `INKLING_TEAM=32` now
+captures 003's small-extend graphs for one request slot (`INKLING_TEAM_PREFILL_GRAPH=1`, default; `0` = none, the
+old behaviour): a follow-up turn's first token 109 / 110 / 126 -> 43 / 29 / 42 ms for one new token at 10K / 32K /
+131K, 0.48 GB a rank, pool and fan-out throughput unchanged. `2..8` slots use this patch's device-built block tables
+(`SGLANG_INKLING2_AMPERE_PREFILL_GRAPH_MULTI=1`): 16 concurrent follow-ups 286 -> 233 ms, opt-in — in the recorded
+fan-out logs every small prefill batch held one request. A graph pads an extend to its bucket, so padded extends are
+not bit-identical to the eager path (up to 0.10 TV; the one-slot preset has always had this); each path is
+deterministic (`benchmarks/inkling2/multi-slot-prefill-graphs-2026-12-02/`).

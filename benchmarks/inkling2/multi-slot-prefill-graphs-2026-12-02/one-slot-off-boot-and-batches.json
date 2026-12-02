@@ -1,0 +1,87 @@
+{
+ "arm": "one-slot-off",
+ "max_total_num_tokens": 546858,
+ "max_running_requests": 1,
+ "available_gpu_mem_after_boot_gb": 4.99,
+ "full_layer_tokens": 546858,
+ "swa_layer_tokens": 54685,
+ "startup_timings": "load_weight=2.61, kv_cache_allocation=0.70, scheduler_e2e=16.05, cuda_graph={prefill=0.00, decode=0.00, target_verify=1.37, draft_prefill=0.00, draft_decode=0.92, draft_extend=0.00}, tokenizer_e2e=24.41",
+ "captures_tp0": [
+  {
+   "graph": "target verify",
+   "shapes": "bs=[1]",
+   "elapsed_s": 1.37,
+   "mem_gb": 0.12,
+   "avail_after_gb": 5.01
+  },
+  {
+   "graph": "draft verify",
+   "shapes": "bs=[1]",
+   "elapsed_s": 0.92,
+   "mem_gb": 0.02,
+   "avail_after_gb": 4.99
+  }
+ ],
+ "prefill_graph": null,
+ "prefill_disabled_line": true,
+ "prefill_slots_line": null,
+ "tracebacks": 0,
+ "error_lines": 0,
+ "fallback_or_unguided_lines": {},
+ "prefill_batches_by_phase": {
+  "boot": {
+   "batches": 2,
+   "graph": 0,
+   "le256": 2,
+   "le256_one_req": 2,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "greedy": {
+   "batches": 188,
+   "graph": 0,
+   "le256": 188,
+   "le256_one_req": 188,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "rows": {
+   "batches": 191,
+   "graph": 0,
+   "le256": 191,
+   "le256_one_req": 191,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "caps": {
+   "batches": 9,
+   "graph": 0,
+   "le256": 9,
+   "le256_one_req": 9,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "turns": {
+   "batches": 90,
+   "graph": 0,
+   "le256": 46,
+   "le256_one_req": 46,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "end": {
+   "batches": 2,
+   "graph": 0,
+   "le256": 2,
+   "le256_one_req": 2,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  }
+ }
+}

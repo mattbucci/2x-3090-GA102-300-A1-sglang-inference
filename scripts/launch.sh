@@ -842,13 +842,28 @@ apply_preset() {
             EXTRA_ARGS="${EXTRA_ARGS:-} --attention-backend triton --tool-call-parser inkling2 --enable-multimodal"
             # INKLING_TEAM=<slots> (e.g. 32): the agent-team setting (many omp subagents at once, R9700's fan-out
             # guide) instead of one deep session. fp8 e5m2 KV doubles the shared pool (369K against 185K tokens at
-            # 32 slots; bf16 ran at 0.95 of its pool and lost a module), decode graphs to the slot count, prefill
-            # graphs off (patch 003 captures for one slot only), window ratio 0.25, thinking stripped from the
-            # cache, no-draft tier from 24 requests. Fan-out eval 24/24 in 429 / 451 s at 390-397 output tok/s
-            # (benchmarks/quality/fanout-inkling2-3090-s32-*.json).
+            # 32 slots; bf16 ran at 0.95 of its pool and lost a module), decode graphs to the slot count, window
+            # ratio 0.25, thinking stripped from the cache, no-draft tier from 24 requests. Fan-out eval 24/24 in
+            # 429 / 451 s at 390-397 output tok/s (benchmarks/quality/fanout-inkling2-3090-s32-*.json).
+            # Prefill graphs at team size (issue #37, benchmarks/inkling2/multi-slot-prefill-graphs-2026-12-02/):
+            #   INKLING_TEAM_PREFILL_GRAPH=1 (default)  the one-slot preset's graphs with ONE request slot
+            #       (full_prefill_max_req 1): a prefill batch of one request and <= 256 tokens replays a graph, any
+            #       other batch runs eager. Follow-up first token 107 -> 43 ms (+1 token at 10K), 210 -> 153 ms
+            #       beside 15 decoding requests; 0.48 GB a rank, KV pool unchanged, throughput unchanged.
+            #   INKLING_TEAM_PREFILL_GRAPH=0  off (the setting before issue #37).
+            #   INKLING_TEAM_PREFILL_GRAPH=N (2..8)  N request slots with device-built block tables
+            #       (SGLANG_INKLING2_AMPERE_PREFILL_GRAPH_MULTI=1): also covers several requests in one batch of
+            #       <= 256 tokens (4 follow-ups at once 145 -> 119 ms); opt-in.
             if [[ "${INKLING_TEAM:-0}" != "0" ]]; then
                 MAX_RUNNING="$INKLING_TEAM"; INKLING_ADAPTIVE="${INKLING_ADAPTIVE:-1}"
-                CUDA_GRAPH="--cuda-graph-max-bs-decode $INKLING_TEAM --cuda-graph-backend-prefill disabled"
+                INK_PG="--cuda-graph-backend-prefill full --cuda-graph-bs-prefill 1 2 4 8 16 32 64 128 256 --cuda-graph-max-bs-prefill 1 --cuda-graph-config"
+                case "${INKLING_TEAM_PREFILL_GRAPH:-1}" in
+                    0) INK_PG="--cuda-graph-backend-prefill disabled" ;;
+                    1) INK_PG="$INK_PG {\"prefill\":{\"full_prefill_max_req\":1}}" ;;
+                    *) export SGLANG_INKLING2_AMPERE_PREFILL_GRAPH_MULTI=1
+                       INK_PG="$INK_PG {\"prefill\":{\"full_prefill_max_req\":$INKLING_TEAM_PREFILL_GRAPH}}" ;;
+                esac
+                CUDA_GRAPH="--cuda-graph-max-bs-decode $INKLING_TEAM $INK_PG"
                 EXTRA_ARGS="$EXTRA_ARGS --swa-full-tokens-ratio 0.25 --strip-thinking-cache"
             fi
             # SPEC_DECODE default ON (SPEC_DECODE=0 opts out): DSpark with intuit/Inkling-2-Mini-dspark (rev 826a1be,

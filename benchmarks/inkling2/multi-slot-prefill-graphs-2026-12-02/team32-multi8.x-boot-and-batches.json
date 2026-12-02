@@ -1,0 +1,67 @@
+{
+ "arm": "team32-multi8.x",
+ "max_total_num_tokens": 369218,
+ "max_running_requests": 31,
+ "available_gpu_mem_after_boot_gb": 1.9,
+ "full_layer_tokens": 369218,
+ "swa_layer_tokens": 92304,
+ "startup_timings": "load_weight=2.60, kv_cache_allocation=0.70, scheduler_e2e=25.80, cuda_graph={prefill=3.62, decode=0.00, target_verify=5.43, draft_prefill=0.00, draft_decode=1.64, draft_extend=0.00}, tokenizer_e2e=34.18",
+ "captures_tp0": [
+  {
+   "graph": "target prefill",
+   "shapes": "",
+   "elapsed_s": 3.62,
+   "mem_gb": 0.49,
+   "avail_after_gb": 4.19
+  },
+  {
+   "graph": "target verify",
+   "shapes": "bs=[1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 31]",
+   "elapsed_s": 5.43,
+   "mem_gb": 1.48,
+   "avail_after_gb": 2.71
+  },
+  {
+   "graph": "draft verify",
+   "shapes": "bs=[1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 31]",
+   "elapsed_s": 1.64,
+   "mem_gb": 0.65,
+   "avail_after_gb": 2.06
+  }
+ ],
+ "prefill_graph": {
+  "graph": "target prefill",
+  "shapes": "",
+  "elapsed_s": 3.62,
+  "mem_gb": 0.49,
+  "avail_after_gb": 4.19
+ },
+ "prefill_disabled_line": false,
+ "prefill_slots_line": null,
+ "tracebacks": 0,
+ "error_lines": 0,
+ "fallback_or_unguided_lines": {
+  "FABRIC handle export failed on rank N; falling back to POSIX fd transport: cuMemExportToShareableHandle(FABRIC): <CUresult.CUDA_ERROR_INVALID_VALUE: N>": 5,
+  "Capturing batches (bs=N avail_mem=N.N GB):  N%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c| N/N [N:N<N:N, N.Nit/s][N-N-N N:N:N TPN EPN PIDN] FABRIC handle export failed on rank N; falling back ": 1
+ },
+ "prefill_batches_by_phase": {
+  "boot": {
+   "batches": 58,
+   "graph": 58,
+   "le256": 58,
+   "le256_one_req": 58,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "end": {
+   "batches": 1,
+   "graph": 1,
+   "le256": 1,
+   "le256_one_req": 1,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  }
+ }
+}

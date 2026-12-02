@@ -1,0 +1,124 @@
+{
+ "label": "team32-bs1.b1024",
+ "method": "Each of N requests owns a distinct primed prefix of about --depth tokens. A round releases N follow-ups together (a\nthread barrier), each appending a unique suffix of K tokens to its own prefix and streaming one token; TTFT is taken\nper request from the barrier release. --background B keeps B other requests decoding (short prompts, long outputs)\nwhile the rounds run -- the fan-out shape, where a follow-up lands between the decode steps of the other agents.",
+ "cells": [
+  {
+   "depth": 10000,
+   "concurrent": 1,
+   "background": 15,
+   "suffix_tokens": 400,
+   "rounds": 10,
+   "requests": 10,
+   "ttft_ms_p50": 238.9,
+   "ttft_ms_p90": 240.8,
+   "ttft_ms_mean": 238.6,
+   "ttft_ms_max": 243.6,
+   "round_last_ms": [
+    234.9,
+    238.6,
+    235.3,
+    236.0,
+    239.1,
+    240.8,
+    239.5,
+    238.7,
+    239.7,
+    243.6
+   ],
+   "new_tokens_min": 371,
+   "new_tokens_max": 372,
+   "cache_hit_verified": true,
+   "ttft_ms": [
+    [
+     234.9
+    ],
+    [
+     238.6
+    ],
+    [
+     235.3
+    ],
+    [
+     236.0
+    ],
+    [
+     239.1
+    ],
+    [
+     240.8
+    ],
+    [
+     239.5
+    ],
+    [
+     238.7
+    ],
+    [
+     239.7
+    ],
+    [
+     243.6
+    ]
+   ]
+  },
+  {
+   "depth": 10000,
+   "concurrent": 1,
+   "background": 15,
+   "suffix_tokens": 900,
+   "rounds": 10,
+   "requests": 10,
+   "ttft_ms_p50": 261.8,
+   "ttft_ms_p90": 315.5,
+   "ttft_ms_mean": 275.6,
+   "ttft_ms_max": 315.6,
+   "round_last_ms": [
+    300.6,
+    315.6,
+    257.2,
+    261.7,
+    261.0,
+    315.5,
+    260.6,
+    260.0,
+    262.2,
+    261.9
+   ],
+   "new_tokens_min": 767,
+   "new_tokens_max": 768,
+   "cache_hit_verified": true,
+   "ttft_ms": [
+    [
+     300.6
+    ],
+    [
+     315.6
+    ],
+    [
+     257.2
+    ],
+    [
+     261.7
+    ],
+    [
+     261.0
+    ],
+    [
+     315.5
+    ],
+    [
+     260.6
+    ],
+    [
+     260.0
+    ],
+    [
+     262.2
+    ],
+    [
+     261.9
+    ]
+   ]
+  }
+ ]
+}

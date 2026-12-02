@@ -1,0 +1,87 @@
+{
+ "arm": "team32-bs1.r2",
+ "max_total_num_tokens": 369218,
+ "max_running_requests": 31,
+ "available_gpu_mem_after_boot_gb": 1.92,
+ "full_layer_tokens": 369218,
+ "swa_layer_tokens": 92304,
+ "startup_timings": "load_weight=6.77, kv_cache_allocation=0.70, scheduler_e2e=30.65, cuda_graph={prefill=3.63, decode=0.00, target_verify=5.44, draft_prefill=0.00, draft_decode=1.64, draft_extend=0.00}, tokenizer_e2e=38.95",
+ "captures_tp0": [
+  {
+   "graph": "target prefill",
+   "shapes": "",
+   "elapsed_s": 3.63,
+   "mem_gb": 0.48,
+   "avail_after_gb": 4.21
+  },
+  {
+   "graph": "target verify",
+   "shapes": "bs=[1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 31]",
+   "elapsed_s": 5.43,
+   "mem_gb": 1.48,
+   "avail_after_gb": 2.73
+  },
+  {
+   "graph": "draft verify",
+   "shapes": "bs=[1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 31]",
+   "elapsed_s": 1.63,
+   "mem_gb": 0.65,
+   "avail_after_gb": 2.08
+  }
+ ],
+ "prefill_graph": {
+  "graph": "target prefill",
+  "shapes": "",
+  "elapsed_s": 3.63,
+  "mem_gb": 0.48,
+  "avail_after_gb": 4.21
+ },
+ "prefill_disabled_line": false,
+ "prefill_slots_line": null,
+ "tracebacks": 0,
+ "error_lines": 0,
+ "fallback_or_unguided_lines": {
+  "Capturing prefill shape (num_tokens=N avail_mem=N.N GB): N%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| N/N [N:N<N:N,  N.Nit/s][N-N-N N:N:N TPN EPN PIDN] FABRIC handle export failed on rank N;": 1,
+  "FABRIC handle export failed on rank N; falling back to POSIX fd transport: cuMemExportToShareableHandle(FABRIC): <CUresult.CUDA_ERROR_INVALID_VALUE: N>": 3,
+  "Capturing batches (bs=N avail_mem=N.N GB):  N%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c| N/N [N:N<N:N,  N.Nit/s][N-N-N N:N:N TPN EPN PIDN] FABRIC handle export failed on rank N; falling back": 1,
+  "Capturing batches (bs=N avail_mem=N.N GB):  N%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c| N/N [N:N<N:N, N.Nit/s][N-N-N N:N:N TPN EPN PIDN] FABRIC handle export failed on rank N; falling back ": 1
+ },
+ "prefill_batches_by_phase": {
+  "boot": {
+   "batches": 2,
+   "graph": 2,
+   "le256": 2,
+   "le256_one_req": 2,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "greedy": {
+   "batches": 119,
+   "graph": 104,
+   "le256": 107,
+   "le256_one_req": 104,
+   "le256_multi_req": 3,
+   "graph_multi_req": 0,
+   "multi_req": 15
+  },
+  "rows": {
+   "batches": 140,
+   "graph": 132,
+   "le256": 138,
+   "le256_one_req": 132,
+   "le256_multi_req": 6,
+   "graph_multi_req": 0,
+   "multi_req": 8
+  },
+  "end": {
+   "batches": 6,
+   "graph": 3,
+   "le256": 5,
+   "le256_one_req": 3,
+   "le256_multi_req": 2,
+   "graph_multi_req": 0,
+   "multi_req": 3
+  }
+ }
+}

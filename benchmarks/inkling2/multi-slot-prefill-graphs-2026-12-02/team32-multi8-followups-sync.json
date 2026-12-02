@@ -1,0 +1,342 @@
+{
+ "label": "team32-multi8",
+ "method": "Each of N requests owns a distinct primed prefix of about --depth tokens. A round releases N follow-ups together (a\nthread barrier), each appending a unique suffix of K tokens to its own prefix and streaming one token; TTFT is taken\nper request from the barrier release. --background B keeps B other requests decoding (short prompts, long outputs)\nwhile the rounds run -- the fan-out shape, where a follow-up lands between the decode steps of the other agents.",
+ "cells": [
+  {
+   "depth": 10000,
+   "concurrent": 4,
+   "background": 0,
+   "suffix_tokens": 1,
+   "rounds": 5,
+   "requests": 20,
+   "ttft_ms_p50": 119.2,
+   "ttft_ms_p90": 130.3,
+   "ttft_ms_mean": 119.1,
+   "ttft_ms_max": 131.6,
+   "round_last_ms": [
+    122.4,
+    131.6,
+    120.4,
+    116.7,
+    118.9
+   ],
+   "new_tokens_min": 44,
+   "new_tokens_max": 45,
+   "cache_hit_verified": true,
+   "ttft_ms": [
+    [
+     119.5,
+     121.1,
+     119.9,
+     122.4
+    ],
+    [
+     94.0,
+     131.6,
+     131.6,
+     130.3
+    ],
+    [
+     119.7,
+     120.4,
+     117.8,
+     119.5
+    ],
+    [
+     116.7,
+     115.4,
+     116.5,
+     114.2
+    ],
+    [
+     118.9,
+     118.5,
+     117.5,
+     117.1
+    ]
+   ]
+  },
+  {
+   "depth": 10000,
+   "concurrent": 4,
+   "background": 0,
+   "suffix_tokens": 64,
+   "rounds": 5,
+   "requests": 20,
+   "ttft_ms_p50": 166.5,
+   "ttft_ms_p90": 168.3,
+   "ttft_ms_mean": 166.6,
+   "ttft_ms_max": 169.4,
+   "round_last_ms": [
+    166.3,
+    167.0,
+    168.3,
+    169.4,
+    168.3
+   ],
+   "new_tokens_min": 104,
+   "new_tokens_max": 107,
+   "cache_hit_verified": true,
+   "ttft_ms": [
+    [
+     164.0,
+     165.9,
+     166.1,
+     166.3
+    ],
+    [
+     165.8,
+     167.0,
+     166.4,
+     164.2
+    ],
+    [
+     164.8,
+     168.3,
+     167.5,
+     167.6
+    ],
+    [
+     169.4,
+     167.7,
+     168.3,
+     165.3
+    ],
+    [
+     167.8,
+     168.3,
+     166.6,
+     164.4
+    ]
+   ]
+  },
+  {
+   "depth": 10000,
+   "concurrent": 16,
+   "background": 0,
+   "suffix_tokens": 1,
+   "rounds": 5,
+   "requests": 80,
+   "ttft_ms_p50": 233.0,
+   "ttft_ms_p90": 267.6,
+   "ttft_ms_mean": 233.3,
+   "ttft_ms_max": 273.1,
+   "round_last_ms": [
+    241.0,
+    273.1,
+    269.1,
+    229.8,
+    229.6
+   ],
+   "new_tokens_min": 44,
+   "new_tokens_max": 45,
+   "cache_hit_verified": true,
+   "ttft_ms": [
+    [
+     238.5,
+     230.9,
+     235.9,
+     233.3,
+     234.1,
+     236.8,
+     238.3,
+     47.5,
+     236.0,
+     232.8,
+     231.9,
+     231.1,
+     238.7,
+     241.0,
+     233.1,
+     231.9
+    ],
+    [
+     268.1,
+     266.7,
+     265.5,
+     268.2,
+     266.8,
+     266.6,
+     270.4,
+     264.9,
+     267.6,
+     267.5,
+     273.1,
+     267.9,
+     268.8,
+     132.9,
+     268.4,
+     266.4
+    ],
+    [
+     264.7,
+     264.4,
+     264.6,
+     265.2,
+     266.9,
+     265.6,
+     90.6,
+     261.6,
+     263.8,
+     263.9,
+     265.1,
+     266.8,
+     269.1,
+     265.3,
+     263.9,
+     266.9
+    ],
+    [
+     226.8,
+     229.5,
+     226.6,
+     224.9,
+     225.4,
+     224.5,
+     226.3,
+     228.2,
+     229.8,
+     224.7,
+     228.1,
+     228.7,
+     46.0,
+     229.2,
+     226.2,
+     226.7
+    ],
+    [
+     222.9,
+     221.6,
+     229.6,
+     226.6,
+     223.5,
+     223.6,
+     226.7,
+     223.2,
+     224.4,
+     227.3,
+     223.7,
+     227.8,
+     220.0,
+     44.5,
+     226.8,
+     226.9
+    ]
+   ]
+  },
+  {
+   "depth": 10000,
+   "concurrent": 16,
+   "background": 0,
+   "suffix_tokens": 64,
+   "rounds": 5,
+   "requests": 80,
+   "ttft_ms_p50": 449.9,
+   "ttft_ms_p90": 498.4,
+   "ttft_ms_mean": 432.9,
+   "ttft_ms_max": 501.6,
+   "round_last_ms": [
+    406.1,
+    501.6,
+    499.8,
+    407.7,
+    457.0
+   ],
+   "new_tokens_min": 106,
+   "new_tokens_max": 107,
+   "cache_hit_verified": true,
+   "ttft_ms": [
+    [
+     403.7,
+     69.1,
+     401.5,
+     399.6,
+     400.8,
+     399.1,
+     400.9,
+     400.0,
+     404.8,
+     406.0,
+     400.4,
+     401.1,
+     406.1,
+     401.8,
+     400.7,
+     400.0
+    ],
+    [
+     497.5,
+     492.1,
+     500.3,
+     492.5,
+     501.6,
+     498.4,
+     496.5,
+     498.7,
+     499.6,
+     499.0,
+     265.8,
+     493.8,
+     496.9,
+     495.4,
+     501.3,
+     495.7
+    ],
+    [
+     493.4,
+     488.8,
+     495.7,
+     490.3,
+     492.5,
+     499.8,
+     491.9,
+     498.7,
+     299.4,
+     488.2,
+     492.8,
+     492.5,
+     495.0,
+     489.8,
+     491.3,
+     490.1
+    ],
+    [
+     401.1,
+     402.5,
+     403.4,
+     405.6,
+     406.2,
+     406.3,
+     403.8,
+     403.9,
+     407.7,
+     402.6,
+     403.2,
+     404.0,
+     402.5,
+     407.1,
+     401.7,
+     68.3
+    ],
+    [
+     450.2,
+     449.1,
+     226.3,
+     451.6,
+     450.2,
+     457.0,
+     446.0,
+     452.2,
+     455.9,
+     449.5,
+     444.4,
+     451.2,
+     456.5,
+     446.8,
+     451.7,
+     451.7
+    ]
+   ]
+  }
+ ]
+}

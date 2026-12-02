@@ -1,0 +1,18 @@
+kv=bfloat16     window=   0: worst rel err vs fp32 ref so far 1.14e-03; device tables == host tables bit-identical: True
+kv=bfloat16     window=1024: worst rel err vs fp32 ref so far 1.36e-03; device tables == host tables bit-identical: True
+kv=float8_e5m2  window=   0: worst rel err vs fp32 ref so far 1.36e-03; device tables == host tables bit-identical: True
+kv=float8_e5m2  window=1024: worst rel err vs fp32 ref so far 1.36e-03; device tables == host tables bit-identical: True
+capture kv=bfloat16     window=   0 bucket= 64: replay == eager True, worst rel err vs fp32 ref 1.36e-03
+capture kv=bfloat16     window=1024 bucket= 64: replay == eager True, worst rel err vs fp32 ref 1.36e-03
+capture kv=bfloat16     window=   0 bucket=  8: replay == eager True, worst rel err vs fp32 ref 1.36e-03
+capture kv=bfloat16     window=   0 bucket=256: replay == eager True, worst rel err vs fp32 ref 1.36e-03
+capture kv=float8_e5m2  window=   0 bucket= 64: replay == eager True, worst rel err vs fp32 ref 1.36e-03
+capture kv=float8_e5m2  window=1024 bucket= 64: replay == eager True, worst rel err vs fp32 ref 1.36e-03
+capture kv=float8_e5m2  window=   0 bucket=  8: replay == eager True, worst rel err vs fp32 ref 1.36e-03
+capture kv=float8_e5m2  window=   0 bucket=256: replay == eager True, worst rel err vs fp32 ref 1.36e-03
+one request alone, 130K-key prefix, global layer, fp8 e5m2 KV (ms a layer visit, median of 200):
+  bucket   1: single-slot grid 0.338 ms, 8-slot grid 0.339 ms
+  bucket   8: single-slot grid 0.341 ms, 8-slot grid 0.342 ms
+  bucket  64: single-slot grid 2.661 ms, 8-slot grid 2.683 ms
+  bucket 256: single-slot grid 9.145 ms, 8-slot grid 9.197 ms
+WORST 0.0013618672965094447 PASS

@@ -1,0 +1,147 @@
+010 inkling2-prefill-graphs-multi-request: device-built block tables for a prefill graph of several requests
+
+Patch 003's full prefill graphs failed capture with more than one request slot: the Ampere relative-bias attention
+built its block tables from host lists. With SGLANG_INKLING2_AMPERE_PREFILL_GRAPH_MULTI=1 (default off) the tables
+are built on device from the extend lengths, so a prefill graph of up to 8 requests captures. Off, nothing changes.
+The preset's team setting reaches graphs without this patch by capturing one request slot
+(--cuda-graph-config {"prefill":{"full_prefill_max_req":1}}, INKLING_TEAM_PREFILL_GRAPH=1, the default); 2..8 uses
+this switch. Receipts: benchmarks/inkling2/multi-slot-prefill-graphs-2026-12-02/.
+
+--- a/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
++++ b/python/sglang/kernels/ops/attention/inkling2_rel_bias_ampere.py
+@@ -290,16 +290,38 @@
+     return tables
+ 
+ 
++def _multi_block_tables(q_len, n_blocks, block_m, memo):
++    """(block_seq, block_q0) of a fixed grid of n_blocks blocks over several sequences, from the DEVICE extend lengths:
++    sequence s takes cdiv(q_len[s], block_m) consecutive blocks, and the blocks left over land on the last sequence
++    with q0 >= q_len, where the kernel returns. No host value enters, so a full prefill graph captured with more than
++    one request slot replays any split of its token bucket over the slots. memo: a per-forward dict (the lengths are
++    one tensor for every layer visit of a forward), so the six small kernels run once a forward and block size."""
++    key = ("fixed_multi", id(q_len), n_blocks, block_m)
++    tables = memo.get(key) if memo is not None else None
++    if tables is None:
++        per_seq = (q_len.to(torch.int64) + (block_m - 1)) // block_m
++        ends = torch.cumsum(per_seq, 0)
++        blk = torch.arange(n_blocks, dtype=torch.int64, device=q_len.device)
++        seq = torch.searchsorted(ends, blk, right=True).clamp_(max=q_len.shape[0] - 1)
++        q0 = (blk - (ends - per_seq)[seq]) * block_m
++        tables = (seq.to(torch.int32), q0.to(torch.int32))
++        if memo is not None:
++            memo[key] = tables
++    return tables
++
++
+ def rel_bias_attention(q, k_buf, v_buf, rel_bias, kv_indices, q_start, q_len, kv_start, kv_len,
+                        q_len_cpu, *, scale, window=0, num_splits=None, block_m=None, block_n=None, kv_first=None, out_dtype=None, decode=False, allow_grouped=True,
+-                       new_loc=None, fixed_blocks=False, row_tile=None, bidir=False):
++                       new_loc=None, fixed_blocks=False, row_tile=None, bidir=False, block_memo=None):
+     """q [T, H, D]; k_buf / v_buf [slots, Hkv, D] (the layer's pool, new tokens already written);
+     rel_bias [T, H, extent]; per-sequence int32 tensors q_start / q_len / kv_start / kv_len
+     (kv_len counts the new tokens); q_len_cpu: host list of q_len. Position p of sequence s lives at
+     kv_indices[kv_start[s] + p] for p >= kv_first[s] (default 0), so a window-clipped index rail passes
+     kv_start = rail_start - kv_first. new_loc (grouped extend only): kv_indices holds the cached prefix
+-    and this forward's tokens are read from new_loc[q_start + i]. fixed_blocks (single sequence): a device-only
+-    block table over all T rows, for CUDA-graph capture. Returns (o [T, H, D], lse [T, H])."""
++    and this forward's tokens are read from new_loc[q_start + i]. fixed_blocks: a device-only block table over all T
++    rows, for CUDA-graph capture -- one sequence, or several (a prefill graph with more than one request slot), whose
++    tables are then built from q_len on device (block_memo: a per-forward dict that keeps them across layer visits).
++    Returns (o [T, H, D], lse [T, H])."""
+     T, H, D = q.shape
+     hkv = k_buf.shape[1]
+     if rel_bias is None:  # bidir draft attention: no bias (the kernel never reads it)
+@@ -310,7 +332,7 @@
+     if block_m is None:
+         block_m = 16 if max_q <= 16 else 64
+     dev = q.device
+-    grouped_extend, rows, long_ext = False, 0, False
++    grouped_extend, rows, long_ext, plan_blocks = False, 0, False, None
+     if decode:
+         # one query per sequence: block tables built on device (CUDA-graph safe)
+         n_blocks = len(q_len_cpu)
+@@ -344,8 +366,17 @@
+                 new_loc = new_loc.to(torch.int32)
+         if grouped_extend:
+             block_m = rows // (H // hkv)
+-        if fixed_blocks:
+-            assert len(q_len_cpu) == 1, "fixed_blocks is the single-sequence (graph) path"
++        if fixed_blocks and len(q_len_cpu) > 1:
++            # A prefill graph with several request slots: the replayed lengths are device data. Any split of T rows over
++            # n sequences needs at most n + (T - n) // block_m blocks. The tile and the split count below are chosen as
++            # for ONE request filling the bucket (plan_blocks): that is the batch these graphs mostly replay, and it
++            # then runs the single-slot graph's kernel configuration.
++            assert grouped_extend, "the multi-sequence fixed grid needs the grouped extend kernel"
++            n_seqs = len(q_len_cpu)
++            plan_blocks = triton.cdiv(T, block_m)
++            n_blocks = min(T, n_seqs + max(0, T - n_seqs) // block_m)
++            block_seq, block_q0 = _multi_block_tables(q_len, n_blocks, block_m, block_memo)
++        elif fixed_blocks:
+             n_blocks = triton.cdiv(T, block_m)
+             block_seq, block_q0 = _block_tables("fixed", 1, n_blocks, block_m, dev)
+         elif len(set(int(x) for x in q_len_cpu)) == 1:
+@@ -359,6 +390,8 @@
+             n_blocks = len(seqs)
+             block_seq = torch.tensor(seqs, dtype=torch.int32, device=dev)
+             block_q0 = torch.tensor(q0s, dtype=torch.int32, device=dev)
++    if plan_blocks is None:
++        plan_blocks = n_blocks
+     if kv_first is None:
+         kv_first = torch.zeros_like(kv_len)
+     # One request reading a whole (unwindowed) prefix -- a decode step or a spec-verify block on a global layer: the
+@@ -371,7 +404,7 @@
+     fp8_kv = k_buf.dtype != q.dtype
+     deep_env = os.environ.get("SGLANG_INKLING2_AMPERE_DEEP_TILE", "1")
+     deep = (not window and num_splits is None and block_n is None  # bidir too: the draft's global layer, 0.85 -> 0.72 ms
+-            and (n_blocks <= 2 if decode else grouped_extend and n_blocks * hkv <= 8)
++            and (n_blocks <= 2 if decode else grouped_extend and plan_blocks * hkv <= 8)
+             and deep_env != "0" and not (fp8_kv and deep_env == "bf16"))
+     if block_n is None:
+         block_n = 128 if deep else 64
+@@ -379,7 +412,7 @@
+         # decode / short turns: split long sequences across SMs; long prefills have enough blocks. An extend
+         # that fills <= 8 (row block, KV head) programs -- a spec-verify block, a few-token turn -- splits like
+         # decode: at 16 splits a 245K verify ran 64 programs on 82 SMs, 0.75 ms a layer visit (profile 2026-11-28)
+-        programs = n_blocks * (hkv if grouped_extend else H)
++        programs = plan_blocks * (hkv if grouped_extend else H)
+         if deep:
+             num_splits = 96
+         elif decode or programs <= 8:
+--- a/python/sglang/srt/models/inkling_common/inkling2_attn_ampere.py
++++ b/python/sglang/srt/models/inkling_common/inkling2_attn_ampere.py
+@@ -4,6 +4,8 @@
+ then inkling2_rel_bias_ampere attends over the backend's read rail (full or window-clipped) plus
+ the new tokens, and returns (o, lse) for the model's gate_sink epilogue."""
+ 
++import os
++
+ import torch
+ 
+ from sglang.kernels.ops.attention.inkling2_rel_bias_ampere import rel_bias_attention
+@@ -81,6 +83,15 @@
+                 kv_indices = table
+             else:
+                 new_loc = table[:tokens]
++    # A full prefill graph captured with more than one request slot (issue #37): the replayed extend lengths are device
++    # data, so its block tables are built on device from q_len. Opt-in (SGLANG_INKLING2_AMPERE_PREFILL_GRAPH_MULTI=1);
++    # off, a multi-slot capture takes the host-list tables and fails, as before. Eager batches keep the host lists.
++    multi_slot_graph = (
++        new_loc is not None
++        and forward_batch.batch_size > 1
++        and getattr(forward_batch, "full_prefill_cuda_graph_capture", False)
++        and os.environ.get("SGLANG_INKLING2_AMPERE_PREFILL_GRAPH_MULTI", "0") == "1"
++    )
+     o, lse = rel_bias_attention(
+         q,
+         k_buf.view(k_buf.shape[0], -1, q.shape[-1]),
+@@ -98,8 +109,9 @@
+         out_dtype=torch.float32,
+         decode=forward_batch.forward_mode.is_decode_or_idle(),
+         new_loc=new_loc,
+-        fixed_blocks=new_loc is not None and forward_batch.batch_size == 1,
++        fixed_blocks=new_loc is not None and (forward_batch.batch_size == 1 or multi_slot_graph),
+         bidir=bidir,
++        block_memo=memo["rails"],
+     )
+     return o.reshape(tokens, -1), lse
+ 

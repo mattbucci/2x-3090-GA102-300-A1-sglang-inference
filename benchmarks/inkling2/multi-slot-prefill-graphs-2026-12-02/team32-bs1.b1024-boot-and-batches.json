@@ -1,0 +1,102 @@
+{
+ "arm": "team32-bs1.b1024",
+ "max_total_num_tokens": 369218,
+ "max_running_requests": 31,
+ "available_gpu_mem_after_boot_gb": 1.83,
+ "full_layer_tokens": 369218,
+ "swa_layer_tokens": 92304,
+ "startup_timings": "load_weight=2.60, kv_cache_allocation=0.71, scheduler_e2e=26.67, cuda_graph={prefill=4.45, decode=0.00, target_verify=5.46, draft_prefill=0.00, draft_decode=1.64, draft_extend=0.00}, tokenizer_e2e=34.99",
+ "captures_tp0": [
+  {
+   "graph": "target prefill",
+   "shapes": "",
+   "elapsed_s": 4.45,
+   "mem_gb": 0.7,
+   "avail_after_gb": 3.99
+  },
+  {
+   "graph": "target verify",
+   "shapes": "bs=[1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 31]",
+   "elapsed_s": 5.46,
+   "mem_gb": 1.35,
+   "avail_after_gb": 2.64
+  },
+  {
+   "graph": "draft verify",
+   "shapes": "bs=[1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 31]",
+   "elapsed_s": 1.64,
+   "mem_gb": 0.65,
+   "avail_after_gb": 2.0
+  }
+ ],
+ "prefill_graph": {
+  "graph": "target prefill",
+  "shapes": "",
+  "elapsed_s": 4.45,
+  "mem_gb": 0.7,
+  "avail_after_gb": 3.99
+ },
+ "prefill_disabled_line": false,
+ "prefill_slots_line": null,
+ "tracebacks": 0,
+ "error_lines": 0,
+ "fallback_or_unguided_lines": {
+  "FABRIC handle export failed on rank N; falling back to POSIX fd transport: cuMemExportToShareableHandle(FABRIC): <CUresult.CUDA_ERROR_INVALID_VALUE: N>": 6
+ },
+ "prefill_batches_by_phase": {
+  "boot": {
+   "batches": 4,
+   "graph": 4,
+   "le256": 4,
+   "le256_one_req": 4,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "rows": {
+   "batches": 144,
+   "graph": 135,
+   "le256": 142,
+   "le256_one_req": 135,
+   "le256_multi_req": 7,
+   "graph_multi_req": 0,
+   "multi_req": 9
+  },
+  "bigturns": {
+   "batches": 41,
+   "graph": 32,
+   "le256": 12,
+   "le256_one_req": 12,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 0
+  },
+  "followups-bg15": {
+   "batches": 25,
+   "graph": 20,
+   "le256": 1,
+   "le256_one_req": 0,
+   "le256_multi_req": 1,
+   "graph_multi_req": 0,
+   "multi_req": 2
+  },
+  "fanout-conc": {
+   "batches": 9,
+   "graph": 3,
+   "le256": 5,
+   "le256_one_req": 3,
+   "le256_multi_req": 2,
+   "graph_multi_req": 0,
+   "multi_req": 6
+  },
+  "fanout-conc-ctx": {
+   "batches": 71,
+   "graph": 1,
+   "le256": 0,
+   "le256_one_req": 0,
+   "le256_multi_req": 0,
+   "graph_multi_req": 0,
+   "multi_req": 25
+  }
+ }
+}
