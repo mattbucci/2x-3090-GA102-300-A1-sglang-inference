@@ -1,0 +1,1828 @@
+{
+ "meta": {
+  "date": "2026-12-02 06:48:11",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "torch": "2.14.1+cu130",
+  "triton": "3.8.0",
+  "sglang_tree": "/data/sglang-rebase-v0523/python/sglang/kernels/ops",
+  "calls": 400,
+  "repeats": 10,
+  "depths": [
+   240763,
+   32731
+  ],
+  "c_knorm": 0.06005859375,
+  "rot_half": 64,
+  "shipped_verify": {
+   "block_h": 8,
+   "block_n": 64,
+   "warps": 8,
+   "stages": 1,
+   "max_splits": 40
+  },
+  "shipped_decode": {
+   "block_n": 64,
+   "warps": 8,
+   "stages": 2,
+   "splits": 64,
+   "block_h": 16
+  },
+  "modes": {
+   "0": "copy of stock",
+   "1": "no V load, P.K^T (upper bound, wrong output)",
+   "2": "hybrid where: masked 128-dim V load + K^T, x 1/w",
+   "3": "hybrid split: [N,128] V gather + 128-wide dot, P.K^T, x 1/w",
+   "4": "no P.V at all (QK + softmax only, wrong output)",
+   "5": "128-dim V gather + 128-wide dot only (wrong output)",
+   "7": "stock with V reads confined to 64 hot rows (no V traffic, wrong output)",
+   "8": "no V read: V operand = second (cached) K load (upper bound, wrong output)",
+   "9": "hybrid re-read: 128 dims from V, 384 from the K rows, x 1/w",
+   "10": "hybrid two loads: masked 128-dim V load + full cached K re-read, where(), x 1/w",
+   "11": "no V load, transposed accumulate acc^T += K . P^T (upper bound, wrong output)",
+   "12": "hybrid transposed: acc^T += K . P^T, [N,128] V gather + 128-wide dot, x 1/w"
+  },
+  "tile_plan": [
+   [
+    [
+     8,
+     64,
+     8
+    ],
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ]
+   ],
+   [
+    [
+     8,
+     32,
+     8
+    ],
+    [
+     0,
+     1,
+     2,
+     3,
+     8,
+     10,
+     11,
+     12
+    ]
+   ],
+   [
+    [
+     4,
+     32,
+     4
+    ],
+    [
+     0,
+     1,
+     2,
+     3,
+     10,
+     11
+    ]
+   ],
+   [
+    [
+     4,
+     64,
+     8
+    ],
+    [
+     0,
+     8,
+     10
+    ]
+   ]
+  ],
+  "gpu_state_start": "30, 40.64 W, 300.00 W, 210 MHz, 405 MHz, 100 %, 0 %",
+  "timing": "torch CUDA graph of the call replayed `calls` times between synchronizes; `repeats` repeats round-robin over the variants; us per call (median, min, max)",
+  "ref_derived_vs_ref_stock_rel_l2": {
+   "240763": 0.017044621952699044,
+   "32731": 0.03872657717439532
+  },
+  "gpu_state_end": "55, 300.93 W, 300.00 W, 1725 MHz, 9501 MHz, 100 %, 100 %",
+  "elapsed_s": 507.4
+ },
+ "verify": {
+  "240763": [
+   {
+    "variant": "tree kernel (shipped)",
+    "tile": "8x64x8",
+    "mode": null,
+    "n_keys": 240763,
+    "rel_l2_vs_shipped": 0.0,
+    "rel_l2_vs_stock_fp64": 0.001739154307264934,
+    "rel_l2_vs_derived_fp64": 0.017091186833146196,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1228.7,
+     "min_us": 1186.36,
+     "max_us": 1237.32,
+     "spread_pct": 4.15,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1206.65,
+     "min_us": 1200.2,
+     "max_us": 1223.82,
+     "spread_pct": 1.96,
+     "n": 10
+    }
+   },
+   {
+    "variant": "copy of stock",
+    "tile": "8x64x8",
+    "mode": 0,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.0,
+    "rel_l2_vs_shipped": 0.0,
+    "rel_l2_vs_stock_fp64": 0.001739154307264934,
+    "rel_l2_vs_derived_fp64": 0.017091186833146196,
+    "bit_identical_to_tree_kernel_same_tile": true,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1240.72,
+     "min_us": 1211.6,
+     "max_us": 1251.4,
+     "spread_pct": 3.21,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1217.95,
+     "min_us": 1210.55,
+     "max_us": 1228.82,
+     "spread_pct": 1.5,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, P.K^T (upper bound, wrong output)",
+    "tile": "8x64x8",
+    "mode": 1,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "hybrid where: masked 128-dim V load + K^T, x 1/w",
+    "tile": "8x64x8",
+    "mode": 2,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 139264, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "hybrid split: [N,128] V gather + 128-wide dot, P.K^T, x 1/w",
+    "tile": "8x64x8",
+    "mode": 3,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "no P.V at all (QK + softmax only, wrong output)",
+    "tile": "8x64x8",
+    "mode": 4,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.4277339279651642,
+    "rel_l2_vs_shipped": 1.0000017253542504,
+    "rel_l2_vs_stock_fp64": 1.0000017384625552,
+    "rel_l2_vs_derived_fp64": 1.0000017035212874,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 661.31,
+     "min_us": 650.8,
+     "max_us": 667.46,
+     "spread_pct": 2.52,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 633.91,
+     "min_us": 617.6,
+     "max_us": 639.78,
+     "spread_pct": 3.5,
+     "n": 10
+    }
+   },
+   {
+    "variant": "128-dim V gather + 128-wide dot only (wrong output)",
+    "tile": "8x64x8",
+    "mode": 5,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.4277339279651642,
+    "rel_l2_vs_shipped": 0.9915654743958616,
+    "rel_l2_vs_stock_fp64": 0.9915649846027027,
+    "rel_l2_vs_derived_fp64": 0.9916119723732476,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 874.4,
+     "min_us": 865.22,
+     "max_us": 879.84,
+     "spread_pct": 1.67,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 853.97,
+     "min_us": 847.73,
+     "max_us": 862.89,
+     "spread_pct": 1.78,
+     "n": 10
+    }
+   },
+   {
+    "variant": "stock with V reads confined to 64 hot rows (no V traffic, wrong output)",
+    "tile": "8x64x8",
+    "mode": 7,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.662109375,
+    "rel_l2_vs_shipped": 1.7275040053836543,
+    "rel_l2_vs_stock_fp64": 1.7275160642023952,
+    "rel_l2_vs_derived_fp64": 1.724365147738168,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1161.88,
+     "min_us": 1142.46,
+     "max_us": 1171.28,
+     "spread_pct": 2.48,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1141.98,
+     "min_us": 1132.34,
+     "max_us": 1153.06,
+     "spread_pct": 1.81,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V read: V operand = second (cached) K load (upper bound, wrong output)",
+    "tile": "8x64x8",
+    "mode": 8,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.402099609375,
+    "rel_l2_vs_shipped": 0.9414739261214079,
+    "rel_l2_vs_stock_fp64": 0.9414727402014735,
+    "rel_l2_vs_derived_fp64": 0.9416213995247759,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1149.27,
+     "min_us": 1135.31,
+     "max_us": 1161.37,
+     "spread_pct": 2.27,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1129.35,
+     "min_us": 1116.27,
+     "max_us": 1139.25,
+     "spread_pct": 2.04,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid re-read: 128 dims from V, 384 from the K rows, x 1/w",
+    "tile": "8x64x8",
+    "mode": 9,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.02099609375,
+    "rel_l2_vs_shipped": 0.017225346034627147,
+    "rel_l2_vs_stock_fp64": 0.017139164335898547,
+    "rel_l2_vs_derived_fp64": 0.0017455012407534012,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 2512.58,
+     "min_us": 2494.96,
+     "max_us": 2522.72,
+     "spread_pct": 1.1,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 2482.96,
+     "min_us": 2467.49,
+     "max_us": 2493.42,
+     "spread_pct": 1.04,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid two loads: masked 128-dim V load + full cached K re-read, where(), x 1/w",
+    "tile": "8x64x8",
+    "mode": 10,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 139264, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "no V load, transposed accumulate acc^T += K . P^T (upper bound, wrong output)",
+    "tile": "8x64x8",
+    "mode": 11,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "hybrid transposed: acc^T += K . P^T, [N,128] V gather + 128-wide dot, x 1/w",
+    "tile": "8x64x8",
+    "mode": 12,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "tree kernel",
+    "tile": "8x32x8",
+    "mode": null,
+    "n_keys": 240763,
+    "rel_l2_vs_shipped": 0.0005476810066694979,
+    "rel_l2_vs_stock_fp64": 0.0017408952033769207,
+    "rel_l2_vs_derived_fp64": 0.017094299385578892,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1624.25,
+     "min_us": 1611.18,
+     "max_us": 1640.47,
+     "spread_pct": 1.8,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1601.34,
+     "min_us": 1589.66,
+     "max_us": 1615.8,
+     "spread_pct": 1.63,
+     "n": 10
+    }
+   },
+   {
+    "variant": "copy of stock",
+    "tile": "8x32x8",
+    "mode": 0,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.001953125,
+    "rel_l2_vs_shipped": 0.0005476810066694979,
+    "rel_l2_vs_stock_fp64": 0.0017408952033769207,
+    "rel_l2_vs_derived_fp64": 0.017094299385578892,
+    "bit_identical_to_tree_kernel_same_tile": true,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1621.28,
+     "min_us": 1610.25,
+     "max_us": 1637.88,
+     "spread_pct": 1.7,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1606.76,
+     "min_us": 1596.49,
+     "max_us": 1622.2,
+     "spread_pct": 1.6,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, P.K^T (upper bound, wrong output)",
+    "tile": "8x32x8",
+    "mode": 1,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.402099609375,
+    "rel_l2_vs_shipped": 0.9414739816497162,
+    "rel_l2_vs_stock_fp64": 0.941472795194287,
+    "rel_l2_vs_derived_fp64": 0.9416214529581405,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1440.94,
+     "min_us": 1427.72,
+     "max_us": 1457.76,
+     "spread_pct": 2.09,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1416.48,
+     "min_us": 1412.88,
+     "max_us": 1432.27,
+     "spread_pct": 1.37,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid where: masked 128-dim V load + K^T, x 1/w",
+    "tile": "8x32x8",
+    "mode": 2,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 102400, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "hybrid split: [N,128] V gather + 128-wide dot, P.K^T, x 1/w",
+    "tile": "8x32x8",
+    "mode": 3,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.02099609375,
+    "rel_l2_vs_shipped": 0.01722638551439517,
+    "rel_l2_vs_stock_fp64": 0.017139945866048723,
+    "rel_l2_vs_derived_fp64": 0.0017461304841410294,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1807.45,
+     "min_us": 1800.67,
+     "max_us": 1825.52,
+     "spread_pct": 1.37,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1777.57,
+     "min_us": 1774.65,
+     "max_us": 1793.92,
+     "spread_pct": 1.08,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V read: V operand = second (cached) K load (upper bound, wrong output)",
+    "tile": "8x32x8",
+    "mode": 8,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.402099609375,
+    "rel_l2_vs_shipped": 0.9414739816497162,
+    "rel_l2_vs_stock_fp64": 0.941472795194287,
+    "rel_l2_vs_derived_fp64": 0.9416214529581405,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1562.04,
+     "min_us": 1557.07,
+     "max_us": 1570.87,
+     "spread_pct": 0.88,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1541.81,
+     "min_us": 1536.79,
+     "max_us": 1555.44,
+     "spread_pct": 1.21,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid two loads: masked 128-dim V load + full cached K re-read, where(), x 1/w",
+    "tile": "8x32x8",
+    "mode": 10,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 102400, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "no V load, transposed accumulate acc^T += K . P^T (upper bound, wrong output)",
+    "tile": "8x32x8",
+    "mode": 11,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.402099609375,
+    "rel_l2_vs_shipped": 0.9414739812399501,
+    "rel_l2_vs_stock_fp64": 0.9414727947846485,
+    "rel_l2_vs_derived_fp64": 0.9416214525543207,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1659.48,
+     "min_us": 1647.19,
+     "max_us": 1664.81,
+     "spread_pct": 1.06,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1639.59,
+     "min_us": 1630.85,
+     "max_us": 1656.22,
+     "spread_pct": 1.55,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid transposed: acc^T += K . P^T, [N,128] V gather + 128-wide dot, x 1/w",
+    "tile": "8x32x8",
+    "mode": 12,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "tree kernel",
+    "tile": "4x32x4",
+    "mode": null,
+    "n_keys": 240763,
+    "rel_l2_vs_shipped": 0.0005476810066694979,
+    "rel_l2_vs_stock_fp64": 0.0017408952033769207,
+    "rel_l2_vs_derived_fp64": 0.017094299385578892,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1470.67,
+     "min_us": 1465.38,
+     "max_us": 1486.07,
+     "spread_pct": 1.41,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1446.11,
+     "min_us": 1439.05,
+     "max_us": 1463.97,
+     "spread_pct": 1.72,
+     "n": 10
+    }
+   },
+   {
+    "variant": "copy of stock",
+    "tile": "4x32x4",
+    "mode": 0,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.001953125,
+    "rel_l2_vs_shipped": 0.0005476810066694979,
+    "rel_l2_vs_stock_fp64": 0.0017408952033769207,
+    "rel_l2_vs_derived_fp64": 0.017094299385578892,
+    "bit_identical_to_tree_kernel_same_tile": true,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1450.29,
+     "min_us": 1441.3,
+     "max_us": 1462.36,
+     "spread_pct": 1.45,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1420.34,
+     "min_us": 1410.59,
+     "max_us": 1434.53,
+     "spread_pct": 1.69,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, P.K^T (upper bound, wrong output)",
+    "tile": "4x32x4",
+    "mode": 1,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.402099609375,
+    "rel_l2_vs_shipped": 0.9414739816497162,
+    "rel_l2_vs_stock_fp64": 0.941472795194287,
+    "rel_l2_vs_derived_fp64": 0.9416214529581405,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1729.76,
+     "min_us": 1722.83,
+     "max_us": 1740.7,
+     "spread_pct": 1.03,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1704.99,
+     "min_us": 1696.9,
+     "max_us": 1711.26,
+     "spread_pct": 0.84,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid where: masked 128-dim V load + K^T, x 1/w",
+    "tile": "4x32x4",
+    "mode": 2,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.02099609375,
+    "rel_l2_vs_shipped": 0.01722638551439517,
+    "rel_l2_vs_stock_fp64": 0.017139945866048723,
+    "rel_l2_vs_derived_fp64": 0.0017461304841410294,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 2249.31,
+     "min_us": 2242.61,
+     "max_us": 2266.42,
+     "spread_pct": 1.06,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 2223.7,
+     "min_us": 2216.94,
+     "max_us": 2236.02,
+     "spread_pct": 0.86,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid split: [N,128] V gather + 128-wide dot, P.K^T, x 1/w",
+    "tile": "4x32x4",
+    "mode": 3,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.02099609375,
+    "rel_l2_vs_shipped": 0.01722638551439517,
+    "rel_l2_vs_stock_fp64": 0.017139945866048723,
+    "rel_l2_vs_derived_fp64": 0.0017461304841410294,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 2414.24,
+     "min_us": 2404.23,
+     "max_us": 2430.42,
+     "spread_pct": 1.09,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 2389.21,
+     "min_us": 2378.61,
+     "max_us": 2402.52,
+     "spread_pct": 1.0,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid two loads: masked 128-dim V load + full cached K re-read, where(), x 1/w",
+    "tile": "4x32x4",
+    "mode": 10,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.02099609375,
+    "rel_l2_vs_shipped": 0.01722638551439517,
+    "rel_l2_vs_stock_fp64": 0.017139945866048723,
+    "rel_l2_vs_derived_fp64": 0.0017461304841410294,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 2104.35,
+     "min_us": 2096.93,
+     "max_us": 2116.28,
+     "spread_pct": 0.92,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 2079.1,
+     "min_us": 2073.19,
+     "max_us": 2095.15,
+     "spread_pct": 1.06,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, transposed accumulate acc^T += K . P^T (upper bound, wrong output)",
+    "tile": "4x32x4",
+    "mode": 11,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.402099609375,
+    "rel_l2_vs_shipped": 0.9414739812399501,
+    "rel_l2_vs_stock_fp64": 0.9414727947846485,
+    "rel_l2_vs_derived_fp64": 0.9416214525543207,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 2495.11,
+     "min_us": 2480.04,
+     "max_us": 2511.47,
+     "spread_pct": 1.26,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 2462.37,
+     "min_us": 2452.72,
+     "max_us": 2477.15,
+     "spread_pct": 0.99,
+     "n": 10
+    }
+   },
+   {
+    "variant": "tree kernel",
+    "tile": "4x64x8",
+    "mode": null,
+    "n_keys": 240763,
+    "rel_l2_vs_shipped": 0.0,
+    "rel_l2_vs_stock_fp64": 0.001739154307264934,
+    "rel_l2_vs_derived_fp64": 0.017091186833146196,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1575.85,
+     "min_us": 1572.07,
+     "max_us": 1589.15,
+     "spread_pct": 1.08,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1551.68,
+     "min_us": 1542.69,
+     "max_us": 1558.72,
+     "spread_pct": 1.03,
+     "n": 10
+    }
+   },
+   {
+    "variant": "copy of stock",
+    "tile": "4x64x8",
+    "mode": 0,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.0,
+    "rel_l2_vs_shipped": 0.0,
+    "rel_l2_vs_stock_fp64": 0.001739154307264934,
+    "rel_l2_vs_derived_fp64": 0.017091186833146196,
+    "bit_identical_to_tree_kernel_same_tile": true,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1572.96,
+     "min_us": 1566.23,
+     "max_us": 1588.54,
+     "spread_pct": 1.42,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1545.98,
+     "min_us": 1540.42,
+     "max_us": 1559.2,
+     "spread_pct": 1.22,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V read: V operand = second (cached) K load (upper bound, wrong output)",
+    "tile": "4x64x8",
+    "mode": 8,
+    "n_keys": 240763,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.402099609375,
+    "rel_l2_vs_shipped": 0.9414739261214079,
+    "rel_l2_vs_stock_fp64": 0.9414727402014735,
+    "rel_l2_vs_derived_fp64": 0.9416213995247759,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 1511.72,
+     "min_us": 1500.63,
+     "max_us": 1519.66,
+     "spread_pct": 1.26,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 1488.38,
+     "min_us": 1484.89,
+     "max_us": 1498.22,
+     "spread_pct": 0.9,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid two loads: masked 128-dim V load + full cached K re-read, where(), x 1/w",
+    "tile": "4x64x8",
+    "mode": 10,
+    "n_keys": 240763,
+    "error": "OutOfResources: out of resource: shared memory, Required: 102400, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   }
+  ],
+  "32731": [
+   {
+    "variant": "tree kernel (shipped)",
+    "tile": "8x64x8",
+    "mode": null,
+    "n_keys": 32731,
+    "rel_l2_vs_shipped": 0.0,
+    "rel_l2_vs_stock_fp64": 0.0019493609520785198,
+    "rel_l2_vs_derived_fp64": 0.038681466508302245,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 200.81,
+     "min_us": 196.53,
+     "max_us": 201.41,
+     "spread_pct": 2.43,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 178.08,
+     "min_us": 175.29,
+     "max_us": 178.6,
+     "spread_pct": 1.86,
+     "n": 10
+    }
+   },
+   {
+    "variant": "copy of stock",
+    "tile": "8x64x8",
+    "mode": 0,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.0,
+    "rel_l2_vs_shipped": 0.0,
+    "rel_l2_vs_stock_fp64": 0.0019493609520785198,
+    "rel_l2_vs_derived_fp64": 0.038681466508302245,
+    "bit_identical_to_tree_kernel_same_tile": true,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 203.48,
+     "min_us": 202.03,
+     "max_us": 207.0,
+     "spread_pct": 2.44,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 178.53,
+     "min_us": 177.41,
+     "max_us": 179.64,
+     "spread_pct": 1.25,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, P.K^T (upper bound, wrong output)",
+    "tile": "8x64x8",
+    "mode": 1,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "hybrid where: masked 128-dim V load + K^T, x 1/w",
+    "tile": "8x64x8",
+    "mode": 2,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 139264, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "hybrid split: [N,128] V gather + 128-wide dot, P.K^T, x 1/w",
+    "tile": "8x64x8",
+    "mode": 3,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "no P.V at all (QK + softmax only, wrong output)",
+    "tile": "8x64x8",
+    "mode": 4,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.7734906673431396,
+    "rel_l2_vs_shipped": 0.9999763698506469,
+    "rel_l2_vs_stock_fp64": 0.9999763189960617,
+    "rel_l2_vs_derived_fp64": 0.9999758120236857,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 121.25,
+     "min_us": 120.83,
+     "max_us": 121.59,
+     "spread_pct": 0.62,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 95.27,
+     "min_us": 94.4,
+     "max_us": 95.98,
+     "spread_pct": 1.66,
+     "n": 10
+    }
+   },
+   {
+    "variant": "128-dim V gather + 128-wide dot only (wrong output)",
+    "tile": "8x64x8",
+    "mode": 5,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.7734906673431396,
+    "rel_l2_vs_shipped": 0.9549604678225619,
+    "rel_l2_vs_stock_fp64": 0.954968427004428,
+    "rel_l2_vs_derived_fp64": 0.9551860937307589,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 151.41,
+     "min_us": 150.82,
+     "max_us": 151.61,
+     "spread_pct": 0.52,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 126.4,
+     "min_us": 126.15,
+     "max_us": 127.54,
+     "spread_pct": 1.1,
+     "n": 10
+    }
+   },
+   {
+    "variant": "stock with V reads confined to 64 hot rows (no V traffic, wrong output)",
+    "tile": "8x64x8",
+    "mode": 7,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 1.10546875,
+    "rel_l2_vs_shipped": 1.6444228167566046,
+    "rel_l2_vs_stock_fp64": 1.644395839946332,
+    "rel_l2_vs_derived_fp64": 1.6416021267628014,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 193.78,
+     "min_us": 193.21,
+     "max_us": 194.0,
+     "spread_pct": 0.41,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 168.81,
+     "min_us": 167.26,
+     "max_us": 170.15,
+     "spread_pct": 1.71,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V read: V operand = second (cached) K load (upper bound, wrong output)",
+    "tile": "8x64x8",
+    "mode": 8,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.730224609375,
+    "rel_l2_vs_shipped": 0.9458589408044349,
+    "rel_l2_vs_stock_fp64": 0.9458598884861411,
+    "rel_l2_vs_derived_fp64": 0.9459253086995527,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 190.51,
+     "min_us": 190.26,
+     "max_us": 191.2,
+     "spread_pct": 0.49,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 166.46,
+     "min_us": 165.79,
+     "max_us": 168.82,
+     "spread_pct": 1.82,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid re-read: 128 dims from V, 384 from the K rows, x 1/w",
+    "tile": "8x64x8",
+    "mode": 9,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.080078125,
+    "rel_l2_vs_shipped": 0.0387979601224921,
+    "rel_l2_vs_stock_fp64": 0.03876459809481017,
+    "rel_l2_vs_derived_fp64": 0.00197942273641005,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 380.14,
+     "min_us": 379.73,
+     "max_us": 380.93,
+     "spread_pct": 0.32,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 351.41,
+     "min_us": 350.57,
+     "max_us": 351.88,
+     "spread_pct": 0.37,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid two loads: masked 128-dim V load + full cached K re-read, where(), x 1/w",
+    "tile": "8x64x8",
+    "mode": 10,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 139264, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "no V load, transposed accumulate acc^T += K . P^T (upper bound, wrong output)",
+    "tile": "8x64x8",
+    "mode": 11,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "hybrid transposed: acc^T += K . P^T, [N,128] V gather + 128-wide dot, x 1/w",
+    "tile": "8x64x8",
+    "mode": 12,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "tree kernel",
+    "tile": "8x32x8",
+    "mode": null,
+    "n_keys": 32731,
+    "rel_l2_vs_shipped": 0.0008210857867328559,
+    "rel_l2_vs_stock_fp64": 0.0019496148491494362,
+    "rel_l2_vs_derived_fp64": 0.03868360691102304,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 250.32,
+     "min_us": 249.42,
+     "max_us": 250.55,
+     "spread_pct": 0.45,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 229.65,
+     "min_us": 227.7,
+     "max_us": 230.44,
+     "spread_pct": 1.19,
+     "n": 10
+    }
+   },
+   {
+    "variant": "copy of stock",
+    "tile": "8x32x8",
+    "mode": 0,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.001953125,
+    "rel_l2_vs_shipped": 0.0008210857867328559,
+    "rel_l2_vs_stock_fp64": 0.0019496148491494362,
+    "rel_l2_vs_derived_fp64": 0.03868360691102304,
+    "bit_identical_to_tree_kernel_same_tile": true,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 252.41,
+     "min_us": 251.59,
+     "max_us": 253.49,
+     "spread_pct": 0.75,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 227.59,
+     "min_us": 227.21,
+     "max_us": 228.18,
+     "spread_pct": 0.42,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, P.K^T (upper bound, wrong output)",
+    "tile": "8x32x8",
+    "mode": 1,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.730224609375,
+    "rel_l2_vs_shipped": 0.9458593001061768,
+    "rel_l2_vs_stock_fp64": 0.9458602470058325,
+    "rel_l2_vs_derived_fp64": 0.9459256509740681,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 226.89,
+     "min_us": 225.44,
+     "max_us": 227.56,
+     "spread_pct": 0.94,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 201.32,
+     "min_us": 200.56,
+     "max_us": 202.25,
+     "spread_pct": 0.84,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid where: masked 128-dim V load + K^T, x 1/w",
+    "tile": "8x32x8",
+    "mode": 2,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 102400, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "hybrid split: [N,128] V gather + 128-wide dot, P.K^T, x 1/w",
+    "tile": "8x32x8",
+    "mode": 3,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.080078125,
+    "rel_l2_vs_shipped": 0.038797345741043494,
+    "rel_l2_vs_stock_fp64": 0.03876273475241319,
+    "rel_l2_vs_derived_fp64": 0.0019770338492373276,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 280.21,
+     "min_us": 279.28,
+     "max_us": 280.93,
+     "spread_pct": 0.59,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 259.06,
+     "min_us": 257.3,
+     "max_us": 260.25,
+     "spread_pct": 1.14,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V read: V operand = second (cached) K load (upper bound, wrong output)",
+    "tile": "8x32x8",
+    "mode": 8,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.730224609375,
+    "rel_l2_vs_shipped": 0.9458593001061768,
+    "rel_l2_vs_stock_fp64": 0.9458602470058325,
+    "rel_l2_vs_derived_fp64": 0.9459256509740681,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 244.69,
+     "min_us": 243.19,
+     "max_us": 245.76,
+     "spread_pct": 1.05,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 219.4,
+     "min_us": 218.71,
+     "max_us": 220.58,
+     "spread_pct": 0.85,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid two loads: masked 128-dim V load + full cached K re-read, where(), x 1/w",
+    "tile": "8x32x8",
+    "mode": 10,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 102400, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "no V load, transposed accumulate acc^T += K . P^T (upper bound, wrong output)",
+    "tile": "8x32x8",
+    "mode": 11,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.730224609375,
+    "rel_l2_vs_shipped": 0.9458593053819233,
+    "rel_l2_vs_stock_fp64": 0.9458602522947959,
+    "rel_l2_vs_derived_fp64": 0.9459256562353965,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 257.84,
+     "min_us": 257.27,
+     "max_us": 258.57,
+     "spread_pct": 0.5,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 231.87,
+     "min_us": 231.72,
+     "max_us": 232.63,
+     "spread_pct": 0.39,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid transposed: acc^T += K . P^T, [N,128] V gather + 128-wide dot, x 1/w",
+    "tile": "8x32x8",
+    "mode": 12,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 131072, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   },
+   {
+    "variant": "tree kernel",
+    "tile": "4x32x4",
+    "mode": null,
+    "n_keys": 32731,
+    "rel_l2_vs_shipped": 0.0008210857867328559,
+    "rel_l2_vs_stock_fp64": 0.0019496148491494362,
+    "rel_l2_vs_derived_fp64": 0.03868360691102304,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 228.49,
+     "min_us": 227.7,
+     "max_us": 229.3,
+     "spread_pct": 0.7,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 205.75,
+     "min_us": 205.04,
+     "max_us": 206.39,
+     "spread_pct": 0.65,
+     "n": 10
+    }
+   },
+   {
+    "variant": "copy of stock",
+    "tile": "4x32x4",
+    "mode": 0,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.001953125,
+    "rel_l2_vs_shipped": 0.0008210857867328559,
+    "rel_l2_vs_stock_fp64": 0.0019496148491494362,
+    "rel_l2_vs_derived_fp64": 0.03868360691102304,
+    "bit_identical_to_tree_kernel_same_tile": true,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 224.23,
+     "min_us": 222.83,
+     "max_us": 226.0,
+     "spread_pct": 1.42,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 199.83,
+     "min_us": 199.26,
+     "max_us": 202.23,
+     "spread_pct": 1.49,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, P.K^T (upper bound, wrong output)",
+    "tile": "4x32x4",
+    "mode": 1,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.730224609375,
+    "rel_l2_vs_shipped": 0.9458593001061768,
+    "rel_l2_vs_stock_fp64": 0.9458602470058325,
+    "rel_l2_vs_derived_fp64": 0.9459256509740681,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 270.34,
+     "min_us": 267.88,
+     "max_us": 272.25,
+     "spread_pct": 1.61,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 243.1,
+     "min_us": 242.0,
+     "max_us": 244.18,
+     "spread_pct": 0.9,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid where: masked 128-dim V load + K^T, x 1/w",
+    "tile": "4x32x4",
+    "mode": 2,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.080078125,
+    "rel_l2_vs_shipped": 0.038797345741043494,
+    "rel_l2_vs_stock_fp64": 0.03876273475241319,
+    "rel_l2_vs_derived_fp64": 0.0019770338492373276,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 343.12,
+     "min_us": 341.53,
+     "max_us": 344.32,
+     "spread_pct": 0.81,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 316.68,
+     "min_us": 315.38,
+     "max_us": 317.85,
+     "spread_pct": 0.78,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid split: [N,128] V gather + 128-wide dot, P.K^T, x 1/w",
+    "tile": "4x32x4",
+    "mode": 3,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.080078125,
+    "rel_l2_vs_shipped": 0.038797345741043494,
+    "rel_l2_vs_stock_fp64": 0.03876273475241319,
+    "rel_l2_vs_derived_fp64": 0.0019770338492373276,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 366.67,
+     "min_us": 365.06,
+     "max_us": 368.21,
+     "spread_pct": 0.86,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 341.79,
+     "min_us": 339.91,
+     "max_us": 343.14,
+     "spread_pct": 0.94,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid two loads: masked 128-dim V load + full cached K re-read, where(), x 1/w",
+    "tile": "4x32x4",
+    "mode": 10,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.080078125,
+    "rel_l2_vs_shipped": 0.038797345741043494,
+    "rel_l2_vs_stock_fp64": 0.03876273475241319,
+    "rel_l2_vs_derived_fp64": 0.0019770338492373276,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 322.23,
+     "min_us": 321.61,
+     "max_us": 324.16,
+     "spread_pct": 0.79,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 299.09,
+     "min_us": 297.72,
+     "max_us": 300.09,
+     "spread_pct": 0.79,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, transposed accumulate acc^T += K . P^T (upper bound, wrong output)",
+    "tile": "4x32x4",
+    "mode": 11,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.730224609375,
+    "rel_l2_vs_shipped": 0.9458593053819233,
+    "rel_l2_vs_stock_fp64": 0.9458602522947959,
+    "rel_l2_vs_derived_fp64": 0.9459256562353965,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 373.88,
+     "min_us": 372.24,
+     "max_us": 374.58,
+     "spread_pct": 0.63,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 347.21,
+     "min_us": 346.79,
+     "max_us": 348.76,
+     "spread_pct": 0.57,
+     "n": 10
+    }
+   },
+   {
+    "variant": "tree kernel",
+    "tile": "4x64x8",
+    "mode": null,
+    "n_keys": 32731,
+    "rel_l2_vs_shipped": 0.0,
+    "rel_l2_vs_stock_fp64": 0.0019493609520785198,
+    "rel_l2_vs_derived_fp64": 0.038681466508302245,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 246.1,
+     "min_us": 244.85,
+     "max_us": 247.06,
+     "spread_pct": 0.9,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 221.36,
+     "min_us": 220.46,
+     "max_us": 222.23,
+     "spread_pct": 0.8,
+     "n": 10
+    }
+   },
+   {
+    "variant": "copy of stock",
+    "tile": "4x64x8",
+    "mode": 0,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": true,
+    "max_abs_vs_shipped": 0.0,
+    "rel_l2_vs_shipped": 0.0,
+    "rel_l2_vs_stock_fp64": 0.0019493609520785198,
+    "rel_l2_vs_derived_fp64": 0.038681466508302245,
+    "bit_identical_to_tree_kernel_same_tile": true,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 246.73,
+     "min_us": 245.81,
+     "max_us": 247.66,
+     "spread_pct": 0.75,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 221.37,
+     "min_us": 220.06,
+     "max_us": 222.99,
+     "spread_pct": 1.33,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V read: V operand = second (cached) K load (upper bound, wrong output)",
+    "tile": "4x64x8",
+    "mode": 8,
+    "n_keys": 32731,
+    "compile_s": 0.0,
+    "finite": true,
+    "output_is_valid": false,
+    "max_abs_vs_shipped": 0.730224609375,
+    "rel_l2_vs_shipped": 0.9458589408044349,
+    "rel_l2_vs_stock_fp64": 0.9458598884861411,
+    "rel_l2_vs_derived_fp64": 0.9459253086995527,
+    "bit_identical_to_tree_kernel_same_tile": false,
+    "graph_replay_equals_eager": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 237.73,
+     "min_us": 237.11,
+     "max_us": 238.6,
+     "spread_pct": 0.62,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 212.88,
+     "min_us": 211.58,
+     "max_us": 213.39,
+     "spread_pct": 0.85,
+     "n": 10
+    }
+   },
+   {
+    "variant": "hybrid two loads: masked 128-dim V load + full cached K re-read, where(), x 1/w",
+    "tile": "4x64x8",
+    "mode": 10,
+    "n_keys": 32731,
+    "error": "OutOfResources: out of resource: shared memory, Required: 102400, Hardware limit: 101376. Reducing block sizes or `num_stages` may help."
+   }
+  ]
+ },
+ "decode": {
+  "240763": [
+   {
+    "variant": "stock",
+    "cfg": {
+     "block_n": 64,
+     "warps": 8,
+     "stages": 2,
+     "splits": 64,
+     "block_h": 16
+    },
+    "has_mla": false,
+    "n_keys": 240763,
+    "finite": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 756.13,
+     "min_us": 744.71,
+     "max_us": 757.06,
+     "spread_pct": 1.63,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 743.49,
+     "min_us": 731.3,
+     "max_us": 754.33,
+     "spread_pct": 3.1,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, v = trans(k) (HAS_MLA path; wrong output)",
+    "cfg": {
+     "block_n": 64,
+     "warps": 8,
+     "stages": 2,
+     "splits": 64,
+     "block_h": 16
+    },
+    "has_mla": true,
+    "n_keys": 240763,
+    "finite": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 652.47,
+     "min_us": 647.76,
+     "max_us": 656.29,
+     "spread_pct": 1.31,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 623.51,
+     "min_us": 617.86,
+     "max_us": 635.75,
+     "spread_pct": 2.87,
+     "n": 10
+    }
+   },
+   {
+    "variant": "stock",
+    "cfg": {
+     "block_n": 64,
+     "warps": 8,
+     "stages": 2,
+     "splits": 40,
+     "block_h": 16
+    },
+    "has_mla": false,
+    "n_keys": 240763,
+    "finite": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 668.07,
+     "min_us": 659.69,
+     "max_us": 676.63,
+     "spread_pct": 2.54,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 659.56,
+     "min_us": 655.48,
+     "max_us": 663.12,
+     "spread_pct": 1.16,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, v = trans(k) (HAS_MLA path; wrong output)",
+    "cfg": {
+     "block_n": 64,
+     "warps": 8,
+     "stages": 2,
+     "splits": 40,
+     "block_h": 16
+    },
+    "has_mla": true,
+    "n_keys": 240763,
+    "finite": true,
+    "calls_per_repeat": 400,
+    "full_call": {
+     "median_us": 549.44,
+     "min_us": 544.06,
+     "max_us": 557.7,
+     "spread_pct": 2.48,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 535.92,
+     "min_us": 533.98,
+     "max_us": 539.35,
+     "spread_pct": 1.0,
+     "n": 10
+    }
+   }
+  ],
+  "32731": [
+   {
+    "variant": "stock",
+    "cfg": {
+     "block_n": 64,
+     "warps": 8,
+     "stages": 2,
+     "splits": 64,
+     "block_h": 16
+    },
+    "has_mla": false,
+    "n_keys": 32731,
+    "finite": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 132.95,
+     "min_us": 131.05,
+     "max_us": 133.57,
+     "spread_pct": 1.89,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 114.55,
+     "min_us": 113.65,
+     "max_us": 116.53,
+     "spread_pct": 2.51,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, v = trans(k) (HAS_MLA path; wrong output)",
+    "cfg": {
+     "block_n": 64,
+     "warps": 8,
+     "stages": 2,
+     "splits": 64,
+     "block_h": 16
+    },
+    "has_mla": true,
+    "n_keys": 32731,
+    "finite": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 111.36,
+     "min_us": 110.7,
+     "max_us": 113.1,
+     "spread_pct": 2.16,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 91.05,
+     "min_us": 90.73,
+     "max_us": 91.28,
+     "spread_pct": 0.6,
+     "n": 10
+    }
+   },
+   {
+    "variant": "stock",
+    "cfg": {
+     "block_n": 64,
+     "warps": 8,
+     "stages": 2,
+     "splits": 40,
+     "block_h": 16
+    },
+    "has_mla": false,
+    "n_keys": 32731,
+    "finite": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 108.54,
+     "min_us": 108.07,
+     "max_us": 108.86,
+     "spread_pct": 0.73,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 100.5,
+     "min_us": 99.27,
+     "max_us": 103.02,
+     "spread_pct": 3.74,
+     "n": 10
+    }
+   },
+   {
+    "variant": "no V load, v = trans(k) (HAS_MLA path; wrong output)",
+    "cfg": {
+     "block_n": 64,
+     "warps": 8,
+     "stages": 2,
+     "splits": 40,
+     "block_h": 16
+    },
+    "has_mla": true,
+    "n_keys": 32731,
+    "finite": true,
+    "calls_per_repeat": 1600,
+    "full_call": {
+     "median_us": 89.1,
+     "min_us": 87.59,
+     "max_us": 89.37,
+     "spread_pct": 2.0,
+     "n": 10
+    },
+    "stage1_only": {
+     "median_us": 78.55,
+     "min_us": 78.19,
+     "max_us": 79.49,
+     "spread_pct": 1.66,
+     "n": 10
+    }
+   }
+  ]
+ }
+}
