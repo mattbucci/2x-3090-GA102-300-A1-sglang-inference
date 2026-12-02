@@ -17,8 +17,10 @@ a repeat "hits" when over 90 % of its prompt comes from the cache. `chains.log` 
 | qwen36-dense | 16 | 378,231 | 10 / 0 | 89.0 |
 | qwen36-dense | **24** | 325,171 | 10 / 10 | 89.0 |
 | qwen36-dense | 32 | 254,425 | 10 / 10 | under the window |
+| nemotron3-omni | 8 -> **32** | 4,868,095 -> 4,484,639 | 0 / 0 -> 10 / 10 | 195.1 |
+| qwen36-vl-reap | 8 -> **32** | 2,421,823 -> 2,270,911 | 0 / 0 -> 10 / 10 | 184.3 |
 
 Defaults changed to the bold sizes (`MAMBA_CACHE_SIZE` overrides). A slot costs about 4.4K tokens of pool on the
 27B Qwen3.8 presets and 7.7K on qwen36-dense; decode is unchanged at every size that keeps the window.
-Not measured: nemotron3-omni, qwen36-vl-reap, qwen36-dense-ct (same flag, left at 8); the turn cost a miss had in a
+qwen36-dense-ct takes qwen36-dense's 24 unmeasured (same model, another build). Not measured: the turn cost a miss had in a
 real agent session; more than 10 interleaved 11K prompts (20 miss at 32 on qwen38).

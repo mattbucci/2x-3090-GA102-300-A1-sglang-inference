@@ -592,7 +592,7 @@ apply_preset() {
             MODEL="${MODEL:-$MODELS_DIR/hf-mattbucci/Qwen3.6-VL-REAP-26B-A3B-AWQ}"
             QUANT="awq_marlin"
             CTX=262144; MEM=0.85; MAX_RUNNING=4; CHUNKED=8192; DECODE_STEPS=32
-            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-8}"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-32}"
             REASONING="--reasoning-parser qwen3"
             EXTRA_ARGS="${EXTRA_ARGS:-} --enable-multimodal --tool-call-parser qwen3_coder"
             # CUDA graphs ON (the qwen36 capture config) + fp8_e4m3 KV. The disabled-graph pin was
@@ -679,7 +679,7 @@ apply_preset() {
             MODEL="${MODEL:-$MODELS_DIR/hf-mattbucci/Qwen3.6-27B-AWQ-CT}"
             QUANT="compressed-tensors"
             CTX=32768; MEM=0.80; MAX_RUNNING=8; CHUNKED=8192; DECODE_STEPS=32
-            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-8}"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-24}"
             CHAT_TEMPLATE="--chat-template \$MODEL/chat_template.jinja"
             REASONING="--reasoning-parser qwen3"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen3_coder"
@@ -1262,7 +1262,7 @@ apply_preset() {
             # benchmarks/nemotron3-omni-awq-serve-2026-06-16.md.
             QUANT="${QUANT:-moe_wna16}"
             CTX=262144; MEM=0.85; MAX_RUNNING=1; CHUNKED=4096
-            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-8}"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-32}"
             REASONING="--reasoning-parser nemotron_3"
             CHAT_TEMPLATE="--chat-template \$MODEL/chat_template.jinja"
             EXTRA_ARGS="${EXTRA_ARGS:-} --enable-multimodal --tool-call-parser qwen3_coder --trust-remote-code"
