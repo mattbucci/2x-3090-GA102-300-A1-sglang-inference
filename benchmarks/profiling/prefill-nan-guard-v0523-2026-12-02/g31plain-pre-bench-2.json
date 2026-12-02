@@ -1,0 +1,30 @@
+{
+  "model": "g31plain-pre",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-12-02 10:12:34",
+  "output_tokens": 256,
+  "max_total_num_tokens": 306418,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 1067,
+      "ttft_ms": 465.94,
+      "tpot_ms": 14.07,
+      "throughput": 63.14,
+      "tok_per_sec": 71.1,
+      "completion_tokens": 256
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32731,
+      "ttft_ms": 12645.12,
+      "tpot_ms": 15.3,
+      "throughput": 15.47,
+      "tok_per_sec": 65.4,
+      "completion_tokens": 256
+    }
+  ]
+}

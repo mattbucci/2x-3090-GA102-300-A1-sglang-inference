@@ -1,0 +1,30 @@
+{
+  "model": "q38-on",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-12-02 09:56:43",
+  "output_tokens": 256,
+  "max_total_num_tokens": 448977,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 1030,
+      "ttft_ms": 386.86,
+      "tpot_ms": 5.94,
+      "throughput": 134.66,
+      "tok_per_sec": 168.4,
+      "completion_tokens": 256
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 33266,
+      "ttft_ms": 8345.44,
+      "tpot_ms": 8.39,
+      "throughput": 24.42,
+      "tok_per_sec": 119.2,
+      "completion_tokens": 256
+    }
+  ]
+}
