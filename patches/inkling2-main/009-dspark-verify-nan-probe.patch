@@ -1,0 +1,53 @@
+diff --git a/python/sglang/srt/speculative/dspark_components/dspark_worker_v2.py b/python/sglang/srt/speculative/dspark_components/dspark_worker_v2.py
+--- a/python/sglang/srt/speculative/dspark_components/dspark_worker_v2.py
++++ b/python/sglang/srt/speculative/dspark_components/dspark_worker_v2.py
+@@ -121,6 +121,15 @@
+ _is_npu = is_npu()
+ 
+ 
++# [3090] SGLANG_RDNA4_VERIFY_NAN_PROBE=1 probes DSpark verify rows for NaN and logs a hit (off by
++# default: it costs 2-3 % of decode on GA102); SGLANG_RDNA4_VERIFY_NAN_INJECT=N poisons the Nth
++# verify once (the probe's own test).
++_VERIFY_NAN_PROBE = os.environ.get("SGLANG_RDNA4_VERIFY_NAN_PROBE", "0") == "1"
++_verify_nan_inject_at = int(os.environ.get("SGLANG_RDNA4_VERIFY_NAN_INJECT", "0"))
++_verify_nan_hits = 0
++_verify_nan_pending = None
++
++
+ @runtime_checkable
+ class _SupportsDSparkTargetHiddenProjection(Protocol):
+     def set_dspark_target_hidden_projector(
+@@ -1449,6 +1458,17 @@
+         grammar_barrier=None,
+         coordination_plan=None,
+     ) -> GenerationBatchResult:
++        global _verify_nan_hits, _verify_nan_pending, _verify_nan_inject_at
++        if _verify_nan_pending is not None:
++            # the previous step's verify has been read back already: this does not wait
++            nan_rows, _verify_nan_pending = int(_verify_nan_pending), None
++            if nan_rows:
++                _verify_nan_hits += 1
++                logger.error(
++                    "DSpark verify returned non-finite logits on %d rows of the previous step (occurrence %d)",
++                    nan_rows,
++                    _verify_nan_hits,
++                )
+         if batch.spec_info is None:
+             batch.spec_info = DFlashDraftInputV2.create_idle_input(device=self.device)
+         draft_input = batch.spec_info
+@@ -1670,6 +1690,15 @@
+             grammar_tree, logits_output=logits_output, barrier=grammar_barrier
+         )
+         target_logits = logits_output.next_token_logits
++        # [3090] probe the verify rows for NaN (the prefill guard of patch 006 does not see verify
++        # rows; the sampler would sanitize the row silently). The flag is read at the top of the
++        # next step: reading it here waits for the verify forward and costs 9-12 % of decode.
++        if _VERIFY_NAN_PROBE and target_logits is not None:
++            if _verify_nan_inject_at > 0:
++                _verify_nan_inject_at -= 1
++                if _verify_nan_inject_at == 0:
++                    target_logits[0].fill_(float("nan"))
++            _verify_nan_pending = torch.isnan(target_logits.sum(dim=-1)).sum()
+         # Without sampling info (a simulated greedy accept drops it), nothing
+         # adjusts the logits: the drop requires a route that adjusts nothing.
+         if sampling_info is not None:

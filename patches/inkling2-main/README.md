@@ -4,7 +4,7 @@ Base: upstream SGLang main `884b0b9` (2026-11-29), which carries Inkling-2-Mini 
 Worktree `/home/letsrtfm/sglang-main-1129` + env `sglang-main-1129` (`/data` is nearly full; `pip install -e` builds
 upstream's Rust extensions, about 9 min); the preset picks it through `INKLING_ENV`. The previous base (PR #51926 head
 `9c64454bba`, `/data/sglang-main-inkling`, env `sglang-main`) stays as the rollback. Apply in order with
-`git -C /home/letsrtfm/sglang-main-1129 apply patches/inkling2-main/00{1,2,3,4,5}-*.patch`.
+`git -C /home/letsrtfm/sglang-main-1129 apply patches/inkling2-main/00{1,2,3,4,5,6,7,8,9}-*.patch`.
 
 What 001 changes for SM8x (all marked `[3090 inkling2-ampere]`):
 - attention: no FA4 (grouped-head decode + extend kernels: each K/V tile serves the KV head's 3 query heads; decode tables built on device so decode CUDA graphs capture; extend reads the cached prefix through the KV rail and the chunk's own K/V through its write locations, so a single-request extend needs no host sync or rail rebuild — the precondition for capturing prefill graphs) → `inkling2_attn_ampere.py` writes K/V through the Triton backend (window sub-pool aware) and runs
@@ -159,3 +159,19 @@ it stays opt-in (`benchmarks/inkling2/dspark-verify-widths-2026-11-30/`). CPU te
 One-token verify tile (in 001, the Ampere equivalent of R9700 patch 147): a batch of one-token extends uses the decode
 kernel's 16-row tile; 24 requests on the no-draft tier 1,071 -> 1,096 tok/s with short prompts and 788 -> 887 with 11K
 tokens of context each (`benchmarks/inkling2/dspark-verify-widths-2026-11-30/`).
+
+**008 `inkling2-loopcd`** — LoopCD (arXiv:2610.02185), ports of R9700 patches 149 (logit guide against the first
+loop pass, reference visits of the coda with their own caches), 150 (lazy reference visits) and 153 (hidden mode,
+fixed strength, plausibility cutoff, per-request strength), plus one option of ours. Everything is off without
+`SGLANG_RDNA4_INKLING_LOOPCD=1`: `_STRENGTH` (0.5 logit / 0.25 hidden), `_GUIDE_THINKING=1`, `_LAZY=1`,
+`_MODE=hidden` (contrast of the loop state ahead of the coda: no reference visits, stock cache layout),
+`_ADAPTIVE=0`, `_ALPHA=x`, request `custom_params {"loopcd_strength": x}`, `_DEBUG=reference|one_pass`, and
+`_GATE=disagree` (ours: guide a row only where the first pass's top token differs from the final pass's). Port
+deviations: `benchmarks/inkling2/loopcd-hidden-2026-12-01/PORT-NOTES.md`; CPU test
+`scripts/eval/test_inkling2_loopcd_options.py`. Measured on GA102 and not a default: the logit guide costs 10 % of
+the pool and loses on code tokens, the gate and the hidden mode are neutral, the hidden mode is free
+(`benchmarks/quality/loopcd-swebench-batches-2026-11-30.md`, `benchmarks/inkling2/loopcd-hidden-2026-12-01/`).
+
+**009 `dspark-verify-nan-probe`** — `SGLANG_RDNA4_VERIFY_NAN_PROBE=1` logs a DSpark verify whose rows hold NaN
+(006 guards prefill rows only); the flag is read at the top of the next step. Opt-in: 2-3 % of decode
+(`benchmarks/inkling2/verify-nan-probe-2026-11-30/`). `SGLANG_RDNA4_VERIFY_NAN_INJECT=N` is its test.
