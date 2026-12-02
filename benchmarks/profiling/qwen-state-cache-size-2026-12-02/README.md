@@ -24,3 +24,19 @@ Defaults changed to the bold sizes (`MAMBA_CACHE_SIZE` overrides). A slot costs 
 27B Qwen3.8 presets and 7.7K on qwen36-dense; decode is unchanged at every size that keeps the window.
 qwen36-dense-ct takes qwen36-dense's 24 unmeasured (same model, another build). Not measured: the turn cost a miss had in a
 real agent session; more than 10 interleaved 11K prompts (20 miss at 32 on qwen38).
+
+## The rest of the fleet, as shipped (`scripts/eval/cache_interleave_probe.py`)
+
+Repeats that hit after 10 / 20 interleaved prompts:
+
+| preset | ~1.6K-token prompts | ~11K-token prompts |
+|---|---|---|
+| inkling2-mini (state cache 155) | 10 of 10, 20 of 20 | 10 of 10, 0 of 20 |
+| flint | 10, 20 | 10, 20 |
+| gemma4 | 10, 20 | 10, 0 of 20 |
+| gemma4-21b-reap | 10, 20 | 10, 20 |
+| gemma4-12b | 10, 20 | 10, 20 |
+
+No preset outside the Qwen / Nemotron GDN group loses a repeat at ten interleaved prompts. Twenty 11K-token prompts
+(about 225K tokens held at once) miss on inkling2-mini, gemma4 and — at state cache 32 — qwen38: not investigated;
+the sliding-window pool is the first suspect on the first two.
