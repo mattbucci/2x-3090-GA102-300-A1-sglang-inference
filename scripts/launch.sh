@@ -840,8 +840,9 @@ apply_preset() {
             REASONING="--reasoning-parser inkling"
             CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill full --cuda-graph-bs-prefill 1 2 4 8 16 32 64 128 256 --cuda-graph-max-bs-prefill 1"
             EXTRA_ARGS="${EXTRA_ARGS:-} --attention-backend triton --tool-call-parser inkling2 --enable-multimodal"
-            # INKLING_TEAM=<slots> (e.g. 32): the agent-team setting (many omp subagents at once, R9700's fan-out
-            # guide) instead of one deep session. fp8 e5m2 KV doubles the shared pool (369K against 185K tokens at
+            # INKLING_TEAM=<slots>, DEFAULT 32 (user decision 2026-12-04, the production shape): the agent-team
+            # setting (many omp subagents at once, R9700's fan-out guide). INKLING_TEAM=0 restores the one-slot
+            # single-session preset (KV pool 547K instead of ~370K / ~334K with LoopCD). fp8 e5m2 KV doubles the shared pool (369K against 185K tokens at
             # 32 slots; bf16 ran at 0.95 of its pool and lost a module), decode graphs to the slot count, window
             # ratio 0.25, thinking stripped from the cache, no-draft tier from 24 requests. Fan-out eval 24/24 in
             # 429 / 451 s at 390-397 output tok/s (benchmarks/quality/fanout-inkling2-3090-s32-*.json).
@@ -854,7 +855,8 @@ apply_preset() {
             #   INKLING_TEAM_PREFILL_GRAPH=N (2..8)  N request slots with device-built block tables
             #       (SGLANG_INKLING2_AMPERE_PREFILL_GRAPH_MULTI=1): also covers several requests in one batch of
             #       <= 256 tokens (4 follow-ups at once 145 -> 119 ms); opt-in.
-            if [[ "${INKLING_TEAM:-0}" != "0" ]]; then
+            if [[ "${INKLING_TEAM:-32}" != "0" ]]; then
+                INKLING_TEAM="${INKLING_TEAM:-32}"
                 MAX_RUNNING="$INKLING_TEAM"; INKLING_ADAPTIVE="${INKLING_ADAPTIVE:-1}"
                 INK_PG="--cuda-graph-backend-prefill full --cuda-graph-bs-prefill 1 2 4 8 16 32 64 128 256 --cuda-graph-max-bs-prefill 1 --cuda-graph-config"
                 case "${INKLING_TEAM_PREFILL_GRAPH:-1}" in
@@ -887,6 +889,14 @@ apply_preset() {
                     *) export SGLANG_RDNA4_DSPARK_ADAPTIVE="$INKLING_ADAPTIVE" ;;
                 esac
             fi
+            # LoopCD (patch inkling2-main/008, R9700's production setting), DEFAULT ON (user decision 2026-12-04):
+            # logit mode, strength 0.5, thinking rows guided. R9700: 57 vs 60 of 96 paired SWE-bench Lite (n.s.) in
+            # 0.66x the session time. Here: ~10 % of the KV pool (369K -> 334K at 32 slots), ~15 % decode; on the
+            # 16,638 single-right-token rows a wash except code (-0.65 pt). INKLING_LOOPCD=0 serves stock logits.
+            # Hidden mode (free) or lazy mode exclude thinking rows, as R9700 does.
+            export SGLANG_RDNA4_INKLING_LOOPCD="${INKLING_LOOPCD:-${SGLANG_RDNA4_INKLING_LOOPCD:-1}}"
+            if [[ "${SGLANG_RDNA4_INKLING_LOOPCD_LAZY:-0}" == "1" || "${SGLANG_RDNA4_INKLING_LOOPCD_MODE:-logits}" == "hidden" ]]; then _lcd_guide=0; else _lcd_guide=1; fi
+            export SGLANG_RDNA4_INKLING_LOOPCD_GUIDE_THINKING="${INKLING_LOOPCD_GUIDE_THINKING:-${SGLANG_RDNA4_INKLING_LOOPCD_GUIDE_THINKING:-$_lcd_guide}}"
             ;;
         flint)
             # RecursiveSI/flint (FlintForCausalLM, 2026-10): 49-layer MoE, 256
