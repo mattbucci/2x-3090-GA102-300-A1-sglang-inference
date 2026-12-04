@@ -1,0 +1,361 @@
+=== boot1-tp1-flag-mem080.log
+Load weight end. elapsed=13.65 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=4.61 GB, mem usage=18.47 GB.
+RuntimeError: Not enough GPU memory for hybrid (mamba/linear-attention) state cache. Computed max_mamba_cache_size=-6 (total_rest_memory=-0.11 GB, mamba_cache_per_req=2.39 MB). Try: (1) reduce --max-running-requests, (2) increase --mem-fraction-static, (3) red
+=== boot2-tp1-unpaged-mem093.log
+Load weight end. elapsed=4.39 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=4.61 GB, mem usage=18.47 GB.
+Use sliding window memory pool. full_layer_tokens=115091, swa_layer_tokens=11509
+Mamba Cache is allocated. max_mamba_cache_size: 111, conv_state size: 0.26GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.76 GB
+Capture target prefill CUDA graph end. elapsed=29.17 s, mem usage=0.34 GB, avail mem=1.40 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=3.53 s, mem usage=0.01 GB, avail mem=1.39 GB.
+max_total_num_tokens=115091, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=32768, available_gpu_mem=1.39 GB
+The server is fired up and ready to roll!
+=== boot3a-paged-k96-memfd-fail.log
+AttributeError: module 'os' has no attribute 'memfd_create'
+=== boot3-paged-k96.log
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.40 GiB slot tables), 0.53 GiB pinned host store, layer widths (2304, 2304)
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.76 GiB slot tables), 1.01 GiB pinned host store, layer widths (2304, 2304)
+Load weight end. elapsed=23.55 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=8.24 GB, mem usage=14.84 GB.
+Use sliding window memory pool. full_layer_tokens=259156, swa_layer_tokens=25915
+Mamba Cache is allocated. max_mamba_cache_size: 253, conv_state size: 0.59GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.72 GB
+Capture target prefill CUDA graph end. elapsed=6.52 s, mem usage=0.13 GB, avail mem=1.57 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.71 s, mem usage=0.01 GB, avail mem=1.56 GB.
+max_total_num_tokens=259156, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=131072, available_gpu_mem=1.56 GB
+The server is fired up and ready to roll!
+=== boot4-unpaged-ctx131k.log
+Load weight end. elapsed=8.97 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=4.61 GB, mem usage=18.47 GB.
+Use sliding window memory pool. full_layer_tokens=115091, swa_layer_tokens=11509
+Mamba Cache is allocated. max_mamba_cache_size: 111, conv_state size: 0.26GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.76 GB
+Capture target prefill CUDA graph end. elapsed=2.08 s, mem usage=0.20 GB, avail mem=1.54 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.67 s, mem usage=0.01 GB, avail mem=1.53 GB.
+max_total_num_tokens=115091, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=131072, available_gpu_mem=1.53 GB
+The server is fired up and ready to roll!
+=== boot5-paged-k128-stats.log
+Paged experts (Inkling 2): K=128 of 128 experts resident on the GPU (0.53 GiB slot tables), 0.53 GiB pinned host store, layer widths (2304, 2304)
+Paged experts (Inkling 2): K=128 of 128 experts resident on the GPU (1.01 GiB slot tables), 1.01 GiB pinned host store, layer widths (2304, 2304)
+Load weight end. elapsed=19.59 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=4.66 GB, mem usage=18.41 GB.
+Use sliding window memory pool. full_layer_tokens=117276, swa_layer_tokens=11727
+Mamba Cache is allocated. max_mamba_cache_size: 113, conv_state size: 0.27GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.74 GB
+Capture target prefill CUDA graph end. elapsed=2.05 s, mem usage=0.21 GB, avail mem=1.51 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.69 s, mem usage=0.01 GB, avail mem=1.50 GB.
+max_total_num_tokens=117276, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=131072, available_gpu_mem=1.50 GB
+Paged experts (Inkling 2) stats: device path 0 page-ins over 480 layer steps (0.000 per step); host path 0 page-ins over 1 layer steps
+The server is fired up and ready to roll!
+Paged experts (Inkling 2) stats: device path 0 page-ins over 816 layer steps (0.000 per step); host path 0 page-ins over 49 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 5136 layer steps (0.000 per step); host path 0 page-ins over 97 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 9696 layer steps (0.000 per step); host path 0 page-ins over 145 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 14256 layer steps (0.000 per step); host path 0 page-ins over 193 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 18816 layer steps (0.000 per step); host path 0 page-ins over 241 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 23376 layer steps (0.000 per step); host path 0 page-ins over 289 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 27936 layer steps (0.000 per step); host path 0 page-ins over 337 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 32496 layer steps (0.000 per step); host path 0 page-ins over 385 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 37104 layer steps (0.000 per step); host path 0 page-ins over 433 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 37536 layer steps (0.000 per step); host path 0 page-ins over 481 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 37968 layer steps (0.000 per step); host path 0 page-ins over 529 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 38400 layer steps (0.000 per step); host path 0 page-ins over 577 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 50640 layer steps (0.000 per step); host path 0 page-ins over 625 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 50640 layer steps (0.000 per step); host path 0 page-ins over 673 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 50640 layer steps (0.000 per step); host path 0 page-ins over 721 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 50640 layer steps (0.000 per step); host path 0 page-ins over 769 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 50640 layer steps (0.000 per step); host path 0 page-ins over 817 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 50640 layer steps (0.000 per step); host path 0 page-ins over 865 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 50640 layer steps (0.000 per step); host path 0 page-ins over 913 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 50640 layer steps (0.000 per step); host path 0 page-ins over 961 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 62928 layer steps (0.000 per step); host path 0 page-ins over 1009 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 63360 layer steps (0.000 per step); host path 0 page-ins over 1057 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 63792 layer steps (0.000 per step); host path 0 page-ins over 1105 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 64224 layer steps (0.000 per step); host path 0 page-ins over 1153 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 76464 layer steps (0.000 per step); host path 0 page-ins over 1201 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 76464 layer steps (0.000 per step); host path 0 page-ins over 1249 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 76464 layer steps (0.000 per step); host path 0 page-ins over 1297 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 76464 layer steps (0.000 per step); host path 0 page-ins over 1345 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 76464 layer steps (0.000 per step); host path 0 page-ins over 1393 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 76464 layer steps (0.000 per step); host path 0 page-ins over 1441 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 76464 layer steps (0.000 per step); host path 0 page-ins over 1489 layer steps
+Paged experts (Inkling 2) stats: device path 0 page-ins over 76464 layer steps (0.000 per step); host path 0 page-ins over 1537 layer steps
+=== boot6-paged-k96-ctx262k.log
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.40 GiB slot tables), 0.53 GiB pinned host store, layer widths (2304, 2304)
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.76 GiB slot tables), 1.01 GiB pinned host store, layer widths (2304, 2304)
+Load weight end. elapsed=23.40 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=8.24 GB, mem usage=14.84 GB.
+Use sliding window memory pool. full_layer_tokens=259156, swa_layer_tokens=25915
+Mamba Cache is allocated. max_mamba_cache_size: 253, conv_state size: 0.59GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.72 GB
+Capture target prefill CUDA graph end. elapsed=2.20 s, mem usage=0.13 GB, avail mem=1.57 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.69 s, mem usage=0.01 GB, avail mem=1.56 GB.
+max_total_num_tokens=259156, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=262144, available_gpu_mem=1.56 GB
+The server is fired up and ready to roll!
+=== boot7-paged-k96-chunk8k-stats.log
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.40 GiB slot tables), 0.53 GiB pinned host store, layer widths (2304, 2304)
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.76 GiB slot tables), 1.01 GiB pinned host store, layer widths (2304, 2304)
+Load weight end. elapsed=26.36 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=8.24 GB, mem usage=14.84 GB.
+Use sliding window memory pool. full_layer_tokens=259156, swa_layer_tokens=25915
+Mamba Cache is allocated. max_mamba_cache_size: 253, conv_state size: 0.59GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.72 GB
+Capture target prefill CUDA graph end. elapsed=2.29 s, mem usage=0.13 GB, avail mem=1.57 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.71 s, mem usage=0.01 GB, avail mem=1.56 GB.
+max_total_num_tokens=259156, chunked_prefill_size=8192, max_prefill_tokens=16384, max_running_requests=1, context_len=262144, available_gpu_mem=1.56 GB
+Paged experts (Inkling 2) stats: device path 130 page-ins over 480 layer steps (0.271 per step); host path 16 page-ins over 1 layer steps
+The server is fired up and ready to roll!
+Paged experts (Inkling 2) stats: device path 255 page-ins over 864 layer steps (0.295 per step); host path 386 page-ins over 49 layer steps
+Paged experts (Inkling 2) stats: device path 403 page-ins over 1296 layer steps (0.311 per step); host path 1024 page-ins over 97 layer steps
+Paged experts (Inkling 2) stats: device path 569 page-ins over 1728 layer steps (0.329 per step); host path 1454 page-ins over 145 layer steps
+Paged experts (Inkling 2) stats: device path 625 page-ins over 2160 layer steps (0.289 per step); host path 1724 page-ins over 193 layer steps
+Paged experts (Inkling 2) stats: device path 1161 page-ins over 3648 layer steps (0.318 per step); host path 2784 page-ins over 241 layer steps
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 22.00 MiB. GPU 0 has a total capacity of 23.56 GiB of which 4.75 MiB is free. Including non-PyTorch memory, this process has 23.36 GiB memory in use. Of the allocated memory 22.64 GiB is allocated b
+=== boot8-paged-k96-chunk8k-mem090-stats.log
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.40 GiB slot tables), 0.53 GiB pinned host store, layer widths (2304, 2304)
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.76 GiB slot tables), 1.01 GiB pinned host store, layer widths (2304, 2304)
+Load weight end. elapsed=27.15 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=8.24 GB, mem usage=14.84 GB.
+Use sliding window memory pool. full_layer_tokens=231637, swa_layer_tokens=23163
+Mamba Cache is allocated. max_mamba_cache_size: 226, conv_state size: 0.53GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=2.42 GB
+Capture target prefill CUDA graph end. elapsed=2.31 s, mem usage=0.13 GB, avail mem=2.27 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.72 s, mem usage=0.01 GB, avail mem=2.26 GB.
+max_total_num_tokens=231637, chunked_prefill_size=8192, max_prefill_tokens=16384, max_running_requests=1, context_len=262144, available_gpu_mem=2.26 GB
+Paged experts (Inkling 2) stats: device path 130 page-ins over 480 layer steps (0.271 per step); host path 16 page-ins over 1 layer steps
+The server is fired up and ready to roll!
+Paged experts (Inkling 2) stats: device path 255 page-ins over 864 layer steps (0.295 per step); host path 386 page-ins over 49 layer steps
+Paged experts (Inkling 2) stats: device path 403 page-ins over 1296 layer steps (0.311 per step); host path 1024 page-ins over 97 layer steps
+Paged experts (Inkling 2) stats: device path 569 page-ins over 1728 layer steps (0.329 per step); host path 1454 page-ins over 145 layer steps
+Paged experts (Inkling 2) stats: device path 625 page-ins over 2160 layer steps (0.289 per step); host path 1724 page-ins over 193 layer steps
+Paged experts (Inkling 2) stats: device path 1161 page-ins over 3648 layer steps (0.318 per step); host path 2784 page-ins over 241 layer steps
+Paged experts (Inkling 2) stats: device path 1161 page-ins over 3648 layer steps (0.318 per step); host path 4220 page-ins over 289 layer steps
+Paged experts (Inkling 2) stats: device path 1643 page-ins over 5184 layer steps (0.317 per step); host path 5664 page-ins over 337 layer steps
+Paged experts (Inkling 2) stats: device path 1793 page-ins over 5616 layer steps (0.319 per step); host path 6338 page-ins over 385 layer steps
+Paged experts (Inkling 2) stats: device path 1955 page-ins over 6048 layer steps (0.323 per step); host path 6762 page-ins over 433 layer steps
+Paged experts (Inkling 2) stats: device path 2014 page-ins over 6480 layer steps (0.311 per step); host path 7029 page-ins over 481 layer steps
+Paged experts (Inkling 2) stats: device path 3693 page-ins over 18720 layer steps (0.197 per step); host path 8084 page-ins over 529 layer steps
+Paged experts (Inkling 2) stats: device path 3693 page-ins over 18720 layer steps (0.197 per step); host path 9513 page-ins over 577 layer steps
+Paged experts (Inkling 2) stats: device path 3693 page-ins over 18720 layer steps (0.197 per step); host path 10969 page-ins over 625 layer steps
+Paged experts (Inkling 2) stats: device path 3693 page-ins over 18720 layer steps (0.197 per step); host path 12382 page-ins over 673 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 13850 page-ins over 721 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 15292 page-ins over 769 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 16749 page-ins over 817 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 18162 page-ins over 865 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 19633 page-ins over 913 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 21110 page-ins over 961 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 22578 page-ins over 1009 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 24051 page-ins over 1057 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 25500 page-ins over 1105 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 26942 page-ins over 1153 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 28414 page-ins over 1201 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 29847 page-ins over 1249 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 31282 page-ins over 1297 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 32751 page-ins over 1345 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 34210 page-ins over 1393 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 35655 page-ins over 1441 layer steps
+Paged experts (Inkling 2) stats: device path 5153 page-ins over 30960 layer steps (0.166 per step); host path 37114 page-ins over 1489 layer steps
+=== boot9-paged-k64-stats.log
+Paged experts (Inkling 2): K=64 of 128 experts resident on the GPU (0.27 GiB slot tables), 0.53 GiB pinned host store, layer widths (2304, 2304)
+Paged experts (Inkling 2): K=64 of 128 experts resident on the GPU (0.50 GiB slot tables), 1.01 GiB pinned host store, layer widths (2304, 2304)
+Load weight end. elapsed=24.24 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=12.03 GB, mem usage=11.05 GB.
+Use sliding window memory pool. full_layer_tokens=409709, swa_layer_tokens=40970
+Mamba Cache is allocated. max_mamba_cache_size: 400, conv_state size: 0.94GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.72 GB
+Capture target prefill CUDA graph end. elapsed=2.25 s, mem usage=0.13 GB, avail mem=1.57 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.78 s, mem usage=0.01 GB, avail mem=1.56 GB.
+max_total_num_tokens=409709, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=262144, available_gpu_mem=1.56 GB
+Paged experts (Inkling 2) stats: device path 235 page-ins over 480 layer steps (0.490 per step); host path 35 page-ins over 1 layer steps
+The server is fired up and ready to roll!
+Paged experts (Inkling 2) stats: device path 520 page-ins over 864 layer steps (0.602 per step); host path 780 page-ins over 49 layer steps
+Paged experts (Inkling 2) stats: device path 1116 page-ins over 1296 layer steps (0.861 per step); host path 2577 page-ins over 97 layer steps
+Paged experts (Inkling 2) stats: device path 1753 page-ins over 1728 layer steps (1.014 per step); host path 4257 page-ins over 145 layer steps
+Paged experts (Inkling 2) stats: device path 2310 page-ins over 2160 layer steps (1.069 per step); host path 5369 page-ins over 193 layer steps
+Paged experts (Inkling 2) stats: device path 3598 page-ins over 3648 layer steps (0.986 per step); host path 7876 page-ins over 241 layer steps
+Paged experts (Inkling 2) stats: device path 3598 page-ins over 3648 layer steps (0.986 per step); host path 10695 page-ins over 289 layer steps
+Paged experts (Inkling 2) stats: device path 4490 page-ins over 5184 layer steps (0.866 per step); host path 13547 page-ins over 337 layer steps
+Paged experts (Inkling 2) stats: device path 5115 page-ins over 5616 layer steps (0.911 per step); host path 15379 page-ins over 385 layer steps
+Paged experts (Inkling 2) stats: device path 5739 page-ins over 6048 layer steps (0.949 per step); host path 17057 page-ins over 433 layer steps
+Paged experts (Inkling 2) stats: device path 6285 page-ins over 6480 layer steps (0.970 per step); host path 18153 page-ins over 481 layer steps
+Paged experts (Inkling 2) stats: device path 12468 page-ins over 18720 layer steps (0.666 per step); host path 20659 page-ins over 529 layer steps
+Paged experts (Inkling 2) stats: device path 12468 page-ins over 18720 layer steps (0.666 per step); host path 23479 page-ins over 577 layer steps
+Paged experts (Inkling 2) stats: device path 12468 page-ins over 18720 layer steps (0.666 per step); host path 26373 page-ins over 625 layer steps
+Paged experts (Inkling 2) stats: device path 12468 page-ins over 18720 layer steps (0.666 per step); host path 29262 page-ins over 673 layer steps
+Paged experts (Inkling 2) stats: device path 12468 page-ins over 18720 layer steps (0.666 per step); host path 32102 page-ins over 721 layer steps
+Paged experts (Inkling 2) stats: device path 12468 page-ins over 18720 layer steps (0.666 per step); host path 34941 page-ins over 769 layer steps
+Paged experts (Inkling 2) stats: device path 12468 page-ins over 18720 layer steps (0.666 per step); host path 37756 page-ins over 817 layer steps
+Paged experts (Inkling 2) stats: device path 12468 page-ins over 18720 layer steps (0.666 per step); host path 40629 page-ins over 865 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 43574 page-ins over 913 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 46390 page-ins over 961 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 49280 page-ins over 1009 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 52169 page-ins over 1057 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 55010 page-ins over 1105 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 57848 page-ins over 1153 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 60663 page-ins over 1201 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 63536 page-ins over 1249 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 66485 page-ins over 1297 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 69409 page-ins over 1345 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 72339 page-ins over 1393 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 75282 page-ins over 1441 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 78173 page-ins over 1489 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 81081 page-ins over 1537 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 84009 page-ins over 1585 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 86886 page-ins over 1633 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 89755 page-ins over 1681 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 92658 page-ins over 1729 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 95479 page-ins over 1777 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 98434 page-ins over 1825 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 101358 page-ins over 1873 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 104233 page-ins over 1921 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 107105 page-ins over 1969 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 109915 page-ins over 2017 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 112802 page-ins over 2065 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 115713 page-ins over 2113 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 118611 page-ins over 2161 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 121513 page-ins over 2209 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 124396 page-ins over 2257 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 127243 page-ins over 2305 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 130106 page-ins over 2353 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 132986 page-ins over 2401 layer steps
+Paged experts (Inkling 2) stats: device path 17030 page-ins over 30960 layer steps (0.550 per step); host path 135901 page-ins over 2449 layer steps
+=== boot10-paged-k120-ctx131k-stats.log
+Paged experts (Inkling 2): K=120 of 128 experts resident on the GPU (0.50 GiB slot tables), 0.53 GiB pinned host store, layer widths (2304, 2304)
+Paged experts (Inkling 2): K=120 of 128 experts resident on the GPU (0.95 GiB slot tables), 1.01 GiB pinned host store, layer widths (2304, 2304)
+Load weight end. elapsed=24.12 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=5.47 GB, mem usage=17.61 GB.
+Use sliding window memory pool. full_layer_tokens=148999, swa_layer_tokens=14899
+Mamba Cache is allocated. max_mamba_cache_size: 145, conv_state size: 0.34GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.75 GB
+Capture target prefill CUDA graph end. elapsed=8.38 s, mem usage=0.13 GB, avail mem=1.61 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.67 s, mem usage=0.01 GB, avail mem=1.59 GB.
+max_total_num_tokens=148999, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=131072, available_gpu_mem=1.59 GB
+Paged experts (Inkling 2) stats: device path 33 page-ins over 480 layer steps (0.069 per step); host path 3 page-ins over 1 layer steps
+The server is fired up and ready to roll!
+Paged experts (Inkling 2) stats: device path 62 page-ins over 864 layer steps (0.072 per step); host path 107 page-ins over 49 layer steps
+Paged experts (Inkling 2) stats: device path 73 page-ins over 1296 layer steps (0.056 per step); host path 245 page-ins over 97 layer steps
+Paged experts (Inkling 2) stats: device path 76 page-ins over 1728 layer steps (0.044 per step); host path 246 page-ins over 145 layer steps
+Paged experts (Inkling 2) stats: device path 78 page-ins over 2160 layer steps (0.036 per step); host path 258 page-ins over 193 layer steps
+Paged experts (Inkling 2) stats: device path 126 page-ins over 3648 layer steps (0.035 per step); host path 430 page-ins over 241 layer steps
+Paged experts (Inkling 2) stats: device path 126 page-ins over 3648 layer steps (0.035 per step); host path 683 page-ins over 289 layer steps
+Paged experts (Inkling 2) stats: device path 238 page-ins over 5184 layer steps (0.046 per step); host path 967 page-ins over 337 layer steps
+Paged experts (Inkling 2) stats: device path 241 page-ins over 5616 layer steps (0.043 per step); host path 1099 page-ins over 385 layer steps
+Paged experts (Inkling 2) stats: device path 243 page-ins over 6048 layer steps (0.040 per step); host path 1102 page-ins over 433 layer steps
+Paged experts (Inkling 2) stats: device path 244 page-ins over 6480 layer steps (0.038 per step); host path 1111 page-ins over 481 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 1260 page-ins over 529 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 1514 page-ins over 577 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 1797 page-ins over 625 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 2098 page-ins over 673 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 2366 page-ins over 721 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 2638 page-ins over 769 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 2888 page-ins over 817 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 3166 page-ins over 865 layer steps
+=== boot11-paged-k120-ctx147k-stats.log
+Paged experts (Inkling 2): K=120 of 128 experts resident on the GPU (0.50 GiB slot tables), 0.53 GiB pinned host store, layer widths (2304, 2304)
+Paged experts (Inkling 2): K=120 of 128 experts resident on the GPU (0.95 GiB slot tables), 1.01 GiB pinned host store, layer widths (2304, 2304)
+Load weight end. elapsed=17.97 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=5.47 GB, mem usage=17.61 GB.
+Use sliding window memory pool. full_layer_tokens=148999, swa_layer_tokens=14899
+Mamba Cache is allocated. max_mamba_cache_size: 145, conv_state size: 0.34GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.75 GB
+Capture target prefill CUDA graph end. elapsed=2.23 s, mem usage=0.13 GB, avail mem=1.61 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.71 s, mem usage=0.01 GB, avail mem=1.59 GB.
+max_total_num_tokens=148999, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=147456, available_gpu_mem=1.59 GB
+Paged experts (Inkling 2) stats: device path 33 page-ins over 480 layer steps (0.069 per step); host path 3 page-ins over 1 layer steps
+The server is fired up and ready to roll!
+Paged experts (Inkling 2) stats: device path 62 page-ins over 864 layer steps (0.072 per step); host path 107 page-ins over 49 layer steps
+Paged experts (Inkling 2) stats: device path 73 page-ins over 1296 layer steps (0.056 per step); host path 245 page-ins over 97 layer steps
+Paged experts (Inkling 2) stats: device path 76 page-ins over 1728 layer steps (0.044 per step); host path 246 page-ins over 145 layer steps
+Paged experts (Inkling 2) stats: device path 78 page-ins over 2160 layer steps (0.036 per step); host path 258 page-ins over 193 layer steps
+Paged experts (Inkling 2) stats: device path 126 page-ins over 3648 layer steps (0.035 per step); host path 430 page-ins over 241 layer steps
+Paged experts (Inkling 2) stats: device path 126 page-ins over 3648 layer steps (0.035 per step); host path 683 page-ins over 289 layer steps
+Paged experts (Inkling 2) stats: device path 238 page-ins over 5184 layer steps (0.046 per step); host path 967 page-ins over 337 layer steps
+Paged experts (Inkling 2) stats: device path 241 page-ins over 5616 layer steps (0.043 per step); host path 1099 page-ins over 385 layer steps
+Paged experts (Inkling 2) stats: device path 243 page-ins over 6048 layer steps (0.040 per step); host path 1102 page-ins over 433 layer steps
+Paged experts (Inkling 2) stats: device path 244 page-ins over 6480 layer steps (0.038 per step); host path 1111 page-ins over 481 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 1260 page-ins over 529 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 1514 page-ins over 577 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 1797 page-ins over 625 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 2098 page-ins over 673 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 2366 page-ins over 721 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 2638 page-ins over 769 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 2888 page-ins over 817 layer steps
+Paged experts (Inkling 2) stats: device path 423 page-ins over 18720 layer steps (0.023 per step); host path 3166 page-ins over 865 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 3491 page-ins over 913 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 3769 page-ins over 961 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 4053 page-ins over 1009 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 4355 page-ins over 1057 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 4624 page-ins over 1105 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 4896 page-ins over 1153 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 5146 page-ins over 1201 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 5424 page-ins over 1249 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 5750 page-ins over 1297 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 6067 page-ins over 1345 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 6386 page-ins over 1393 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 6699 page-ins over 1441 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 6996 page-ins over 1489 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 7300 page-ins over 1537 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 7607 page-ins over 1585 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 7895 page-ins over 1633 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 8169 page-ins over 1681 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 8462 page-ins over 1729 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 8716 page-ins over 1777 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 9043 page-ins over 1825 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 9354 page-ins over 1873 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 9648 page-ins over 1921 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 9917 page-ins over 1969 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 10175 page-ins over 2017 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 10459 page-ins over 2065 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 10770 page-ins over 2113 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 11065 page-ins over 2161 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 11361 page-ins over 2209 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 11655 page-ins over 2257 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 11925 page-ins over 2305 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 12202 page-ins over 2353 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 12490 page-ins over 2401 layer steps
+Paged experts (Inkling 2) stats: device path 747 page-ins over 30960 layer steps (0.024 per step); host path 12797 page-ins over 2449 layer steps
+=== boot12-orig-unpaged-tp1.log
+Load weight end. elapsed=9.40 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=4.61 GB, mem usage=18.47 GB.
+Use sliding window memory pool. full_layer_tokens=115091, swa_layer_tokens=11509
+Mamba Cache is allocated. max_mamba_cache_size: 111, conv_state size: 0.26GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.76 GB
+Capture target prefill CUDA graph end. elapsed=2.07 s, mem usage=0.20 GB, avail mem=1.54 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.66 s, mem usage=0.01 GB, avail mem=1.53 GB.
+max_total_num_tokens=115091, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=131072, available_gpu_mem=1.53 GB
+The server is fired up and ready to roll!
+=== boot13-orig-tp2-plain.log
+letsrtfm-amd:1004015:1004015 [1] NCCL INFO transport/p2p.cc:321 (ncclP2p[2026-12-03 22:27:57 TP0 EP0 PID1004014] Load weight end. elapsed=2.46 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=13.22 GB, mem usage=9.68 GB.
+Load weight end. elapsed=2.47 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=13.36 GB, mem usage=9.68 GB.
+Use sliding window memory pool. full_layer_tokens=678467, swa_layer_tokens=67846
+Mamba Cache is allocated. max_mamba_cache_size: 433, conv_state size: 0.77GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=4.68 GB
+Memory pool end. avail mem=4.82 GB
+Capture target prefill CUDA graph end. elapsed=3.70 s, mem usage=0.28 GB, avail mem=4.51 GB.
+Capture target prefill CUDA graph end. elapsed=3.71 s, mem usage=0.28 GB, avail mem=4.37 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.69 s, mem usage=0.01 GB, avail mem=4.50 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.69 s, mem usage=0.01 GB, avail mem=4.35 GB.
+max_total_num_tokens=678467, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=262144, available_gpu_mem=4.35 GB
+The server is fired up and ready to roll!
+=== boot14-patched-tp2-plain.log
+letsrtfm-amd:1004774:1004774 [1] NCCL INFO transport/p2p.cc:321 (ncclP2pI[2026-12-03 22:29:04 TP0 EP0 PID1004773] Load weight end. elapsed=2.47 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=13.22 GB, mem usage=9.68 GB.
+Load weight end. elapsed=2.47 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=13.36 GB, mem usage=9.68 GB.
+Use sliding window memory pool. full_layer_tokens=678467, swa_layer_tokens=67846
+Mamba Cache is allocated. max_mamba_cache_size: 433, conv_state size: 0.77GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=4.82 GB
+Memory pool end. avail mem=4.68 GB
+Capture target prefill CUDA graph end. elapsed=3.60 s, mem usage=0.28 GB, avail mem=4.51 GB.
+Capture target prefill CUDA graph end. elapsed=3.61 s, mem usage=0.28 GB, avail mem=4.37 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.67 s, mem usage=0.01 GB, avail mem=4.50 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.67 s, mem usage=0.01 GB, avail mem=4.35 GB.
+max_total_num_tokens=678467, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=262144, available_gpu_mem=4.35 GB
+The server is fired up and ready to roll!
+=== boot15-refuse-tp2.log
+    raise RuntimeError("Paged experts (Inkling 2): " + "; ".join(problems))
+RuntimeError: Paged experts (Inkling 2): tensor / expert parallelism must be 1 (single GPU only); --paged-experts-num-resident must be in [8, 64]
+=== boot16-refuse-auto.log
+    raise RuntimeError("Paged experts (Inkling 2): " + "; ".join(problems))
+RuntimeError: Paged experts (Inkling 2): set an explicit --paged-experts-num-resident K (no auto)
+=== boot17-refuse-dspark.log
+    raise RuntimeError("Paged experts (Inkling 2): " + "; ".join(problems))
+RuntimeError: Paged experts (Inkling 2): speculative decoding is not supported
+=== boot18-paged-k96-250k.log
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.40 GiB slot tables), 0.53 GiB pinned host store, layer widths (2304, 2304)
+Paged experts (Inkling 2): K=96 of 128 experts resident on the GPU (0.76 GiB slot tables), 1.01 GiB pinned host store, layer widths (2304, 2304)
+Load weight end. elapsed=14.73 s, type=Inkling2LoopForConditionalGeneration, quant=inkling2, avail mem=8.24 GB, mem usage=14.84 GB.
+Use sliding window memory pool. full_layer_tokens=259156, swa_layer_tokens=25915
+Mamba Cache is allocated. max_mamba_cache_size: 253, conv_state size: 0.59GB, ssm_state size: 0.00GB 
+Memory pool end. avail mem=1.72 GB
+Capture target prefill CUDA graph end. elapsed=2.13 s, mem usage=0.13 GB, avail mem=1.57 GB.
+Capture target decode CUDA graph end. bs=[1], elapsed=0.71 s, mem usage=0.01 GB, avail mem=1.56 GB.
+max_total_num_tokens=259156, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=1, context_len=262144, available_gpu_mem=1.56 GB
+The server is fired up and ready to roll!

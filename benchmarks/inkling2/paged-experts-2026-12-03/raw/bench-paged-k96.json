@@ -1,0 +1,36 @@
+{
+  "model": "inkling2-mini TP=1 paged K=96",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-12-03 21:54:03",
+  "output_tokens": 256,
+  "max_total_num_tokens": 259156,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 932,
+      "ttft_ms": 4785.59,
+      "tpot_ms": 16.72,
+      "throughput": 28.29,
+      "tok_per_sec": 59.8,
+      "completion_tokens": 256,
+      "depth_shortfall": true
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32147,
+      "ttft_ms": 24565.69,
+      "tpot_ms": 16.66,
+      "throughput": 8.88,
+      "tok_per_sec": 60.0,
+      "completion_tokens": 256
+    },
+    {
+      "context": 130688,
+      "error": "{\"object\":\"error\",\"message\":\"Input length (133626 tokens) exceeds the maximum allowed length (131066 tokens). This model's maximum context length is 131066 tokens on this server. Use a shorter input or enable --allow-auto-truncate.\",\"type\":\"BadRequestError\",\"param\":null,\"code\":400}",
+      "invalid": true
+    }
+  ]
+}

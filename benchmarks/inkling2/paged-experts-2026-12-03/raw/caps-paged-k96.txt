@@ -1,0 +1,8 @@
+FAILED: ['video']
+=== Capability validator — http://127.0.0.1:23334  model=inkling2-mini ===
+  [PASS] basic     finish=stop answer='paris'
+  [PASS] tool_call finish=tool_calls name='get_weather' args='{"location": "Paris"}'
+  [PASS] thinking  reasoning_seen terminated answer_ok (313 tok, finish=stop)
+  [PASS] vision    saw=['red', 'circle', 'round']  response='a red circle with a thin black outline centered on a plain white background.'
+  [FAIL] video     request failed: <HTTPError 400: 'Bad Request: {"object":"error","message":"unsupported content part type: \'video_url\'","type":"BadRequest","param":null,"code":400}'>
+--- 4/5 passed in 17.0s ---

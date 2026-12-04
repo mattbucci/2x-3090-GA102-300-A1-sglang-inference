@@ -1,0 +1,405 @@
+011 inkling2-paged-experts: serve Inkling-2-Mini on one GPU with part of its experts in host RAM
+
+Upstream's paged experts (--enable-paged-experts) attaches through FusedMoE only; Inkling2Experts is its own module,
+stores all 128 experts of a layer in one tensor and has MXFP8 layers, so the flag did nothing for it. This port
+(inkling2_moe.py only, active only with the flag) keeps a K-slot resident table per layer, a pinned host store of the
+Marlin-converted experts (14.6 GiB), upstream's on-GPU LRU decide/copy kernels for decode (graphs stay on) and its
+wave planner for larger steps. Requires --paged-experts-num-resident K; refuses auto, the disk tier, pre-copy, TP/EP
+above 1 and speculative decoding. One 3090: K=120 serves a 147K window at the unpaged decode rate, K=96 the full 262K
+at 60 / 52 tok/s (1K / 131K) with cold prefill bound by the GPU's PCIe Gen3 x8 link. K=128 is exact against unpaged;
+without the flag outputs are identical to the unpatched tree. Receipts: benchmarks/inkling2/paged-experts-2026-12-03/.
+
+--- a/python/sglang/srt/models/inkling_common/inkling2_moe.py
++++ b/python/sglang/srt/models/inkling_common/inkling2_moe.py
+@@ -1,4 +1,5 @@
+ import math
++import os
+ from functools import partial
+ from itertools import groupby
+ from types import SimpleNamespace
+@@ -105,6 +106,85 @@
+     return any(m._forward_hooks or m._forward_pre_hooks for m in modules)
+ 
+ 
++def _paged_experts_resident(num_experts, top_k, tp_size, ep_size):
++    """[3090 inkling2-paged] K for --enable-paged-experts, or None without the flag."""
++    from sglang.srt.runtime_context import get_exec, get_spec
++
++    moe = get_exec().moe
++    if not moe.enable_paged_experts:
++        return None
++    problems = []
++    if tp_size > 1 or ep_size > 1:
++        problems.append("tensor / expert parallelism must be 1 (single GPU only)")
++    if get_spec().speculative_algorithm:
++        problems.append("speculative decoding is not supported")
++    if moe.paged_experts_enable_disk or moe.paged_experts_host_memory_gb is not None:
++        problems.append("the disk tier is not supported; every expert is pinned")
++    requested = moe.paged_experts_num_resident
++    if requested in (None, "auto"):
++        problems.append("set an explicit --paged-experts-num-resident K (no auto)")
++    elif not top_k <= requested <= num_experts:
++        problems.append(
++            f"--paged-experts-num-resident must be in [{top_k}, {num_experts}]"
++        )
++    if problems:
++        raise RuntimeError("Paged experts (Inkling 2): " + "; ".join(problems))
++    return int(requested)
++
++
++def _paged_host(shape, dtype):
++    """Page-locked host rows of exactly the tensor's size. The paged experts store's
++    allocator needs os.memfd_create, which this env's Python lacks: then a host tensor
++    registered with CUDA in place (it lives as long as the model)."""
++    from sglang.srt.layers.moe.paged_experts.store import pinned_host
++
++    if hasattr(os, "memfd_create"):
++        return pinned_host(shape, dtype)
++    host = torch.empty(shape, dtype=dtype, device="cpu")
++    nbytes = host.numel() * host.element_size()
++    rc = int(torch.cuda.cudart().cudaHostRegister(host.data_ptr(), nbytes, 0))
++    if rc != 0:
++        raise RuntimeError(
++            f"Paged experts (Inkling 2): cudaHostRegister of {nbytes} bytes failed ({rc})"
++        )
++    return host
++
++
++_PAGED_LAYERS = []  # the paged Inkling 2 expert modules, in build order
++
++
++def _log_paged_stats():
++    import logging
++
++    device = torch.stack([m._paged.stats for m in _PAGED_LAYERS]).sum(0).tolist()
++    host = [sum(m._paged.host_stats[i] for m in _PAGED_LAYERS) for i in (0, 1)]
++    logging.getLogger(__name__).info(
++        "Paged experts (Inkling 2) stats: device path %d page-ins over %d layer "
++        "steps (%.3f per step); host path %d page-ins over %d layer steps",
++        device[0],
++        device[1],
++        device[0] / max(device[1], 1),
++        host[0],
++        host[1],
++    )
++
++
++def _log_paged(experts, k, num_experts, store):
++    import logging
++
++    gpu = sum(h[0].numel() * h.element_size() for h in store.host.values()) * k
++    host = sum(h.numel() * h.element_size() for h in store.host.values())
++    logging.getLogger(__name__).info(
++        "Paged experts (Inkling 2): K=%d of %d experts resident on the GPU "
++        "(%.2f GiB slot tables), %.2f GiB pinned host store, layer widths %s",
++        k,
++        num_experts,
++        gpu / (1 << 30),
++        host / (1 << 30),
++        tuple(experts.output_sizes.values()),
++    )
++
++
+ class RoutedOutput(NamedTuple):
+     """Expert rows in routing order, all-reduced; combined by the consumer.
+     top_k 0: rows are already combined per token (src2dst None)."""
+@@ -171,6 +251,12 @@
+                 "Expert intermediate size must be divisible by tensor parallelism"
+             )
+         intermediate = config.intermediate_size // self.tp_size
++        # --enable-paged-experts [3090 inkling2-paged]: K resident experts per layer on
++        # the GPU, all E in pinned host memory; None without the flag (unchanged path).
++        self._paged_resident = _paged_experts_resident(
++            num_experts, config.num_experts_per_tok, self.tp_size, self.ep_size
++        )
++        self._paged = None  # built after loading (_build_paged)
+         self.quantize_w13 = quant_config is not None and quant_config.quantizes_input(
+             checkpoint_prefix + "w13_weight"
+         )
+@@ -226,6 +312,7 @@
+                         *shape[:-1],
+                         shape[-1] // block_size,
+                         dtype=torch.float8_e4m3fn if nvfp4 else torch.uint8,
++                        device="cpu" if self._paged_resident is not None else None,
+                     ),
+                     requires_grad=False,
+                 )
+@@ -311,8 +398,18 @@
+             or (platform.is_sm120 and not self.native_sm120)
+             or torch.cuda.get_device_capability()[0] == 8  # [3090 inkling2-ampere]
+         )
++        if self._paged_resident is not None and not (
++            self.use_marlin and self._routed_kernels is not None
++        ):
++            raise RuntimeError(
++                "Paged experts (Inkling 2): only NVFP4 / MXFP8 experts on the Marlin "
++                "path (SM80-SM90) are supported"
++            )
+ 
+     def _empty_weight(self, shape, dtype):
++        if self._paged_resident is not None:
++            # Loaded into host memory; _build_paged repacks it into the host store.
++            return torch.empty(shape, dtype=dtype, device="cpu")
+         if (
+             torch.get_default_device().type == "cuda"
+             and get_moe_a2a_backend().is_megamoe()
+@@ -572,6 +669,9 @@
+             self._prepare_sm120_scales()
+             return
+         if self.use_marlin:
++            if self._paged_resident is not None:
++                self._build_paged()
++                return
+             for name in ("w13", "w2"):
+                 weight = getattr(self, name + "_weight")
+                 scale = getattr(self, name + "_scale")
+@@ -761,6 +861,8 @@
+     def _forward_source(self, x, weights, ids, combine):
+         """Marlin experts on rows in source (token, top-k) order: Marlin
+         gathers token rows itself, so tokens are quantized once and never reordered."""
++        if self._paged is not None:
++            return self._forward_paged(x, weights, ids, combine)
+         tokens, top_k = ids.shape
+         num_local = self.w13_weight.shape[0]
+         nvfp4 = self._marlin["w13"][2] is not None
+@@ -812,6 +914,15 @@
+             )
+             scales = (None, None, None)
+         down = matmul(hidden, self._marlin["w2"], self.output_sizes["w2"], top_k=1)
++        return self._source_combine(
++            x, down, flat, scales, start, num_local, tokens, top_k, combine
++        )
++
++    def _source_combine(
++        self, x, down, flat, scales, start, num_local, tokens, top_k, combine
++    ):
++        """The weighted top-k sum of the w2 rows (source order) of this rank's
++        experts, all-reduced over the expert-parallel group."""
+         group = get_parallel().moe_ep_group
+         if self.multicast_combine:
+             bf16 = tokens > BF16_COMBINE_MIN_TOKENS
+@@ -851,6 +962,224 @@
+             return RoutedOutput(combined, self._identity[:tokens], 1)
+         return combined.to(x.dtype)
+ 
++    # [3090 inkling2-paged] --enable-paged-experts for the Marlin experts. The K-slot
++    # GPU tables take the place of the Marlin tensors; the host store, the device
++    # LRU decision, the page-in kernel and the host wave planner are the paged
++    # experts package's own. A wave runs as the expert-parallel path does for a rank
++    # whose local experts are the K slots (ids outside them masked); the combine then
++    # runs once over the merged rows with the original ids, as without paging.
++
++    def _build_paged(self):
++        """Repack the host-loaded experts for Marlin a few at a time on the GPU into
++        the pinned host store, and put K-slot tables in place of the Marlin tensors."""
++        from sglang.srt.layers.moe.paged_experts.residency import (
++            DeviceResidency,
++            LRUPolicy,
++        )
++        from sglang.srt.layers.moe.paged_experts.store import HostExpertStore
++
++        device = torch.device("cuda", torch.cuda.current_device())
++        num_experts = self.w13_weight.shape[0]
++        k = self._paged_resident
++        store = HostExpertStore({}, num_experts)
++        slots = SimpleNamespace()
++        chunk = 8
++        for name in ("w13", "w2"):
++            weight = getattr(self, name + "_weight")
++            scale = getattr(self, name + "_scale")
++            repack = (
++                marlin_sm90.repack
++                if name in self._nvfp4_scale_shapes
++                else marlin_sm90.repack_mxfp8
++            )
++            hosts = None
++            for first in range(0, num_experts, chunk):
++                parts = repack(
++                    weight.data[first : first + chunk].to(device),
++                    scale.data[first : first + chunk].to(device),
++                )
++                if hosts is None:
++                    hosts = [
++                        None
++                        if p is None
++                        else _paged_host((num_experts, *p.shape[1:]), p.dtype)
++                        for p in parts
++                    ]
++                for host, part in zip(hosts, parts):
++                    if part is not None:
++                        host[first : first + part.shape[0]].copy_(part)
++            weight.data = torch.empty((num_experts, 0, 0), dtype=weight.dtype, device=device)
++            scale.data = torch.empty((num_experts, 0, 0), dtype=scale.dtype, device=device)
++            tables = []
++            for suffix, host in zip(("weight", "scales", "global_scale"), hosts):
++                if host is None:
++                    tables.append(None)
++                    continue
++                table = torch.empty((k, *host.shape[1:]), dtype=host.dtype, device=device)
++                table.copy_(host[:k])
++                store.host[f"{name}_{suffix}"] = host
++                setattr(slots, f"{name}_{suffix}", table)
++                tables.append(table)
++            self._marlin[name] = tuple(tables)
++        self._identity = torch.arange(1 << 17, dtype=torch.int32, device=device)
++        store.bind_device_gather(slots)
++        self._paged = SimpleNamespace(
++            k=k,
++            num_experts=num_experts,
++            store=store,
++            slots=slots,
++            policy=LRUPolicy(k),
++            residency=DeviceResidency(num_experts, k, device),
++            # SGLANG_INKLING2_PAGED_STATS=1: device-path page-ins / steps, host-path
++            # page-ins / steps, logged at each host-planned step of the first layer.
++            stats=(
++                torch.zeros(2, dtype=torch.int64, device=device)
++                if os.environ.get("SGLANG_INKLING2_PAGED_STATS") == "1"
++                else None
++            ),
++            host_stats=[0, 0],
++        )
++        _PAGED_LAYERS.append(self)
++        torch.cuda.empty_cache()  # the repack chunks: give them to the KV cache
++        _log_paged(self, k, num_experts, store)
++
++    def _forward_paged(self, x, weights, ids, combine):
++        from sglang.kernels.ops.moe.paged_experts import paged_experts_decide
++        from sglang.srt.layers.moe.paged_experts.residency import plan_waves
++
++        p = self._paged
++        tokens, top_k = ids.shape
++        flat = ids.flatten().to(torch.int32)
++        gammas = weights.flatten()
++        n = flat.numel()
++        nvfp4 = self._marlin["w13"][2] is not None
++        if nvfp4:
++            xq, x_amax = experts_sm90.fake_quantize(x.contiguous())
++        else:
++            xq, x_amax = experts_sm90.fake_quantize_mxfp8(x.contiguous()), None
++        r = p.residency
++        if n <= p.k:
++            # One wave, decided and paged on the GPU: capturable in a decode graph.
++            run_ids = torch.empty(n, dtype=torch.int32, device=x.device)
++            run_w = torch.empty(n, dtype=torch.float32, device=x.device)
++            paged_experts_decide(
++                flat,
++                gammas.to(torch.float32),
++                r.step,
++                r.slot_expert,
++                r.expert_slot,
++                r.slot_lastuse,
++                r.src,
++                r.dst,
++                r.count,
++                run_ids,
++                run_w,
++            )
++            p.store.gather(src=r.src, dst=r.dst, count=r.count)
++            if p.stats is not None:
++                p.stats[0:1].add_(r.count)
++                p.stats[1:2].add_(1)
++            down, hidden_amax = self._paged_wave(
++                xq, x_amax, run_ids, gammas, tokens, top_k, r.slot_expert
++            )
++        else:
++            if torch.cuda.is_current_stream_capturing():
++                raise RuntimeError(
++                    f"Paged experts (Inkling 2): a captured step routes {n} entries, "
++                    f"more than the K={p.k} resident slots; capture prefill graphs only "
++                    f"up to K // top_k = {p.k // top_k} tokens (--cuda-graph-bs-prefill) "
++                    "or disable them"
++                )
++            e = p.num_experts
++            counts = torch.zeros(e + 1, dtype=torch.int32, device=x.device)
++            counts.scatter_add_(0, flat.long(), torch.ones_like(flat))
++            routed = r.load_into(p.policy, counts)
++            waves = plan_waves(p.policy, [i for i in range(e) if routed[i]])
++            to_slot = torch.full((len(waves), e + 1), p.k, dtype=torch.int32)
++            slot_experts = torch.zeros((len(waves), p.k), dtype=torch.int32)
++            for w, wave in enumerate(waves):
++                to_slot[w, wave.experts] = torch.tensor(wave.slots, dtype=torch.int32)
++                # The wave's slot holders, for the per-expert amax (other slots masked).
++                slot_experts[w, wave.slots] = torch.tensor(
++                    wave.experts, dtype=torch.int32
++                )
++            down = hidden_amax = None
++            to_slot = to_slot.pin_memory().to(x.device, non_blocking=True)
++            slot_experts = slot_experts.pin_memory().to(x.device, non_blocking=True)
++            for w, wave in enumerate(waves):
++                p.store.page_in(p.slots, wave.loads)
++                slot_ids = to_slot[w][flat.long()]
++                wave_down, wave_amax = self._paged_wave(
++                    xq, x_amax, slot_ids, gammas, tokens, top_k, slot_experts[w]
++                )
++                if down is None:
++                    down, hidden_amax = wave_down, wave_amax
++                    continue
++                mine = slot_ids < p.k
++                torch.where(mine[:, None], wave_down, down, out=down)
++                if hidden_amax is not None:
++                    torch.where(mine, wave_amax, hidden_amax, out=hidden_amax)
++            r.store_from(p.policy)
++            if p.stats is not None:
++                p.host_stats[0] += sum(len(wave.loads) for wave in waves)
++                p.host_stats[1] += 1
++                if _PAGED_LAYERS and _PAGED_LAYERS[0] is self:
++                    _log_paged_stats()
++        scales = (
++            (hidden_amax, self.w2_amax, self.w2_outer_scale_denominator)
++            if nvfp4
++            else (None, None, None)
++        )
++        return self._source_combine(
++            x, down, flat, scales, 0, p.num_experts, tokens, top_k, combine
++        )
++
++    def _paged_wave(self, xq, x_amax, slot_ids, gammas, tokens, top_k, slot_expert):
++        """The w2 rows (source order) and, for NVFP4, the w2 input amax of the entries
++        whose expert sits in a slot (slot_ids < K); other rows are left unset."""
++        k = self._paged.k
++        n = slot_ids.numel()
++        if n <= ROUTE_MAX_IDS:
++            _, dst2src, _, counts, offsets, *_ = route_metadata(
++                slot_ids, gammas, 0, k, k + 1
++            )
++        else:
++            sorted_ids, permutation = torch.sort(slot_ids.to(torch.int16), stable=True)
++            counts, offsets, _, _ = compute_grouped_gemm_metadata(
++                sorted_ids, k + 1, block_size_m=128
++            )
++            counts, offsets = counts[:k], offsets[: k + 1]
++            dst2src = permutation.to(torch.int32)
++        routing = marlin_sm90.route(counts, offsets, n, tokens, dst2src)
++        acc = marlin_sm90.gemm(
++            xq, self._marlin["w13"], self.output_sizes["w13"], routing, top_k
++        )
++        caps = (self.gate_cap, self.up_cap)
++        if x_amax is not None:
++            hidden, hidden_amax = marlin_sm90.swiglu_fake_quantize(
++                acc,
++                slot_ids,
++                gammas,
++                (
++                    x_amax,
++                    self.w13_amax.index_select(0, slot_expert),
++                    self.w13_outer_scale_denominator,
++                ),
++                0,
++                k,
++                top_k,
++                caps,
++            )
++        else:
++            hidden = marlin_sm90.swiglu_fake_quantize_mxfp8(
++                acc, slot_ids, gammas, 0, k, caps
++            )
++            hidden_amax = None
++        down = marlin_sm90.gemm(
++            hidden, self._marlin["w2"], self.output_sizes["w2"], routing, 1
++        )
++        return down, hidden_amax
++
+     def _mxfp8_routed(self, x, dst2src, top_k, gammas, metadata, tokens):
+         gate_up = mxfp8_routed_matmul(
+             x, dst2src, top_k, self.w13_weight, self.w13_scale, metadata

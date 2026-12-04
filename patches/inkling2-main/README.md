@@ -184,3 +184,9 @@ old behaviour): a follow-up turn's first token 109 / 110 / 126 -> 43 / 29 / 42 m
 fan-out logs every small prefill batch held one request. A graph pads an extend to its bucket, so padded extends are
 not bit-identical to the eager path (up to 0.10 TV; the one-slot preset has always had this); each path is
 deterministic (`benchmarks/inkling2/multi-slot-prefill-graphs-2026-12-02/`).
+
+**011 `inkling2-paged-experts`** — upstream's paged experts ported to `Inkling2Experts` (flag-gated, one GPU only):
+Inkling-2-Mini on a single 3090. K=120 resident experts, 147K window, decode 79 / 73 / 63 tok/s at 1K / 32K / 131K;
+K=96, full 262K window, 60 / 60 / 52 (46 at 250K), cold TTFT 85 s at 131K (GPU 0 sits on PCIe Gen3 x8, 6.7 GB/s).
+Unpaged TP=1 fits too, with a 115K pool (76 / 72 tok/s). Not a replacement for the TP=2 preset; it frees GPU 1.
+Not checked: needle at depth on the paged path, batches above one, two instances (`benchmarks/inkling2/paged-experts-2026-12-03/`).
