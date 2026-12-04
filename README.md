@@ -161,7 +161,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL), MTP-head draft | 262K | 81 → **58** (draft 144 → **85**) | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |
-| `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, fp8 KV, DSpark, 32 slots, LoopCD | 262K | 118 → **85** (draft 315 → **112**; 1 slot, no LoopCD) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
+| `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, fp8 KV, DSpark, 32 slots, LoopCD | 262K | 118 → **85** (draft 315 → **112**; 1 slot) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
 
 Every `mattbucci/*-AWQ` is built from the linked upstream BF16 base (GPTQ → CT → native AWQ-Marlin,
 scales audit, capability probes); the three rows calibrated on third-party pre-pruned BF16 are marked in
