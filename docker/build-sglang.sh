@@ -112,8 +112,8 @@ build_sglang() {
         "${SGLANG_DIR}/python/sglang/srt/configs/model_config.py" \
         "${SGLANG_DIR}/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py" \
         "${SGLANG_DIR}/python/sglang/srt/managers/mm_utils.py" \
-        "${SGLANG_DIR}/python/sglang/srt/utils/hf_transformers/tokenizer.py" \
-        "${SGLANG_DIR}/python/sglang/srt/utils/hf_transformers/common.py" \
+        "${SGLANG_DIR}/python/sglang/srt/hf_transformers/tokenizer.py" \
+        "${SGLANG_DIR}/python/sglang/srt/hf_transformers/common.py" \
         "${SGLANG_DIR}/python/sglang/srt/function_call/mistral_detector.py" \
         "${SGLANG_DIR}/python/sglang/srt/layers/attention/triton_backend.py" \
         "${SGLANG_DIR}/python/sglang/srt/server_args.py" \
@@ -123,7 +123,7 @@ build_sglang() {
     # native transformers class or every gemma4_unified checkpoint crashes at
     # boot (v0.5.16-net-new).
     grep -q '\[3090 060\]' \
-        "${SGLANG_DIR}/python/sglang/srt/utils/hf_transformers/common.py"
+        "${SGLANG_DIR}/python/sglang/srt/hf_transformers/common.py"
     # No Rust ext may have been BUILT (SGLANG_BUILD_RUST_EXTS=none in setup.sh;
     # the image ships no cargo/protoc, and none are needed on the HTTP path).
     if find "${SGLANG_DIR}/python/sglang" -name '_core*.so' | grep -q .; then
