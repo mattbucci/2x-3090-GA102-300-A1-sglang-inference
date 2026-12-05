@@ -1,0 +1,65 @@
+082 verify-shared-kv-swa: sliding-window layers on the grouped target-verify kernel
+
+The grouped (shared-KV) verify kernel refused any layer with a sliding window, so a
+hybrid model's SWA layers ran the generic extend kernel in every speculative
+verify: 35 of Flint's 49 layers, ~130 us each, a depth-independent 4.6 ms of the
+cycle. The prefix stage now applies the window mask itself (the rail holds the
+request's last min(seq_len, window) keys; draft row l keeps key n iff
+rail_len + l <= n + window, the extend kernel's rule), so causal SWA layers take
+the grouped route too. SGLANG_VERIFY_SHARED_KV_SWA=0 restores the fallback.
+Flint DFlash2 spec cycle 15.0 -> 11.6 ms at 34K, 21.2 -> 18.1 ms at 241K.
+---
+diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/kernels/ops/attention/verify_mla.py
+index 56beda6d08c8b2ad3f81c3890dde27f4d8691da6..19d45093d136130a84ac0335f76d86e4a9a98ff9 100644
+--- a/python/sglang/kernels/ops/attention/verify_mla.py
++++ b/python/sglang/kernels/ops/attention/verify_mla.py
+@@ -12,6 +12,8 @@ score(h,i,t) = q_nope[i,h] · c_KV[t]  +  q_pe[i,h] · k_pe[t]      # 512 dot +
+ out(h,i)     = Σ_t softmax_t · c_KV[t]                            # V = c_KV
+ """
+ 
++import os
++
+ import torch
+ import triton
+ import triton.language as tl
+@@ -20,6 +22,8 @@ from sglang.kernels.ops.attention.verify_splitkv import _AMD_LAUNCH_KWARGS
+ # [3090 081] Ampere has no fp8 tensor-core dot: keep q/p in the model dtype and upcast K/V.
+ from sglang.kernels.ops.attention.verify_splitkv import _UPCAST_K
+ 
++_VERIFY_SWA = os.environ.get("SGLANG_VERIFY_SHARED_KV_SWA", "1") != "0"
++
+ MAX_N_SPLITS = 32  # Grid split dim upper bound
+ TARGET_PROGRAMS = 512  # Target total stage-1 programs
+ 
+@@ -731,8 +735,20 @@ def can_handle(
+     ):
+         return False
+     has_window = sliding_window_size is not None and sliding_window_size > 0
++    if has_window and is_causal:
++        # [3090 082] a causal sliding-window layer (target verify) is served by the plain
++        # causal combine: the prefix kernel masks the rows' expired keys, and a draft block
++        # no wider than the window needs no mask among its own rows.
++        # SGLANG_VERIFY_SHARED_KV_SWA=0 restores the fallback.
++        if not _VERIFY_SWA:
++            return False
++        try:
++            if int(max_len_extend) > min(int(sliding_window_size), 64):
++                return False
++        except (TypeError, ValueError):
++            return False
+     # the windowed combine serves the DSpark draft's non-causal block only
+-    if has_window and (not allow_sliding_window or is_causal):
++    elif has_window and not allow_sliding_window:
+         return False
+     if logit_cap and logit_cap > 0:
+         return False
+@@ -874,7 +890,8 @@ def verify_shared_kv_fwd(
+     if max_bs is None or max_bs < bs:
+         max_bs = bs
+     windowed = sliding_window_size is not None and sliding_window_size > 0
+-    if windowed:
++    # [3090 082] a causal windowed layer keeps the plain combine (see can_handle)
++    if windowed and not is_causal:
+         # verify_mla_window subclasses VerifyMLA, so it imports this module
+         from sglang.kernels.ops.attention.verify_mla_window import WindowedVerifyMLA
+ 

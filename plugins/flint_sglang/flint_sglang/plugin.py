@@ -11,8 +11,13 @@ v0.5.22 port: unchanged API surface (``GRAMMAR_BACKEND_REGISTRY`` factory signat
 ``DetectorMap`` dicts, ``add_grammar_backend_choices``, ``HookRegistry`` targets and ``ServerArgs.check_server_args``
 all verified against the v0.5.22 tree). The ``pass_parallel_tool_calls`` hook is now a fallback only — see
 ``tool_parser.py``.
+
+v1.0.0 port: SGLang now ships its own Flint support (``FlintConfig`` in the config registry, ``flint`` tool-call and
+reasoning parsers). This plugin's config, parsers and grammar backend are the ones validated on this stack (constrained
+tool grammar, per-tool key order), so they replace the built-in entries instead of refusing to load.
 """
 
+import logging
 import os
 from collections.abc import Callable
 
@@ -30,6 +35,8 @@ from transformers import AutoConfig
 EXTERNAL_MODEL_PACKAGE_ENV = "SGLANG_EXTERNAL_MODEL_PACKAGE"
 CUDA_NORM_ENV = "FLASHINFER_USE_CUDA_NORM"
 
+logger = logging.getLogger(__name__)
+
 
 def register() -> None:
     """Register the Flint config, model package, parsers and grammar backend with SGLang.
@@ -38,6 +45,7 @@ def register() -> None:
     plugins before it spawns model workers, so the workers inherit this before importing FlashInfer.
     """
     AutoConfig.register(FlintConfig.model_type, FlintConfig, exist_ok=True)
+    _replace_builtin_config()
     os.environ.setdefault(EXTERNAL_MODEL_PACKAGE_ENV, "flint_sglang")
     os.environ.setdefault(CUDA_NORM_ENV, "1")
     _register(FunctionCallParser.ToolCallParserEnum, TOOL_CALL_PARSER_NAME, FlintDetector)
@@ -86,5 +94,21 @@ def check_flags(server_args: ServerArgs) -> None:
 
 def _register(registry: dict[str, Callable], name: str, entry: Callable) -> None:
     registered = registry.setdefault(name, entry)
-    if registered is not entry:
-        raise RuntimeError(f"SGLang already has a {name!r} entry: {registered}")
+    if registered is entry:
+        return
+    # SGLang's own Flint entries (v1.0.0+) give way to this plugin's; anything else is a real clash.
+    if getattr(registered, "__module__", "").startswith("sglang."):
+        logger.info("flint_sglang replaces SGLang's built-in %r entry (%s)", name, registered.__qualname__)
+        registry[name] = entry
+        return
+    raise RuntimeError(f"SGLang already has a {name!r} entry: {registered}")
+
+
+def _replace_builtin_config() -> None:
+    """SGLang v1.0.0 reloads a ``flint`` checkpoint's config through its own registry, ahead of ``AutoConfig``."""
+    try:
+        from sglang.srt.hf_transformers.common import _CONFIG_REGISTRY
+    except ImportError:  # SGLang < 1.0: no built-in Flint config
+        return
+    if FlintConfig.model_type in _CONFIG_REGISTRY:
+        _CONFIG_REGISTRY[FlintConfig.model_type] = FlintConfig

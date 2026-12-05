@@ -1,0 +1,201 @@
+081 verify-shared-kv-cuda-sinks: grouped (GQA) target verify for DFlash on CUDA
+
+Opt-in via SGLANG_VERIFY_SHARED_KV_CUDA=1. The speculative target verify (topk 1,
+decode attention mode) runs upstream's shared-KV grouped kernel on CUDA instead of
+the per-head split-KV kernel on global-attention layers: one pass over each KV
+head serves all of its query heads. Adds what the upstream kernel lacked for
+Flint: learned attention sinks in the stage-2 LSE merge and a compute-dtype
+upcast for fp8 KV. SWA layers and MLA keep the per-head path.
+Flint DFlash2 natural-text decode 105 -> 126 tok/s at 131K, 82 -> 116 at 262K.
+---
+diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/kernels/ops/attention/verify_mla.py
+index 08ff82a2286eb06fd12f83c24fe854c165e38ec9..56beda6d08c8b2ad3f81c3890dde27f4d8691da6 100644
+--- a/python/sglang/kernels/ops/attention/verify_mla.py
++++ b/python/sglang/kernels/ops/attention/verify_mla.py
+@@ -17,6 +17,8 @@ import triton
+ import triton.language as tl
+ 
+ from sglang.kernels.ops.attention.verify_splitkv import _AMD_LAUNCH_KWARGS
++# [3090 081] Ampere has no fp8 tensor-core dot: keep q/p in the model dtype and upcast K/V.
++from sglang.kernels.ops.attention.verify_splitkv import _UPCAST_K
+ 
+ MAX_N_SPLITS = 32  # Grid split dim upper bound
+ TARGET_PROGRAMS = 512  # Target total stage-1 programs
+@@ -93,9 +95,12 @@ def _verify_mla_prefix_stage1(
+     BLOCK_DV: tl.constexpr,
+     BLOCK_N: tl.constexpr,
+     SLIDING_WINDOW_SIZE: tl.constexpr,
++    UPCAST_K: tl.constexpr = False,
+ ):
+     cur_batch = tl.program_id(0)
+     head_block = tl.program_id(1)
++    # [3090 081] compute dtype: the model dtype when upcasting an fp8 cache, else the cache dtype.
++    CDT: tl.constexpr = Q.dtype.element_ty if UPCAST_K else K_Buffer.dtype.element_ty
+     split_kv_id = tl.program_id(2)
+ 
+     # row tile size for each workgroup
+@@ -146,13 +151,13 @@ def _verify_mla_prefix_stage1(
+             Q + q_row[:, None] + offs_dn[None, :],
+             mask=row_mask[:, None] & (offs_dn[None, :] < NOPE_DIM),
+             other=0.0,
+-        ).to(K_Buffer.dtype.element_ty)
++        ).to(CDT)
+         if PE_DIM > 0:
+             q_pe = tl.load(
+                 Q + q_row[:, None] + (NOPE_DIM + offs_dp)[None, :],
+                 mask=row_mask[:, None] & (offs_dp[None, :] < PE_DIM),
+                 other=0.0,
+-            ).to(K_Buffer.dtype.element_ty)
++            ).to(CDT)
+ 
+         if SLIDING_WINDOW_SIZE > 0:
+             # extend_attention_fwd's rule on the pre-windowed prefix list: draft query
+@@ -176,14 +181,14 @@ def _verify_mla_prefix_stage1(
+                 K_Buffer + base + offs_dn[:, None],
+                 mask=(offs_dn[:, None] < NOPE_DIM) & n_mask[None, :],
+                 other=0.0,
+-            )
++            ).to(CDT)
+             qk = tl.dot(q_nope, k_nope)
+             if PE_DIM > 0:
+                 k_pe = tl.load(
+                     K_Buffer + base + (NOPE_DIM + offs_dp)[:, None],
+                     mask=(offs_dp[:, None] < PE_DIM) & n_mask[None, :],
+                     other=0.0,
+-                )
++                ).to(CDT)
+                 qk += tl.dot(q_pe, k_pe)
+             qk *= sm_scale * k_scale
+             qk = tl.where(n_mask[None, :], qk, float("-inf"))
+@@ -201,7 +206,7 @@ def _verify_mla_prefix_stage1(
+                 + offs_dv[None, :],
+                 mask=n_mask[:, None] & (offs_dv[None, :] < V_HEAD_DIM),
+                 other=0.0,
+-            )
++            ).to(CDT)
+             n_e_max = tl.maximum(tl.max(qk, 1), e_max)
+             if SLIDING_WINDOW_SIZE > 0:
+                 # a row whose keys so far are all outside the window stays at -inf
+@@ -254,6 +259,7 @@ def _verify_mla_combine_stage2(
+     V_Extend,
+     O_Out,
+     sm_scale,
++    Sinks,  # [3090 081] [H_Q] learned per-head sink logits (read only when HAS_SINKS)
+     qo_indptr,
+     kv_indptr,
+     num_splits,
+@@ -281,6 +287,7 @@ def _verify_mla_combine_stage2(
+     KV_GROUP_NUM: tl.constexpr,
+     HAS_KV_HEADS: tl.constexpr,
+     IS_CAUSAL: tl.constexpr,
++    HAS_SINKS: tl.constexpr = False,
+ ):
+     cur_batch = tl.program_id(0)
+     cur_head = tl.program_id(1)
+@@ -382,9 +389,17 @@ def _verify_mla_combine_stage2(
+ 
+     # ---- (c) final LSE merge (prefix vs draft) ----------------------------
+     mm = tl.maximum(lse_prefix, lse_draft)
++    if HAS_SINKS:
++        # [3090 081] a learned sink is a per-head logit with no value: it joins the
++        # softmax denominator only (extend_attention: deno += exp(sink - e_max)).
++        cur_sink = tl.load(Sinks + cur_head).to(tl.float32)
++        mm = tl.maximum(mm, cur_sink)
+     wp = tl.exp(lse_prefix - mm)
+     wd = tl.exp(lse_draft - mm)
+-    o = (o_prefix * wp[:, None] + o_draft * wd[:, None]) / (wp + wd)[:, None]
++    den = wp + wd
++    if HAS_SINKS:
++        den += tl.exp(cur_sink - mm)
++    o = (o_prefix * wp[:, None] + o_draft * wd[:, None]) / den[:, None]
+ 
+     offs_oo = (
+         (cur_q_start + offs_l)[:, None] * stride_oobs
+@@ -515,6 +530,7 @@ class VerifyMLA:
+             BLOCK_DV=triton.next_power_of_2(self.v_head_dim),
+             BLOCK_N=self.block_n,
+             SLIDING_WINDOW_SIZE=sliding_window_size,
++            UPCAST_K=_UPCAST_K,
+             num_warps=self.num_warps,
+             num_stages=self.prefix_num_stages,
+             **_AMD_LAUNCH_KWARGS,
+@@ -532,6 +548,7 @@ class VerifyMLA:
+         kv_indptr,
+         sm_scale,
+         is_causal=True,
++        sinks=None,
+     ):
+         grid = (bs, self.h_q)
+         _verify_mla_combine_stage2[grid](
+@@ -542,6 +559,7 @@ class VerifyMLA:
+             v_extend,
+             o_out,
+             sm_scale,
++            sinks if sinks is not None else qo_indptr,  # dummy pointer when HAS_SINKS is False
+             qo_indptr,
+             kv_indptr,
+             num_splits,
+@@ -569,6 +587,7 @@ class VerifyMLA:
+             KV_GROUP_NUM=self.kv_group_num,
+             HAS_KV_HEADS=self.has_kv_heads,
+             IS_CAUSAL=is_causal,
++            HAS_SINKS=sinks is not None,
+             num_warps=4,
+             num_stages=1,
+         )
+@@ -589,6 +608,7 @@ class VerifyMLA:
+         v_scale=1.0,
+         is_causal=True,
+         sliding_window_size=-1,
++        sinks=None,
+     ):
+         if o_out is None:
+             o_out = torch.empty(
+@@ -624,6 +644,7 @@ class VerifyMLA:
+             kv_indptr,
+             sm_scale,
+             is_causal=is_causal,
++            sinks=sinks,
+         )
+         return o_out
+ 
+@@ -704,7 +725,10 @@ def can_handle(
+     (TritonAttnBackend does: ``use_verify_shared_kv = ... and self.topk == 1``).
+     At topk > 1 the tree is not causal and this path must stay disabled."""
+     # No exotic features.
+-    if sinks is not None:
++    # [3090 081] learned sinks ARE handled: a [H_Q] tensor joins the final LSE merge.
++    if sinks is not None and (
++        not torch.is_tensor(sinks) or sinks.dim() != 1 or sinks.shape[0] != q_extend.shape[1]
++    ):
+         return False
+     has_window = sliding_window_size is not None and sliding_window_size > 0
+     # the windowed combine serves the DSpark draft's non-causal block only
+@@ -882,5 +906,6 @@ def verify_shared_kv_fwd(
+         v_scale=v_scale,
+         is_causal=is_causal,
+         sliding_window_size=sliding_window_size if windowed else -1,
++        sinks=sinks,
+     )
+     return True
+diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglang/srt/layers/attention/triton_backend.py
+index 112cc4cbcfba2d471360ad946db7b4699e713da7..b93e5a56958482d83430f731a55eab229e97c4f6 100644
+--- a/python/sglang/srt/layers/attention/triton_backend.py
++++ b/python/sglang/srt/layers/attention/triton_backend.py
+@@ -166,6 +166,16 @@ def _mla_decode_kv_splits_cap(
+ 
+ 
+ def _should_use_verify_shared_kv(model_config, topk, use_mla, use_verify_splitkv):
++    # [3090 081] CUDA GQA opt-in: the grouped kernel reads each KV head's prefix once per
++    # head block instead of once per query head (Flint TP=2: 16 Q / 2 KV per rank, 8x).
++    # Sinks merge in stage 2; SWA layers still fall back (can_handle).
++    if (
++        _is_cuda
++        and topk == 1
++        and not use_mla
++        and os.environ.get("SGLANG_VERIFY_SHARED_KV_CUDA", "0") == "1"
++    ):
++        return use_verify_splitkv
+     if not is_gfx95_supported() or topk != 1:
+         return False
+     if use_mla:

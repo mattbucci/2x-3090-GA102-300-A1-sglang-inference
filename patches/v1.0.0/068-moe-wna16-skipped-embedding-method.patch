@@ -1,0 +1,23 @@
+diff --git a/python/sglang/srt/layers/quantization/moe_wna16.py b/python/sglang/srt/layers/quantization/moe_wna16.py
+index 93046e87704f637ef784bed8c33533fb2877af45..39aa633fda475d6a790df0a9e771f6bebf4e5e68 100644
+--- a/python/sglang/srt/layers/quantization/moe_wna16.py
++++ b/python/sglang/srt/layers/quantization/moe_wna16.py
+@@ -243,10 +243,17 @@ class MoeWNA16Config(QuantizationConfig):
+         from sglang.srt.layers.linear import LinearBase
+         from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
+ 
++        # [3090 068] Only Linear / FusedMoE layers take a quant method here. A skipped prefix
++        # that is an embedding (e.g. modules_to_not_convert = [lm_head, embed_tokens])
++        # must fall through to None so VocabParallelEmbedding picks its own
++        # UnquantizedEmbeddingMethod — returning UnquantizedLinearMethod for it
++        # raised NotImplementedError('must implement the embedding method').
+         if is_layer_skipped_quant(prefix, self.modules_to_not_convert):
+             if isinstance(layer, FusedMoE):
+                 return UnquantizedFusedMoEMethod()
+-            return UnquantizedLinearMethod()
++            if isinstance(layer, LinearBase):
++                return UnquantizedLinearMethod()
++            return None
+         elif isinstance(layer, LinearBase):
+             if self.linear_quant_method == "gptq":
+                 return self._get_gptq_config().get_quant_method(layer, prefix)

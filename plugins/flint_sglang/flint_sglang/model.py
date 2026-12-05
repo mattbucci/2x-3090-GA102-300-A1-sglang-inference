@@ -67,9 +67,15 @@ from sglang.srt.models.qwen3_moe import (
 )
 from sglang.srt.models.utils import apply_qk_norm
 from sglang.srt.runtime_context import get_exec, get_parallel
-from sglang.srt.utils import LazyValue, add_prefix
-from sglang.srt.utils.hf_transformers_utils import get_rope_config
+from sglang.srt.utils import LazyValue
 from torch import nn
+
+try:  # SGLang v1.0.0 removed the srt.utils re-export shims
+    from sglang.srt.hf_transformers.common import get_rope_config
+    from sglang.srt.layers.utils.common import add_prefix
+except ImportError:  # SGLang v0.5.x
+    from sglang.srt.utils import add_prefix
+    from sglang.srt.utils.hf_transformers_utils import get_rope_config
 
 logger = logging.getLogger(__name__)
 

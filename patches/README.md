@@ -4,6 +4,8 @@ This file collects the details of **what was fixed and why** — per-patch narra
 
 **44 logical patches** apply in numeric order against SGLang **v0.5.23** (the default stack since the 2026-11-09 flip; live tree `/data/sglang-rebase-v0523`, env `sglang-v0523`; the v0.5.22 tree + env are the one-revert rollback). `scripts/setup.sh` applies them in glob order on the pristine tag; `scripts/test_patch_gates.sh` is the 3-gate hygiene test.
 
+**Staged: SGLang v1.0.0** (released 2026-12-04) — 60 patches in `patches/v1.0.0/` (27 verbatim, 12 3-way, 21 re-ported; 002 / 078 / 101 absorbed upstream), tree `/home/letsrtfm/sglang-rebase-v100`, env `sglang-v100`; CPU gates green, GPU campaign pending. Ledger: [v1.0.0-rebase-status.md](v1.0.0-rebase-status.md).
+
 ## Patch map
 
 Grouped by work area — **active patches only** (retired ones: [Historical](#historical-retired-numbers)). *Upstream* = status vs `sgl-project/sglang` main (baseline audit 2026-06-10 @ `70c71ba18`; rows marked 2026-07-12 re-audited at the v0.5.15 flip): **PR** = main still has the bug, upstream-PR candidate; **site** = Ampere/this-rig-specific, carry forever.

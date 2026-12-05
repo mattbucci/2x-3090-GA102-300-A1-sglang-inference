@@ -1,0 +1,97 @@
+diff --git a/python/sglang/kernels/ops/attention/fla/chunk.py b/python/sglang/kernels/ops/attention/fla/chunk.py
+index eebaf7cd78e50514cebf7dceb3465d8dd0dad9b0..45afe4311aa04e291408a8cebcffe7d3d17eabaf 100644
+--- a/python/sglang/kernels/ops/attention/fla/chunk.py
++++ b/python/sglang/kernels/ops/attention/fla/chunk.py
+@@ -49,6 +49,8 @@ def chunk_gated_delta_rule_fwd(
+     o_chunk_indices: torch.LongTensor | None = None,
+     out: Optional[torch.Tensor] = None,
+     output_indices: Optional[torch.Tensor] = None,
++    track_state: Optional[torch.Tensor] = None,
++    track_chunk_idx: Optional[torch.Tensor] = None,
+ ):
+     g = chunk_local_cumsum(
+         g, chunk_size=CHUNK_SIZE, cu_seqlens=cu_seqlens, chunk_indices=chunk_indices
+@@ -75,6 +77,10 @@ def chunk_gated_delta_rule_fwd(
+         chunk_indices=chunk_indices,
+         inplace_update=inplace_update,
+         chunk_offsets=chunk_offsets,
++        # 3090 patch 076: in-kernel fp32 snapshot of the state at a chunk boundary
++        # (prefix-cache track point) — the per-chunk `h` is already rounded to bf16.
++        track_state=track_state,
++        track_chunk_idx=track_chunk_idx,
+     )
+     o = chunk_fwd_o(
+         q=q,
+@@ -125,6 +131,8 @@ class ChunkGatedDeltaRuleFunction(torch.autograd.Function):
+         chunk_offsets: Optional[torch.LongTensor] = None,
+         out: Optional[torch.Tensor] = None,
+         output_indices: Optional[torch.Tensor] = None,
++        track_state: Optional[torch.Tensor] = None,
++        track_chunk_idx: Optional[torch.Tensor] = None,
+     ):
+         q_orig = q
+         k_orig = k
+@@ -154,6 +162,8 @@ class ChunkGatedDeltaRuleFunction(torch.autograd.Function):
+             o_chunk_indices=o_chunk_indices,
+             out=out,
+             output_indices=output_indices,
++            track_state=track_state,
++            track_chunk_idx=track_chunk_idx,
+         )
+         return o.to(q.dtype), h
+ 
+@@ -176,6 +186,8 @@ def chunk_gated_delta_rule(
+     chunk_offsets: Optional[torch.LongTensor] = None,
+     out: Optional[torch.Tensor] = None,
+     output_indices: Optional[torch.Tensor] = None,
++    track_state: Optional[torch.Tensor] = None,
++    track_chunk_idx: Optional[torch.Tensor] = None,
+ ):
+     r"""
+     Args:
+@@ -326,6 +338,8 @@ def chunk_gated_delta_rule(
+         chunk_offsets,
+         out,
+         output_indices,
++        track_state,
++        track_chunk_idx,
+     )
+     if head_first:
+         o = rearrange(o, "b t h ... -> b h t ...")
+diff --git a/python/sglang/srt/layers/attention/linear/kernels/gdn_triton.py b/python/sglang/srt/layers/attention/linear/kernels/gdn_triton.py
+index 90709c9b8909149105d8d427175442739b33b22e..575428a2b7aa1be01f44d3ffc1176b8f8775f282 100644
+--- a/python/sglang/srt/layers/attention/linear/kernels/gdn_triton.py
++++ b/python/sglang/srt/layers/attention/linear/kernels/gdn_triton.py
+@@ -43,6 +43,11 @@ class TritonGDNKernel(LinearAttnKernelBase):
+     """Triton-based kernel for GDN (Gated Delta Network) linear attention."""
+ 
+     supports_packed_decode: bool = not is_cpu() and not is_npu()
++    # 3090 patch 076: the Triton chunk kernel can write the fp32 state at a chunk
++    # boundary (prefix-cache track point) in-kernel; without it the radix cache
++    # copies the bf16-rounded per-chunk `h`, and every cache hit restores a state
++    # that differs from the fresh-prefill one (first-token logprob moves 1–3 nats).
++    supports_track_state_snapshot: bool = not is_cpu() and not is_npu()
+     supports_strided_target_verify_qkv: bool = True
+     # The chunk kernel steps slots by the pool's stride(0) in int64.
+     extend_honors_slot_pitch: bool = True
+@@ -206,6 +211,12 @@ class TritonGDNKernel(LinearAttnKernelBase):
+                 "chunk_indices": kwargs["chunk_indices"],
+                 "chunk_offsets": kwargs["chunk_offsets"],
+             }
++        track_args = {}
++        if kwargs.get("track_state") is not None and not is_cpu() and not is_npu():
++            track_args = {
++                "track_state": kwargs["track_state"],
++                "track_chunk_idx": kwargs["track_chunk_idx"],
++            }
+         if is_cpu():
+             if not inplace_update:
+                 raise NotImplementedError(
+@@ -237,6 +248,7 @@ class TritonGDNKernel(LinearAttnKernelBase):
+             **inplace_update_args,
+             **graph_table_args,
+             **output_args,
++            **track_args,
+         )
+ 
+     def target_verify(

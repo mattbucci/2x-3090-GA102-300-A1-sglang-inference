@@ -30,6 +30,15 @@ flint; tool parser flint ⇒ grammar flint; no `--enable-strict-thinking`, no
 | `Glm47MoeDetector` dispatch in `get_structure_constraint` | new fast path: `parses_required_natively()` ⇒ GLM-4.7 EBNF with GLM special tokens | `FlintDetector.parses_required_natively()` pinned to `False` |
 | sinks detection: arch allowlist | generic `hf_text_config.learnable_sink` | `FlintConfig.__post_init__` sets `learnable_sink = (softmax_type == "learnable")` so auto backend selection never picks FlashInfer (no sinks path) |
 
+**v1.0.0 (staged, runs on v0.5.23 too):** SGLang v1.0.0 ships its own Flint — `FlintConfig` in
+`hf_transformers.common._CONFIG_REGISTRY`, `flint` tool-call parser (bound to `Glm47MoeDetector`) and `flint` reasoning
+parser, `models/flint.py`. The plugin's `_register` raised on those entries; built-in (`sglang.*`) entries now give way
+to the plugin's, and `_replace_builtin_config` swaps the registry's `FlintConfig` for ours (`get_config` reloads
+through that registry ahead of `AutoConfig`). `SGLANG_EXTERNAL_MODEL_PACKAGE` already wins the model-class lookup
+(`_load_default_models` merges defaults under the external package). `model.py` imports `add_prefix`
+(`layers.utils.common`) and `get_rope_config` (`hf_transformers.common`) from their defining modules — v1.0.0 removed
+the `srt.utils` re-export shims; the v0.5.x paths stay as the fallback.
+
 Unchanged: `grammar_backend.py` (`XGrammarGrammarBackend` API identical), `reasoning_parser.py`, `plugin.py`.
 `tool_grammar.py` (xgrammar 0.2.7 `get_model_structural_tag("glm_4_7", …)`) gains one 3090 knob:
 
