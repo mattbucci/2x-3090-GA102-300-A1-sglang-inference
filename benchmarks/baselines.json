@@ -3,12 +3,12 @@
     "hardware": "2x RTX 3090 TP=2",
     "instrument": "scripts/bench/bench_long_context.py",
     "notes": [
-      "flint 2026-11-09: baseline = calibrated g32 build on v0.5.23 (from the same-session arm receipt flint-2026-11-09-g32-ab.json; the chain save resumed the g64 campaign run)"
+      "2026-12-05: the 15 fleet arms re-saved on SGLang v1.0.0 from the flip-campaign receipts (benchmarks/regression/*-2026-12-05-v100.json, as shipped; plain arms were within +-1.1 % of the v0.5.23 baselines, spec arms +2..21 %). A spec arm's tok/s is one greedy continuation: qwen38-spec 32K moved 123.9 -> 104.2 on the stack change with the verify cycle identical \u2014 compare cycle ms (bench_long_context natural points record accept length + verify count) before calling a spec regression. inkling2-mini arms are on the Inkling tree and were not re-saved."
     ],
     "output_tokens": 100,
-    "saved": "2026-12-02",
+    "saved": "2026-12-05",
     "schema": 2,
-    "stack": "sglang-v0.5.15"
+    "stack": "sglang-v1.0.0"
   },
   "coder-30b": {
     "1024": {
@@ -55,64 +55,64 @@
   "flint": {
     "1024": {
       "actual_input_tokens": 1024,
-      "tok_per_sec": 205.3,
-      "tpot_ms": 4.87,
-      "ttft_ms": 55.72
+      "tok_per_sec": 206.2,
+      "tpot_ms": 4.85,
+      "ttft_ms": 57.43
     },
     "32768": {
       "actual_input_tokens": 32768,
-      "tok_per_sec": 190.5,
-      "tpot_ms": 5.25,
-      "ttft_ms": 139.69
+      "tok_per_sec": 191.6,
+      "tpot_ms": 5.22,
+      "ttft_ms": 633.61
     },
     "deep": {
       "actual_input_tokens": 261916,
       "label": 261916,
-      "tok_per_sec": 136.4,
-      "tpot_ms": 7.33,
-      "ttft_ms": 546.5
+      "tok_per_sec": 136.8,
+      "tpot_ms": 7.31,
+      "ttft_ms": 538.36
     }
   },
   "flint-spec": {
     "1024": {
       "actual_input_tokens": 1081,
-      "tok_per_sec": 268.5,
-      "tpot_ms": 3.73,
-      "ttft_ms": 175.85
+      "tok_per_sec": 305.5,
+      "tpot_ms": 3.27,
+      "ttft_ms": 17313.27
     },
     "32768": {
       "actual_input_tokens": 32152,
-      "tok_per_sec": 258.5,
-      "tpot_ms": 3.87,
-      "ttft_ms": 2454.4
+      "tok_per_sec": 288.6,
+      "tpot_ms": 3.47,
+      "ttft_ms": 2403.08
     },
     "deep": {
       "actual_input_tokens": 253121,
       "label": 261916,
-      "tok_per_sec": 194.9,
-      "tpot_ms": 5.13,
-      "ttft_ms": 53299.78
+      "tok_per_sec": 235.3,
+      "tpot_ms": 4.25,
+      "ttft_ms": 52364.06
     }
   },
   "gemma4": {
     "1024": {
       "actual_input_tokens": 1024,
-      "tok_per_sec": 224.7,
-      "tpot_ms": 4.45,
-      "ttft_ms": 48.14
+      "tok_per_sec": 226.2,
+      "tpot_ms": 4.42,
+      "ttft_ms": 46.7
     },
     "32768": {
       "actual_input_tokens": 32768,
-      "tok_per_sec": 200.8,
-      "tpot_ms": 4.98,
-      "ttft_ms": 116.93
+      "tok_per_sec": 201.2,
+      "tpot_ms": 4.97,
+      "ttft_ms": 107.01
     },
     "deep": {
       "actual_input_tokens": 261916,
       "label": 261916,
-      "tok_per_sec": 116.3,
-      "tpot_ms": 8.6,
-      "ttft_ms": 519.04
+      "tok_per_sec": 117.0,
+      "tpot_ms": 8.55,
+      "ttft_ms": 516.41
     }
   },
   "gemma4-12b": {
@@ -120,83 +120,83 @@
       "actual_input_tokens": 1024,
       "tok_per_sec": 147.7,
       "tpot_ms": 6.77,
-      "ttft_ms": 39.23
+      "ttft_ms": 41.17
     },
     "32768": {
       "actual_input_tokens": 32768,
-      "tok_per_sec": 137.4,
-      "tpot_ms": 7.28,
-      "ttft_ms": 116.94
+      "tok_per_sec": 137.6,
+      "tpot_ms": 7.27,
+      "ttft_ms": 115.32
     },
     "deep": {
       "actual_input_tokens": 261916,
       "label": 261916,
-      "tok_per_sec": 98.8,
-      "tpot_ms": 10.12,
-      "ttft_ms": 828.11
+      "tok_per_sec": 99.1,
+      "tpot_ms": 10.09,
+      "ttft_ms": 858.0
     }
   },
   "gemma4-21b-reap": {
     "1024": {
       "actual_input_tokens": 1024,
-      "tok_per_sec": 222.2,
-      "tpot_ms": 4.5,
-      "ttft_ms": 51.15
+      "tok_per_sec": 223.2,
+      "tpot_ms": 4.48,
+      "ttft_ms": 46.84
     },
     "32768": {
       "actual_input_tokens": 32768,
-      "tok_per_sec": 207.5,
-      "tpot_ms": 4.82,
-      "ttft_ms": 101.02
+      "tok_per_sec": 208.3,
+      "tpot_ms": 4.8,
+      "ttft_ms": 103.47
     },
     "deep": {
       "actual_input_tokens": 261916,
       "label": 261916,
-      "tok_per_sec": 151.3,
-      "tpot_ms": 6.61,
-      "ttft_ms": 723.39
+      "tok_per_sec": 151.7,
+      "tpot_ms": 6.59,
+      "ttft_ms": 710.61
     }
   },
   "gemma4-31b": {
     "1024": {
       "actual_input_tokens": 1024,
-      "tok_per_sec": 71.3,
-      "tpot_ms": 14.02,
-      "ttft_ms": 52.2
+      "tok_per_sec": 71.5,
+      "tpot_ms": 13.98,
+      "ttft_ms": 47.23
     },
     "32768": {
       "actual_input_tokens": 32768,
-      "tok_per_sec": 65.5,
-      "tpot_ms": 15.26,
-      "ttft_ms": 96.5
+      "tok_per_sec": 65.7,
+      "tpot_ms": 15.21,
+      "ttft_ms": 109.87
     },
     "deep": {
       "actual_input_tokens": 261916,
       "label": 261916,
-      "tok_per_sec": 44.5,
-      "tpot_ms": 22.45,
-      "ttft_ms": 565.78
+      "tok_per_sec": 44.9,
+      "tpot_ms": 22.25,
+      "ttft_ms": 532.92
     }
   },
   "gemma4-31b-spec": {
     "1024": {
-      "actual_input_tokens": 1067,
-      "tok_per_sec": 125.6,
-      "tpot_ms": 7.96,
-      "ttft_ms": 529.23
+      "actual_input_tokens": 1059,
+      "tok_per_sec": 122.8,
+      "tpot_ms": 8.14,
+      "ttft_ms": 563.12
     },
     "32768": {
       "actual_input_tokens": 32731,
-      "tok_per_sec": 119.8,
-      "tpot_ms": 8.35,
-      "ttft_ms": 12689.89
+      "tok_per_sec": 144.3,
+      "tpot_ms": 6.93,
+      "ttft_ms": 12561.71
     },
     "deep": {
-      "actual_input_tokens": 255643,
+      "actual_input_tokens": 255649,
       "label": 261916,
-      "tok_per_sec": 93.1,
-      "tpot_ms": 10.74,
-      "ttft_ms": 293517.62
+      "tok_per_sec": 107.2,
+      "tpot_ms": 9.33,
+      "ttft_ms": 284956.68
     }
   },
   "inkling2-mini": {
@@ -238,22 +238,22 @@
   "nemotron3-omni": {
     "1024": {
       "actual_input_tokens": 1024,
-      "tok_per_sec": 228.3,
-      "tpot_ms": 4.38,
-      "ttft_ms": 130.4
+      "tok_per_sec": 230.4,
+      "tpot_ms": 4.34,
+      "ttft_ms": 129.03
     },
     "32768": {
       "actual_input_tokens": 32768,
-      "tok_per_sec": 222.2,
-      "tpot_ms": 4.5,
-      "ttft_ms": 411.56
+      "tok_per_sec": 223.7,
+      "tpot_ms": 4.47,
+      "ttft_ms": 3281.2
     },
     "deep": {
       "actual_input_tokens": 261916,
       "label": 261916,
-      "tok_per_sec": 196.1,
-      "tpot_ms": 5.1,
-      "ttft_ms": 428.99
+      "tok_per_sec": 197.6,
+      "tpot_ms": 5.06,
+      "ttft_ms": 405.78
     }
   },
   "qwen35-moe": {
@@ -280,106 +280,106 @@
   "qwen36": {
     "1024": {
       "actual_input_tokens": 1024,
-      "tok_per_sec": 284.9,
-      "tpot_ms": 3.51,
-      "ttft_ms": 72.25
-    },
-    "32768": {
-      "actual_input_tokens": 32768,
-      "tok_per_sec": 261.8,
-      "tpot_ms": 3.82,
-      "ttft_ms": 622.4
-    },
-    "deep": {
-      "actual_input_tokens": 261916,
-      "label": 261916,
-      "tok_per_sec": 186.6,
-      "tpot_ms": 5.36,
-      "ttft_ms": 468.09
-    }
-  },
-  "qwen36-dense": {
-    "1024": {
-      "actual_input_tokens": 1024,
-      "tok_per_sec": 86.3,
-      "tpot_ms": 11.59,
-      "ttft_ms": 302.15
-    },
-    "32768": {
-      "actual_input_tokens": 32768,
-      "tok_per_sec": 80.5,
-      "tpot_ms": 12.42,
-      "ttft_ms": 3144.95
-    },
-    "deep": {
-      "actual_input_tokens": 261916,
-      "label": 261916,
-      "tok_per_sec": 58.4,
-      "tpot_ms": 17.12,
-      "ttft_ms": 458.09
-    }
-  },
-  "qwen36-dense-spec": {
-    "1024": {
-      "actual_input_tokens": 1030,
-      "tok_per_sec": 162.1,
-      "tpot_ms": 6.17,
-      "ttft_ms": 368.15
-    },
-    "32768": {
-      "actual_input_tokens": 33266,
-      "tok_per_sec": 128.3,
-      "tpot_ms": 7.79,
-      "ttft_ms": 8335.27
-    },
-    "deep": {
-      "actual_input_tokens": 255939,
-      "label": 261916,
-      "tok_per_sec": 76.4,
-      "tpot_ms": 13.09,
-      "ttft_ms": 151732.41
-    }
-  },
-  "qwen36-spec": {
-    "1024": {
-      "actual_input_tokens": 1030,
-      "tok_per_sec": 373.2,
-      "tpot_ms": 2.68,
-      "ttft_ms": 90.0
-    },
-    "32768": {
-      "actual_input_tokens": 33266,
-      "tok_per_sec": 289.9,
-      "tpot_ms": 3.45,
-      "ttft_ms": 2380.36
-    },
-    "deep": {
-      "actual_input_tokens": 255939,
-      "label": 261916,
-      "tok_per_sec": 204.5,
-      "tpot_ms": 4.89,
-      "ttft_ms": 56019.28
-    }
-  },
-  "qwen36-vl-reap": {
-    "1024": {
-      "actual_input_tokens": 1024,
-      "tok_per_sec": 287.4,
-      "tpot_ms": 3.48,
-      "ttft_ms": 74.25
+      "tok_per_sec": 285.7,
+      "tpot_ms": 3.5,
+      "ttft_ms": 75.52
     },
     "32768": {
       "actual_input_tokens": 32768,
       "tok_per_sec": 261.1,
       "tpot_ms": 3.83,
-      "ttft_ms": 660.63
+      "ttft_ms": 2119.22
     },
     "deep": {
       "actual_input_tokens": 261916,
       "label": 261916,
-      "tok_per_sec": 186.6,
-      "tpot_ms": 5.36,
-      "ttft_ms": 439.43
+      "tok_per_sec": 185.5,
+      "tpot_ms": 5.39,
+      "ttft_ms": 452.83
+    }
+  },
+  "qwen36-dense": {
+    "1024": {
+      "actual_input_tokens": 1024,
+      "tok_per_sec": 86.4,
+      "tpot_ms": 11.58,
+      "ttft_ms": 303.55
+    },
+    "32768": {
+      "actual_input_tokens": 32768,
+      "tok_per_sec": 80.8,
+      "tpot_ms": 12.38,
+      "ttft_ms": 7556.24
+    },
+    "deep": {
+      "actual_input_tokens": 261916,
+      "label": 261916,
+      "tok_per_sec": 58.1,
+      "tpot_ms": 17.22,
+      "ttft_ms": 444.14
+    }
+  },
+  "qwen36-dense-spec": {
+    "1024": {
+      "actual_input_tokens": 1030,
+      "tok_per_sec": 167.2,
+      "tpot_ms": 5.98,
+      "ttft_ms": 388.41
+    },
+    "32768": {
+      "actual_input_tokens": 33266,
+      "tok_per_sec": 138.5,
+      "tpot_ms": 7.22,
+      "ttft_ms": 8343.38
+    },
+    "deep": {
+      "actual_input_tokens": 255939,
+      "label": 261916,
+      "tok_per_sec": 82.2,
+      "tpot_ms": 12.16,
+      "ttft_ms": 150526.55
+    }
+  },
+  "qwen36-spec": {
+    "1024": {
+      "actual_input_tokens": 1030,
+      "tok_per_sec": 379.5,
+      "tpot_ms": 2.63,
+      "ttft_ms": 106.7
+    },
+    "32768": {
+      "actual_input_tokens": 33266,
+      "tok_per_sec": 312.0,
+      "tpot_ms": 3.2,
+      "ttft_ms": 2404.14
+    },
+    "deep": {
+      "actual_input_tokens": 255939,
+      "label": 261916,
+      "tok_per_sec": 212.6,
+      "tpot_ms": 4.7,
+      "ttft_ms": 55887.01
+    }
+  },
+  "qwen36-vl-reap": {
+    "1024": {
+      "actual_input_tokens": 1024,
+      "tok_per_sec": 288.2,
+      "tpot_ms": 3.47,
+      "ttft_ms": 75.14
+    },
+    "32768": {
+      "actual_input_tokens": 32768,
+      "tok_per_sec": 261.1,
+      "tpot_ms": 3.83,
+      "ttft_ms": 2321.1
+    },
+    "deep": {
+      "actual_input_tokens": 261916,
+      "label": 261916,
+      "tok_per_sec": 185.9,
+      "tpot_ms": 5.38,
+      "ttft_ms": 454.92
     }
   },
   "qwen38": {
@@ -387,41 +387,41 @@
       "actual_input_tokens": 1024,
       "tok_per_sec": 86.3,
       "tpot_ms": 11.59,
-      "ttft_ms": 303.11
+      "ttft_ms": 304.69
     },
     "32768": {
       "actual_input_tokens": 32768,
-      "tok_per_sec": 80.5,
-      "tpot_ms": 12.43,
-      "ttft_ms": 3144.95
+      "tok_per_sec": 81.4,
+      "tpot_ms": 12.28,
+      "ttft_ms": 7605.83
     },
     "deep": {
       "actual_input_tokens": 261916,
       "label": 261916,
-      "tok_per_sec": 58.4,
-      "tpot_ms": 17.13,
-      "ttft_ms": 469.05
+      "tok_per_sec": 58.2,
+      "tpot_ms": 17.17,
+      "ttft_ms": 450.13
     }
   },
   "qwen38-spec": {
     "1024": {
       "actual_input_tokens": 1030,
-      "tok_per_sec": 171.4,
-      "tpot_ms": 5.83,
-      "ttft_ms": 372.87
+      "tok_per_sec": 177.2,
+      "tpot_ms": 5.64,
+      "ttft_ms": 390.84
     },
     "32768": {
       "actual_input_tokens": 33266,
-      "tok_per_sec": 121.9,
-      "tpot_ms": 8.21,
-      "ttft_ms": 8322.4
+      "tok_per_sec": 104.2,
+      "tpot_ms": 9.6,
+      "ttft_ms": 8319.7
     },
     "deep": {
       "actual_input_tokens": 255939,
       "label": 261916,
-      "tok_per_sec": 78.4,
-      "tpot_ms": 12.76,
-      "ttft_ms": 150755.44
+      "tok_per_sec": 74.2,
+      "tpot_ms": 13.47,
+      "ttft_ms": 150164.44
     }
   }
 }

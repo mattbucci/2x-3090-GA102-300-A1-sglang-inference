@@ -66,7 +66,7 @@ BASE_URL="http://localhost:$PORT"
 THRESHOLD="${THRESHOLD:-10}"
 SAVE_BASELINE="${BASELINE:-}"
 DATE="$(date +%F)"
-STACK_TAG="${STACK_TAG:-sglang-v0.5.15}"
+STACK_TAG="${STACK_TAG:-sglang-v1.0.0}"
 
 # One preset per distinct kernel/arch path (7): fused Qwen3.5/3.6-MoE AWQ-Marlin,
 # dense Marlin, Qwen3Moe native-AWQ, DeltaNet hybrid, group-32 AWQ fallback path,
