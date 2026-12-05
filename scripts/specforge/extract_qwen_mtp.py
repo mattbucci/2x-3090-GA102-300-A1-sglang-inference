@@ -48,6 +48,9 @@ def main():
         os.makedirs(out, exist_ok=True)
         # no index file: the loader then reads every *.safetensors in the folder
         save_file(tensors, os.path.join(out, "model.safetensors"), metadata={"format": "pt"})
+        # safetensors writes 0600; the docker-served image runs as uid 10001 and its checkpoint
+        # preflight refuses an unreadable draft (all three MTP drafts, found at the v1.0.0 smoke)
+        os.chmod(os.path.join(out, "model.safetensors"), 0o644)
         shutil.copyfile(os.path.join(work, "config.json"), os.path.join(out, "config.json"))
     finally:
         if not local:

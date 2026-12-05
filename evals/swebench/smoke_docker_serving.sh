@@ -172,7 +172,11 @@ smoke_preset() {
   if [ "${SMOKE_SKIP_BENCH:-0}" = "1" ]; then
     mark bench SKIP
   else
-    SGLANG_API_KEY="$(_serve_api_key)" RUN_SUFFIX="docker-smoke" STACK_TAG="${STACK_TAG:-sglang-v0.5.20-docker}" \
+    # The container runs with an admin key, which /flush_cache requires: a spec-default preset is
+    # benched as its natural-text "-spec" arm, which flushes before every point and refuses to
+    # measure a cache hit without the key.
+    SGLANG_API_KEY="$(_serve_api_key)" ADMIN_API_KEY="$(head -n1 "$SERVE_SECRETS_DIR/admin-key" 2>/dev/null)" \
+      RUN_SUFFIX="docker-smoke" STACK_TAG="${STACK_TAG:-sglang-v1.0.0-docker}" \
       bash "$REPO_DIR/scripts/bench/bench_regression.sh" "$preset" > "$d/bench.log" 2>&1
     rc=$?
     local verdict_line; verdict_line="$(grep -E "^  $preset(-spec)?/|no baseline|^RESULT" "$d/bench.log" | sed 's/^ *//' | tr '\n' '|')"
