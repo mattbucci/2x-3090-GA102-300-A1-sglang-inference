@@ -8,10 +8,11 @@ and env `sglang-qwen4` (a clone of `sglang-main-1129`, the same torch / flashinf
 installed editable). The preset `qwen4` selects both. Apply with
 `git -C /home/letsrtfm/sglang-qwen4 apply patches/qwen4/0*.patch`. Tracking issue #45.
 
-| Patch | What it fixes on sm_86 |
+| Patch | What it does |
 |---|---|
 | 001 | The n-gram (PLE) table gather reads Qwen's FP8 E4M3 table through a Triton `float8e4nv` pointer, which Triton rejects below sm_89. The kernel now loads the bytes and decodes E4M3FN by hand: bit-exact against torch on all 254 finite codes (`tests/test_ple_fp8_gather.py`). |
 | 002 | QSA decode attends the gathered top-k rows through FA2 (`flash_attn`, not installed) or else the vendored FA4 CuTe kernel, which fails to build for sm_8x (`unable to compute crd2idx`). Below sm_90 without FA2 the backend now takes the graph-safe Triton packed decode that ROCm already uses. The FA2 probe imports `flash_attn_varlen_func`: `flash-attn-4` installs a bare `flash_attn` namespace package. |
+| 003 | Looped Qwen4 (`sliderforthewin/Looped-Qwen4-35B-A3B`, opt-in `QWEN4_LOOP=T`, `SGLANG_QWEN4_LOOP_PASSES` / `_CKPT`): `models/qwen4_loop.py` holds the workspace entry and cross-pass mixers (fp32, matched to a re-implementation of the trainer's `loop_math.py` to 7.6e-6). A config hook appends the extra passes as layer ids 40+ (KV, QSA and mamba pools size themselves); `expand_weights` loads them from the core and `after_quant_postprocess` (a loader hook) shares their large parameters with the stock core, byte-checked. The forward cuts the stack with `residual_batch.to_pp` / `attn_boundary.from_pp` where the adapter reads or rewrites the 4-stream state. Only `looped-qwen4-exp-v1` with zero LoRA B is accepted. `SGLANG_QWEN4_LOOP_DEBUG=skip_passes` runs the plumbing without the extra passes (the NLL control). Results: `benchmarks/qwen4-35b-a3b/looped-2026-12-05/`. |
 
 Launch-side (in `scripts/launch.sh`, not tree patches):
 - `TILELANG_DEFAULT_TARGET=cuda`: the QSA indexer's TileLang kernels auto-detect their target with the HIP detector

@@ -925,6 +925,15 @@ apply_preset() {
             REASONING="--reasoning-parser qwen4"
             CUDA_GRAPH="--cuda-graph-max-bs-decode 1"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen4 --ple-offload-embedding"
+            # QWEN4_LOOP=T (2..8, opt-in, issue #45): sliderforthewin/Looped-Qwen4-35B-A3B -- the core L12..27 runs T
+            # times through the open-channel loop adapter (patches/qwen4/003, models/qwen4_loop.py; extra passes are
+            # extra layer ids with their own KV / QSA / GDN state, weights shared). No draft with it (untested upstream).
+            if [[ -n "${QWEN4_LOOP:-}" && "${QWEN4_LOOP}" != "1" ]]; then
+                export SGLANG_QWEN4_LOOP_PASSES="$QWEN4_LOOP"
+                export SGLANG_QWEN4_LOOP_CKPT="${QWEN4_LOOP_CKPT:-$MODELS_DIR/loops/Looped-Qwen4-35B-A3B/ckpt_best.safetensors}"
+                [[ -f "$SGLANG_QWEN4_LOOP_CKPT" ]] || { echo "ERROR: qwen4 QWEN4_LOOP: no adapter at $SGLANG_QWEN4_LOOP_CKPT" >&2; exit 1; }
+                SPEC_DECODE=0
+            fi
             # SPEC_DECODE, DEFAULT mtp (SPEC_DECODE=0 off): the checkpoint's own 1-layer MTP head (NEXTN, 3 steps /
             # 4 tokens, Qwen's recipe). Natural-text decode 128 / 117 / 117 / 117 -> 241 / 164 / 161 / 158 tok/s at
             # 1K / 32K / 131K / 258K (accept ~2.2 at depth), caps 5/5, MMLU 28/30 (= plain), HumanEval 24/25 (plain

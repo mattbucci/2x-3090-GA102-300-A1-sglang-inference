@@ -1,0 +1,417 @@
+diff --git a/python/sglang/srt/configs/qwen4_exp.py b/python/sglang/srt/configs/qwen4_exp.py
+index dd05b69b8f..74374aaa3a 100644
+--- a/python/sglang/srt/configs/qwen4_exp.py
++++ b/python/sglang/srt/configs/qwen4_exp.py
+@@ -82,6 +82,11 @@ class Qwen4ExpTextConfig(Qwen3NextConfig):
+         self.ple_embedding_dtype = ple_embedding_dtype
+         # Draft decode steps reuse the draft-extend indexer top-k (IndexShare).
+         self.index_share_for_mtp_iteration = index_share_for_mtp_iteration
++        # [3090 qwen4-loop] Looped Qwen4 (models/qwen4_loop.py): the extra core passes are layers past the stock
++        # stack, so the KV, QSA and mamba state pools count them. No-op unless SGLANG_QWEN4_LOOP_PASSES >= 2.
++        from sglang.srt.models import qwen4_loop
++
++        qwen4_loop.extend_config(self)
+         self.source_model_type = source_model_type
+ 
+     @property
+diff --git a/python/sglang/srt/model_loader/loader.py b/python/sglang/srt/model_loader/loader.py
+index 12c6651987..c0d4858791 100644
+--- a/python/sglang/srt/model_loader/loader.py
++++ b/python/sglang/srt/model_loader/loader.py
+@@ -1144,6 +1144,11 @@ class DefaultModelLoader(BaseModelLoader):
+             with device_loading_context(module, target_device):
+                 quant_method.process_weights_after_loading(module)
+         finalize_gfx115_weight_padding(model)
++        # [3090 qwen4-loop] looped Qwen4: the extra passes drop their copies of the core weights here, after the
++        # quantization methods have finished with them and before the KV pool is sized.
++        hook = getattr(model, "after_quant_postprocess", None)
++        if hook is not None:
++            hook()
+ 
+     @staticmethod
+     def restore_weights_before_loading(model, target_device):
+diff --git a/python/sglang/srt/models/qwen4_exp.py b/python/sglang/srt/models/qwen4_exp.py
+index 1dde28ad2d..78d2be06e9 100644
+--- a/python/sglang/srt/models/qwen4_exp.py
++++ b/python/sglang/srt/models/qwen4_exp.py
+@@ -74,6 +74,7 @@ from sglang.srt.layers.vocab_parallel_embedding import VocabParallelEmbedding
+ from sglang.srt.mem_cache.engram.embedding import HiCacheVocabParallelEmbedding
+ from sglang.srt.mem_cache.ple_state_pool import NGRAM_PART, SHORT_CONV_PART
+ from sglang.srt.model_executor.forward_batch_info import ForwardBatch, PPProxyTensors
++from sglang.srt.models import qwen4_loop
+ from sglang.srt.model_executor.forward_context import (
+     get_attn_backend,
+     get_req_to_token_pool,
+@@ -2362,6 +2363,12 @@ class Qwen4ExpModel(Qwen3_5ForCausalLM):
+         super().__init__(config, quant_config, prefix, is_nextn)
+         self.hc_count = config.hc_count
+         self.hidden_size = config.hidden_size
++        # [3090 qwen4-loop] the core repeated with the loop adapter (models/qwen4_loop.py)
++        self.loop = None
++        if getattr(config, "loop_base_layers", None) and not is_nextn:
++            if self.pp_group.world_size != 1:
++                raise RuntimeError("the qwen4 loop needs PP=1")
++            self.loop = qwen4_loop.LoopAdapter(qwen4_loop.passes())
+         self.has_ple = any(
+             self.layers[layer_id].ple is not None
+             for layer_id in range(self.start_layer, self.end_layer)
+@@ -2440,7 +2447,11 @@ class Qwen4ExpModel(Qwen3_5ForCausalLM):
+             )
+         aux_hidden_states = AuxHiddenStateList()
+         normalized_input = None
+-        for i in range(self.start_layer, self.end_layer):
++        if self.loop is not None:
++            hidden_states, normalized_input = self._forward_loop_layers(
++                positions, hidden_states, forward_batch, ple_batch, breakable_ple
++            )
++        for i in range(self.start_layer, self.end_layer if self.loop is None else self.start_layer):
+             layer = self.layers[i]
+             if i + 1 < self.end_layer:
+                 next_ple = self.layers[i + 1].ple
+@@ -2513,6 +2524,77 @@ class Qwen4ExpModel(Qwen3_5ForCausalLM):
+         return hidden_states, aux_hidden_states
+ 
+ 
++    def _forward_loop_layers(self, positions, hidden_states, forward_batch, ple_batch, breakable_ple):
++        """[3090 qwen4-loop] Layers 0..39 with the core 12..27 repeated (models/qwen4_loop.py): pass 0 is the stock
++        core; every extra pass p runs the virtual layers of p on the workspace entry, with a cross-pass mixer ahead of
++        each mixer layer; the coda reads the last pass. The state is cut out of the stack (residual_batch.to_pp: the
++        written [N, 4 x 2048] streams, every owed sum completed) wherever the adapter reads or rewrites it, and the
++        prepared next-layer norms are chained only inside a run of layers nobody rewrites in between. Returns the
++        coda output and the final mixer's prepared norm."""
++        loop = self.loop
++        cs, ce = qwen4_loop.CORE_START, qwen4_loop.CORE_END
++        recorder = get_global_expert_distribution_recorder()
++
++        def run(ids, h, last_next_norm=None):
++            normalized_input = None
++            for n, i in enumerate(ids):
++                layer = self.layers[i]
++                nxt = self.layers[ids[n + 1]] if n + 1 < len(ids) else None
++                if nxt is not None and nxt.ple is not None:
++                    if breakable_ple:
++                        _breakable_ple_prefetch(ple=nxt.ple, batch=ple_batch)
++                    else:
++                        nxt.ple.start_prefetch(batch=ple_batch, forward_batch=forward_batch)
++                if nxt is None:
++                    next_norm = last_next_norm
++                else:
++                    next_norm = None if nxt.ple is not None else nxt.attn_hyper_connection.hc_norm
++                with recorder.with_current_layer(i), layer.hc_norms(normalized_input, next_norm) as norms:
++                    h = layer(
++                        positions=positions,
++                        hidden_states=h,
++                        forward_batch=forward_batch,
++                        ple_batch=ple_batch,
++                        captured_last_layer_outputs=None,
++                    )
++                normalized_input = norms.output
++            return h, normalized_input
++
++        def cut(h):
++            tensors = residual_batch.to_pp(h, forward_batch)
++            assert "residual" not in tensors.tensors, "qwen4 loop: the streams arrived with a separate residual"
++            return tensors["hidden_states"]
++
++        def resume(i, streams):
++            return self.layers[i].attn_boundary.from_pp(
++                PPProxyTensors({"hidden_states": streams}), forward_batch
++            )
++
++        h, _ = run(range(0, cs), hidden_states)
++        anchor = cut(h)
++        h, _ = run(range(cs, ce), resume(cs, anchor))
++        s_prev = cut(h)
++        mixer_layers = [lid for lid in loop.mixer_layers if cs <= lid < ce]
++        for p in range(1, 1 if loop.skip_passes else loop.T):
++            x = loop.enter(p, anchor, s_prev)
++            seg = cs
++            for bound in [lid for lid in mixer_layers if lid > cs] + [ce]:
++                if seg == cs and cs in mixer_layers:
++                    x = loop.mix(p, cs, x, s_prev)
++                ids = [qwen4_loop.virtual_id(p, lid - cs) for lid in range(seg, bound)]
++                h, _ = run(ids, resume(ids[0], x))
++                x = cut(h)
++                if bound < ce:
++                    x = loop.mix(p, bound, x, s_prev)
++                seg = bound
++            s_prev = x
++        return run(
++            range(ce, qwen4_loop.BASE_LAYERS),
++            resume(ce, s_prev),
++            last_next_norm=self.hyper_connection_mixer.hc_norm,
++        )
++
++
+ class Qwen4ExpVLModel(Qwen4ExpModel):
+     def __init__(
+         self,
+@@ -2672,7 +2754,17 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
+         loaded_buffers.add(name)
+         return True
+ 
++    def after_quant_postprocess(self) -> None:
++        # [3090 qwen4-loop] the extra passes drop their copies of the core weights once the quantization methods
++        # are done with them, before the KV pool is sized
++        loop = getattr(self.model, "loop", None)
++        if loop is not None and loop.extra > 0:
++            qwen4_loop.share_core_weights(self.model, loop.extra)
++
+     def load_weights(self, weights: Iterable[Tuple[str, torch.Tensor]]):
++        loop = getattr(self.model, "loop", None)
++        if loop is not None:
++            weights = qwen4_loop.expand_weights(weights, loop.extra)
+         stacked_params_mapping = [
+             ("qkv_proj", "q_proj", "q"),
+             ("qkv_proj", "k_proj", "k"),
+@@ -3041,6 +3133,8 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
+             if isinstance(module, Qwen3_5GatedDeltaNet):
+                 module.finalize_fused_in_proj()
+ 
++        if loop is not None and not loop.loaded:
++            loop.load(torch.device("cuda", torch.cuda.current_device()) if torch.cuda.is_available() else "cpu")
+         return loaded_params
+ 
+     def precompile_kernels_after_loading(self) -> None:
+diff --git a/python/sglang/srt/models/qwen4_loop.py b/python/sglang/srt/models/qwen4_loop.py
+new file mode 100644
+index 0000000000..eec343aa81
+--- /dev/null
++++ b/python/sglang/srt/models/qwen4_loop.py
+@@ -0,0 +1,236 @@
++"""[3090 qwen4-loop] Looped Qwen4-35B-A3B (opt-in): the open-channel loop adapter of
++sliderforthewin/Looped-Qwen4-35B-A3B (trainer github.com/jasontitus/loopedqwen-next, MIT) on this tree.
++
++Layers CORE_START..CORE_END-1 run once as pass 0 (exactly the stock model) and again in every extra pass
++p = 1..T-1, each extra pass with its own KV, QSA indexer and GatedDeltaNet state: a workspace entry rebuilds the
++pass input from the anchor (the state after layer CORE_START-1) and the previous pass's core exit, and a low-rank
++cross-pass mixer, fed the same core exit, adjusts the input of each mixer layer. The coda reads the last pass.
++
++The extra passes are ordinary decoder layers past the stock stack (40 + 16 (p - 1) + i holds the weights of layer
++12 + i), so the KV pool, the QSA pool and the mamba state pool size themselves from the config; their large weights
++are pointed at the stock core after the quantization post-processing. All adapter math is fp32 on the replicated
++[N, 4 x 2048] hyper-connection state (stream-major, the layout of layers/hyperconnection.py).
++
++SGLANG_QWEN4_LOOP_PASSES=T (2..8) and SGLANG_QWEN4_LOOP_CKPT=<ckpt_best.safetensors> turn it on. Only the
++looped-qwen4-exp-v1 format with every LoRA B at zero (the published ckpt_best) is accepted; text only, PP=1,
++no draft.
++"""
++
++import json
++import logging
++import os
++import re
++from typing import Dict, List
++
++import torch
++
++logger = logging.getLogger(__name__)
++
++BASE_LAYERS = 40
++CORE_START = 12
++CORE_END = 28
++CORE = CORE_END - CORE_START
++HC = 4
++HIDDEN = 2048
++RMS_EPS = 1e-6
++
++
++def passes() -> int:
++    try:
++        t = int(os.environ.get("SGLANG_QWEN4_LOOP_PASSES", "1"))
++    except ValueError:
++        t = 1
++    return t if 2 <= t <= 8 else 1
++
++
++def applies(config) -> bool:
++    layer_types = getattr(config, "layer_types", None)
++    return (
++        passes() > 1
++        and getattr(config, "num_hidden_layers", None) == BASE_LAYERS
++        and getattr(config, "hidden_size", None) == HIDDEN
++        and getattr(config, "hc_count", None) == HC
++        and layer_types is not None
++        and len(layer_types) == BASE_LAYERS
++    )
++
++
++def extend_config(config) -> None:
++    """Append the extra passes' layers to the text config (once; a re-built config is left alone)."""
++    if not applies(config):
++        return
++    extra = passes() - 1
++    config.loop_base_layers = BASE_LAYERS
++    config.layer_types = list(config.layer_types) + list(config.layer_types[CORE_START:CORE_END]) * extra
++    config.num_hidden_layers = BASE_LAYERS + CORE * extra
++
++
++def virtual_id(p: int, i: int) -> int:
++    """Layer id of core step i in extra pass p (p >= 1)."""
++    return BASE_LAYERS + CORE * (p - 1) + i
++
++
++_LAYER_RE = re.compile(r"(\.layers\.)(\d+)(\.)")
++
++
++def expand_weights(weights, extra: int):
++    """Yield every checkpoint tensor, and each core-layer tensor again under its virtual layer names."""
++    for name, tensor in weights:
++        yield name, tensor
++        m = _LAYER_RE.search(name)
++        if m is None or "visual" in name or name.startswith("mtp."):
++            continue
++        lid = int(m.group(2))
++        if CORE_START <= lid < CORE_END:
++            for p in range(1, extra + 1):
++                vid = virtual_id(p, lid - CORE_START)
++                yield name[: m.start(2)] + str(vid) + name[m.end(2) :], tensor
++
++
++def share_core_weights(model, extra: int, min_numel: int = 1 << 16) -> None:
++    """Point the large parameters of every extra-pass layer at the stock layer they were loaded from (byte-checked).
++    Only parameters: each virtual layer keeps its own attention / indexer / GDN modules and therefore its caches."""
++    freed = shared = 0
++    for p in range(1, extra + 1):
++        for i in range(CORE):
++            vlayer = model.layers[virtual_id(p, i)]
++            src = model.layers[CORE_START + i]
++            for name, mod in vlayer.named_modules():
++                src_mod = src.get_submodule(name) if name else src
++                for pname, par in list(mod._parameters.items()):
++                    if par is None or par.numel() < min_numel:
++                        continue
++                    ref = src_mod._parameters.get(pname)
++                    if ref is None or ref is par:
++                        continue
++                    if ref.shape != par.shape or ref.dtype != par.dtype or not torch.equal(
++                        ref.view(torch.uint8), par.view(torch.uint8)
++                    ):
++                        raise RuntimeError(
++                            f"qwen4 loop: layer {virtual_id(p, i)} {name}.{pname} differs from layer {CORE_START + i}"
++                        )
++                    freed += par.numel() * par.element_size()
++                    shared += 1
++                    mod._parameters[pname] = ref
++    import gc
++
++    gc.collect()
++    if torch.cuda.is_available():
++        torch.cuda.empty_cache()
++    logger.info(
++        "[3090] qwen4 loop: %d core weights shared with the stock layers, %.2f GiB released on this rank",
++        shared,
++        freed / 2**30,
++    )
++
++
++def _rmsnorm4(x4: torch.Tensor, one_plus_w: torch.Tensor) -> torch.Tensor:
++    return x4 * torch.rsqrt(x4.pow(2).mean(-1, keepdim=True) + RMS_EPS) * one_plus_w
++
++
++def _rms_match(src4: torch.Tensor, ref4: torch.Tensor) -> torch.Tensor:
++    r = torch.sqrt(ref4.pow(2).mean(-1, keepdim=True) + RMS_EPS)
++    s = torch.sqrt(src4.pow(2).mean(-1, keepdim=True) + RMS_EPS)
++    return src4 * (r / s)
++
++
++class LoopAdapter:
++    """Workspace entries and cross-pass mixers of every extra pass, folded for the fixed pass count."""
++
++    def __init__(self, num_passes: int):
++        self.T = num_passes
++        self.extra = num_passes - 1
++        self.loaded = False
++        # SGLANG_QWEN4_LOOP_DEBUG=skip_passes: allocate and load everything but run no extra pass, so the coda reads
++        # pass 0 -- the stock model through the loop's cut / resume plumbing (a parity gate against the plain preset).
++        self.skip_passes = os.environ.get("SGLANG_QWEN4_LOOP_DEBUG", "") == "skip_passes"
++        self.mixer_layers: List[int] = []
++        self.entry: List[Dict[str, torch.Tensor]] = []
++        self.mixer: List[Dict[int, Dict[str, torch.Tensor]]] = []
++
++    @torch.no_grad()
++    def load(self, device) -> None:
++        from safetensors.torch import load_file
++
++        path = os.environ.get("SGLANG_QWEN4_LOOP_CKPT", "")
++        if not path or not os.path.isfile(path):
++            raise ValueError("SGLANG_QWEN4_LOOP_PASSES needs SGLANG_QWEN4_LOOP_CKPT=<ckpt_best.safetensors>")
++        meta_path = os.path.splitext(path)[0] + ".json"
++        if not os.path.isfile(meta_path):
++            raise ValueError(f"qwen4 loop: {meta_path} (the adapter's loop_config) is missing")
++        meta = json.load(open(meta_path))
++        cfg = meta["loop_config"]
++        # The math below is this configuration only; the code defaults of the references differ (layer_tap,
++        # omega 0.15), so refuse anything else rather than run a silently different loop.
++        expect = dict(
++            core_start=CORE_START, core_end=CORE_END, hc_count=HC, hidden_size=HIDDEN, s_hat_mode="rms_match",
++            mixer_source="core_exit", delta_rms_match=True, loop_cd_omega=0.0,
++        )
++        bad = {k: cfg.get(k) for k, v in expect.items() if cfg.get(k) != v}
++        if meta.get("format") != "looped-qwen4-exp-v1" or bad:
++            raise ValueError(f"qwen4 loop: unsupported adapter (format {meta.get('format')}, {bad})")
++        t = load_file(path)
++        live_lora = [k for k, v in t.items() if k.endswith("lora_b") and v.abs().max().item() != 0]
++        if live_lora:
++            raise ValueError(f"qwen4 loop: {len(live_lora)} nonzero LoRA B tensors (e.g. {live_lora[0]}); not ported")
++        self.mixer_layers = sorted(int(x) for x in cfg["mixer_layers"])
++        # Per-pass / remaining-pass slots, clamped to the trained range (loop_math.py:93-114).
++        cap = min(int(cfg.get("max_passes", 8)) - 2, int(cfg.get("max_trained_passes", 3)) - 2)
++
++        def slots(p):
++            clamp = lambda v: max(0, min(v, cap))
++            return clamp(p - 1), clamp(self.T - 1 - p)
++
++        def f32(x):
++            return x.to(device=device, dtype=torch.float32).contiguous()
++
++        e = "workspace_entry."
++        for p in range(1, self.T):
++            pe, re_ = slots(p)
++            gs = t[e + "g_state_base"] + t[e + "g_state_pass"][pe] + t[e + "g_state_rem"][re_]
++            gm = t[e + "g_mix_base"] + t[e + "g_mix_pass"][pe] + t[e + "g_mix_rem"][re_]
++            self.entry.append(dict(
++                w_s=f32(1.0 + t[e + "norm_s.weight"]), w_a=f32(1.0 + t[e + "norm_a.weight"]),
++                a_t=f32(t[e + "entry_a"].t()), b_t=f32(t[e + "entry_b"].t()),
++                gs=f32(torch.tanh(gs)), gm=f32(torch.tanh(gm)),
++            ))
++            mixers = {}
++            for lid in self.mixer_layers:
++                k = f"cross_pass_mixers.{lid}."
++                g = t[k + "gamma"] + t[k + "gamma_pass"][pe] + t[k + "gamma_rem"][re_]
++                dk = t[k + "delta_kappa"] + t[k + "dkappa_pass"][pe] + t[k + "dkappa_rem"][re_]
++                mixers[lid] = dict(
++                    w=f32(1.0 + t[k + "norm.weight"]), a_t=f32(t[k + "mix_a"].t()), b_t=f32(t[k + "mix_b"].t()),
++                    g=f32(torch.tanh(g)), dk=f32(torch.tanh(dk)),
++                )
++            self.mixer.append(mixers)
++        self.loaded = True
++        logger.info(
++            "[3090] qwen4 loop: T=%d, core %d..%d, mixers at %s, adapter %s (step %s, val nll t1 %.4f -> t%d %.4f)",
++            self.T, CORE_START, CORE_END - 1, self.mixer_layers, os.path.basename(path), meta.get("step"),
++            meta.get("val", {}).get("nll_base_t1", float("nan")), min(self.T, 3),
++            meta.get("val", {}).get(f"nll_t{min(self.T, 3)}", float("nan")),
++        )
++
++    def enter(self, p: int, anchor: torch.Tensor, s_prev: torch.Tensor) -> torch.Tensor:
++        """Workspace entry of extra pass p (loop_math.py:260-309)."""
++        e = self.entry[p - 1]
++        n = anchor.shape[0]
++        af = anchor.float().view(n, HC, HIDDEN)
++        ns = _rmsnorm4(s_prev.float().view(n, HC, HIDDEN), e["w_s"])
++        na = _rmsnorm4(af, e["w_a"])
++        s_hat = _rms_match(ns, af)
++        delta = (torch.cat([ns.reshape(n, -1), na.reshape(n, -1)], dim=-1) @ e["a_t"]) @ e["b_t"]
++        delta = _rms_match(delta.view(n, HC, HIDDEN), af)
++        out = af + e["gs"] * (s_hat - af) + e["gm"] * delta
++        return out.reshape(n, HC * HIDDEN).to(anchor.dtype)
++
++    def mix(self, p: int, lid: int, x: torch.Tensor, m: torch.Tensor) -> torch.Tensor:
++        """Cross-pass mixer ahead of layer lid in extra pass p, fed the previous core exit m (loop_math.py:385-409)."""
++        k = self.mixer[p - 1][lid]
++        n = x.shape[0]
++        u = _rmsnorm4(m.float().view(n, HC, HIDDEN), k["w"]).reshape(n, -1)
++        delta = ((u @ k["a_t"]) @ k["b_t"]).view(n, HC, HIDDEN)
++        x4 = x.float().view(n, HC, HIDDEN)
++        out = x4 + k["dk"] * x4 + k["g"] * _rms_match(delta, x4)
++        return out.reshape(n, HC * HIDDEN).to(x.dtype)
