@@ -898,6 +898,34 @@ apply_preset() {
             if [[ "${SGLANG_RDNA4_INKLING_LOOPCD_LAZY:-0}" == "1" || "${SGLANG_RDNA4_INKLING_LOOPCD_MODE:-logits}" == "hidden" ]]; then _lcd_guide=0; else _lcd_guide=1; fi
             export SGLANG_RDNA4_INKLING_LOOPCD_GUIDE_THINKING="${INKLING_LOOPCD_GUIDE_THINKING:-${SGLANG_RDNA4_INKLING_LOOPCD_GUIDE_THINKING:-$_lcd_guide}}"
             ;;
+        qwen4)
+            # Qwen/Qwen4-35B-A3B (Qwen4MoeForConditionalGeneration = the qwen4_exp architecture, 2026-12-03):
+            # 35B / 3B-active MoE (256 experts, 8 routed + 1 shared), 10 x (3 Gated DeltaNet + 1 Qwen Sparse
+            # Attention) layers, 4-branch hyper-connections, a 20B n-gram (PLE) table at layer 2, a 1-layer
+            # MTP head, VL + video, 1M native context. Runs on the upstream day-0 PR 55182 tree (one commit on
+            # main 11-26) with patches/qwen4/ -- worktree /home/letsrtfm/sglang-qwen4, env sglang-qwen4
+            # (issue #45); v1.0.0 has the qwen4_exp class but not the qwen4_moe alias or the qwen4 parsers.
+            # Checkpoint Nicolassuez/Qwen4-35B-A3B-W4A16: routed experts INT4 g32 (data-free RTN), Qwen's
+            # FP8 n-gram table, BF16 elsewhere; the table (20.5 GB) stays in pinned host RAM.
+            ENV_NAME="${QWEN4_ENV:-sglang-qwen4}"
+            # The QSA indexer's TileLang kernels auto-detect their target with the HIP detector FIRST, which
+            # answers "hip" whenever /opt/rocm exists (it does here) even under a CUDA torch: the decode-graph
+            # capture then dies compiling an MFMA kernel ("N must be divisible by 16, but got 8"). Pin CUDA;
+            # nvcc for the JIT comes from CUDA_HOME, and its -ccbin from CXX: nvcc 13.2 cannot parse the host's
+            # GCC 16 <functional> under -std=c++20 (TileLang's flag), GCC 15 is fine.
+            export TILELANG_DEFAULT_TARGET="${TILELANG_DEFAULT_TARGET:-cuda}"
+            export CUDA_HOME="${CUDA_HOME:-/opt/cuda}"
+            [[ -x /usr/bin/g++-15 ]] && export CXX="${QWEN4_CXX:-/usr/bin/g++-15}"
+            MODEL="${MODEL:-$MODELS_DIR/Qwen4-35B-A3B-W4A16}"
+            QUANT=""
+            DTYPE="${_ENV_DTYPE:-bfloat16}"
+            KV_DTYPE="${_ENV_KV_DTYPE:-auto}"
+            CTX="${_ENV_CTX:-262144}"; MEM="${_ENV_MEM:-0.85}"; MAX_RUNNING=1; CHUNKED="${_ENV_CHUNKED:-8192}"
+            MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-8}"
+            REASONING="--reasoning-parser qwen4"
+            CUDA_GRAPH="--cuda-graph-max-bs-decode 1"
+            EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen4 --ple-offload-embedding"
+            ;;
         flint)
             # RecursiveSI/flint (FlintForCausalLM, 2026-10): 49-layer MoE, 256
             # experts top-6 sigmoid + ungated shared expert, 35 SWA(513) + 14
