@@ -1,8 +1,8 @@
 # NVIDIA Inference: SGLang on 2x RTX 3090
 
 Single-user, **256K-context** LLM inference on 2× NVIDIA RTX 3090 (GA102, Ampere, 48 GB total): SGLang
-**v1.0.0** + 61 local patches, CUDA 13.2 / PyTorch cu130, every model but one an **AWQ-int4 ship calibrated
-in-house** from the upstream BF16 base (`inkling2-mini` runs the vendor's NVFP4 release on an upstream-main tree). This rig owns all evals and the AWQ/INT4 calibrations; FP8 work
+**v1.0.0** + 61 local patches, CUDA 13.2 / PyTorch cu130, every model but two an **AWQ-int4 ship calibrated
+in-house** from the upstream BF16 base (`inkling2-mini` runs the vendor's NVFP4 release, `qwen4` a community INT4 build, each on its own upstream tree). This rig owns all evals and the AWQ/INT4 calibrations; FP8 work
 lives with the [R9700 RDNA4 stack](https://github.com/mattbucci/2x-R9700-RDNA4-GFX1201-sglang-inference).
 
 We optimise for 256K-context single-user agentic workloads: decode tok/s and TPOT at depth first,
@@ -20,8 +20,8 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 
 ## Results
 
-- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**97** with its default draft), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
-- **Cold prefill at 131K:** `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
+- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**97** with its default draft), `qwen4` 117 (**158**), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
+- **Cold prefill at 131K:** `qwen4` 12.4 s, `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
 - **SWE-bench Lite:** `qwen38` 65.3 %, `qwopus38` 63.3 %, `flint` 60.7 %; scaffolds tie within noise.
 
 ### Single-user decode across the fleet
@@ -70,9 +70,7 @@ on the flashinfer presets, with Mamba-state tracking on `nemotron3-omni` (patch 
 Cold prefill: W4A8 (patch 071, per-token INT8 activations through the unlocked INT8 tensor path) is the
 default on `qwen38` (**8.6 s @32K, 51 s @131K, 145 s @262K**), `qwen36-dense`, `gemma4-31b`,
 `qwen35-moe` and `qwen36`; `devstral` is excluded because its long-prompt reasoning collapses under it.
-Its INT8 path moves greedy outputs in about half of the cache-hit cells (up to 2.8 nats; fp16 stays within
-0.1), invisible to the single-turn gates; agentic cost is [issue #20](https://github.com/mattbucci/2x-3090-GA102-300-A1-sglang-inference/issues/20)
-([receipt](benchmarks/quality/cache-hit-w4a8-2026-11-02.md)).
+Its INT8 path moves greedy outputs in about half of the cache-hit cells; agentic cost: [issue #20](https://github.com/mattbucci/2x-3090-GA102-300-A1-sglang-inference/issues/20).
 The triton presets are bound by the extend-attention kernel; `flint` ships a
 128×128 tile, the bf16 softmax·V dot (patch 075) and flashinfer paged prefill on
 full-attention layers (080): cold fill **2.7 s @32K, 18.3 s @131K, 50 s @250K**
@@ -98,10 +96,7 @@ leak audit at 0 exposed. **Only full-300 cells are compared.** Mechanics and rec
 | `flint` (Flint 40B-A2.5B, calibrated AWQ, thinking) | **182/300 (60.7 %)** · `omp` **186** · v5 176 (ties) |
 | `qwen36` (Qwen3.6-35B-A3B AWQ-Marlin, thinking) | **176/300 (58.7 %)** |
 
-The lanes are within noise of each other (the `qwen38` five-scaffold bake-off, `flint` opencode 182 vs `omp` 186,
-`qwopus38` `omp` 190 vs `qwen38` opencode 196: all McNemar ties, [detail](docs/swebench-bakeoff.md)); `omp` is
-the default lane as the cheapest. `qwen3-ream` is excluded on model grounds
-([verdict](benchmarks/quality/bakeoff-qwen3-ream-verdict-2026-07-17.md)).
+The lanes tie within noise (McNemar, [detail](docs/swebench-bakeoff.md)); `omp` is the default lane as the cheapest.
 
 ### Quality
 
@@ -121,11 +116,12 @@ tool-use ladder and the 256K reasoning probe with footnotes: [`docs/quality-eval
 | `flint` | 86–88 % | 73–80 % | ✓ 258K forced recall ◆◆ | 1.0 → 234,430 on a natural haystack | see ◆◆ |
 | `devstral` | 77.2 % | 80.0 % | ✓ 131K | 1.0 → 132K firm | ~80 % at 178K |
 | `coder-30b-eval` / `coder-reap-25b` | 91.2 / 77.2 % | **96.7 %** | 100 % | 0.4 (~64K agentic ceiling) | — |
-| `nemotron3-omni` | — | — | — | 0.6 → 131K at an 8K budget | — |
+| `nemotron3-omni` | 90.0 % ⁂ | 100 % ⁂ | ✓ 250K | 0.6 → 131K at an 8K budget | — |
+| `qwen4` | 93.3 % ⁂ | 100 % ⁂ | ✓ 250K | 1.0 → 255,924 | **100 %** |
 | `qwen3-ream` | 80.7 % | 27.5 % ◊ | ✓ 250K | 148K single-turn only | 100 % at 178K |
 | `inkling2-mini` | 93.0 % | 100 % | ✓ 229K | caps 4/4 (text + image) | 100 % to 255K |
 
-◆ 57-question chat-mode MMLU under a 200-token cap on a thinking model.
+◆ 57-question chat-mode MMLU under a 200-token cap on a thinking model. ⁂ the flip instrument (MMLU 30, HumanEval 25).
 ◆◆ natural Open-Platypus haystack; the stock filler is a repetition attractor on Flint's NoPE layers, so
 retrieval and reasoning probes on Flint use `--haystack`; past ~200K its free thinking can decline to search
 on some texts, so put the task first ([issue #7](https://github.com/mattbucci/2x-3090-GA102-300-A1-sglang-inference/issues/7)).
@@ -137,7 +133,7 @@ tool-calling at true 256K at every needle depth; the Coder-30B family does not, 
 
 `scripts/launch.sh` is the source of truth; every preset defaults to TP=2 and its full context,
 `--max-running 1`, an explicit `--tool-call-parser` matching its chat template (Qwen3-Coder + Qwen3.5/3.6/3.8
-→ `qwen3_coder`; Qwen3-VL / Qwen3-30B REAM → `qwen25`; Devstral → `mistral`; Gemma 4 → `gemma4`),
+→ `qwen3_coder`; Qwen3-VL / Qwen3-30B REAM → `qwen25`; Devstral → `mistral`; Gemma 4 → `gemma4`; Qwen4 → `qwen4`),
 `--sampling-defaults model` on thinking presets, and the levers above where they gate clean. tok/s =
 single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE coverage and KV limits:
 [`docs/models.md`](docs/models.md).
@@ -161,6 +157,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL), MTP-head draft | 262K | 81 → **58** (draft 144 → **85**) | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |
+| `qwen4` | Qwen4-35B-A3B W4A16 (community INT4-RTN experts, Qwen's FP8 n-gram table) | DeltaNet + sparse attention MoE A3B (256 exp, VL + video), MTP draft | 262K | 117 → **117** (draft 164 → **158**) | [link](https://huggingface.co/Nicolassuez/Qwen4-35B-A3B-W4A16) |
 | `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, fp8 KV, DSpark, 32 slots, LoopCD | 262K | 118 → **85** (draft 315 → **112**; 1 slot) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
 
 Every `mattbucci/*-AWQ` is built from the linked upstream BF16 base (GPTQ → CT → native AWQ-Marlin,
@@ -227,7 +224,7 @@ different strategies: [`scripts/quantize/REAM.md`](scripts/quantize/REAM.md). Ba
 
 | Component | Spec |
 |-----------|------|
-| GPU | 2× NVIDIA RTX 3090 (24 GB each), NVLink bridge (`NV4`, ~56 GB/s aggregate); 300 W cap + CPU boost off + GPU fan floor 100 % (the cooling profile is load-bearing: the DDR5 DIMMs sit against the CPU socket on the mini-ITX board) |
+| GPU | 2× NVIDIA RTX 3090 (24 GB each), NVLink bridge (`NV4`, ~56 GB/s aggregate); 300 W cap + CPU boost off + GPU fan floor 100 % |
 | CPU / RAM | AMD Ryzen 9 7900 (12C/24T) / 64 GB DDR5-6000 |
 | Storage | 2× 2 TB NVMe (`/data` = models + caches) |
 | OS / Kernel | Arch (EndeavourOS) / `linux-zen-p2p` 6.18 (pinned) · `nvidia-open-dkms` 595.71.05 · `amd_iommu=on iommu=pt pcie_acs_override=downstream,multifunction` |
@@ -236,8 +233,7 @@ Why each is load-bearing (P2P boot args, the zen kernel, the cooling units under
 the GA102 tensor-rate unlock, Arch toolchain gotchas): [`docs/host-setup.md`](docs/host-setup.md).
 
 **Sister rigs**: the [R9700 (RDNA4, ROCm)](https://github.com/mattbucci/2x-R9700-RDNA4-GFX1201-sglang-inference)
-stack owns FP8 calibration; patches port both ways and model-behaviour findings always do (relays land in
-their `CROSS-TEAM.md`). The [M4 (Apple Silicon, MLX)](https://github.com/mattbucci/m4-sglang-inference)
+stack owns FP8 calibration; patches port both ways and model-behaviour findings always do. The [M4 (Apple Silicon, MLX)](https://github.com/mattbucci/m4-sglang-inference)
 repo cross-checks chat-template and multimodal plumbing and hosts the shared docs-check action.
 
 ## Repo map
@@ -245,7 +241,7 @@ repo cross-checks chat-template and multimodal plumbing and hosts the shared doc
 | Path | Purpose |
 |---|---|
 | [docs/](docs/) | direction, decode-lever ledger, models and KV limits, SWE-bench harness, quality evals, Flint, calibration plan, host setup, OCI image, agent operations |
-| [patches/](patches/README.md) | SGLang v1.0.0 patch series (61), narratives and rebase receipts; `inkling2-main/` for the Inkling tree |
+| [patches/](patches/README.md) | SGLang v1.0.0 patch series (61), narratives and rebase receipts; `inkling2-main/` and `qwen4/` for the Inkling and Qwen4 trees |
 | [benchmarks/](benchmarks/) | charts, per-model `results.json`, lever and profile receipts; `quality/` = eval and bake-off receipts |
 | [evals/swebench/](evals/swebench/) | SWE-bench Lite Docker harness: cycle driver, scaffolds, serving backend, audits, scorer, aggregation |
 | [scripts/](scripts/) | `launch.sh`, `serve_production.sh`, `setup.sh`, `common.sh`; `bench/`, `eval/`, `quantize/`, `specforge/`, `maint/`, `host-setup/` |
