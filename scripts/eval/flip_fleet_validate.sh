@@ -89,11 +89,25 @@ launch_server() {  # $1 preset, $2 logdir, $3 context length
   disown
 }
 
+# A boot that dies (bad flag, arch clash, assert at weight creation) leaves no
+# launcher or server process: stop waiting after two empty polls instead of
+# sitting out the 30-minute SERVER_TIMEOUT (v1.0.0 flint boot, 2026-12-05).
+server_alive() {
+  pgrep -f "^(bash [^ ]*scripts/launch\.sh|python -m sglang\.launch_server|[^ ]*secure-launch\.py)" >/dev/null
+}
+
 wait_ready() {
-  local end=$(( $(date +%s) + SERVER_TIMEOUT ))
+  local start; start=$(date +%s)
+  local end=$(( start + SERVER_TIMEOUT )) dead=0
   while [ "$(date +%s)" -lt "$end" ]; do
     [ "$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:$PORT/health 2>/dev/null || echo 000)" = "200" ] \
       && { log "  server ready"; return 0; }
+    if [ $(( $(date +%s) - start )) -ge 30 ] && ! server_alive; then
+      dead=$(( dead + 1 ))
+      [ "$dead" -ge 2 ] && { log "  ERROR: server exited during boot"; tail -30 "$1/server.log"; return 1; }
+    else
+      dead=0
+    fi
     sleep 12
   done
   log "  ERROR: server timeout"; tail -30 "$1/server.log"; return 1
