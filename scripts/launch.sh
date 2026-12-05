@@ -1457,6 +1457,20 @@ if [[ -n "${NGRAM:-}" ]]; then
     esac
 fi
 
+# ReplaySSM spec verify (issue #46), DEFAULT ON for the GDN MTP presets whose greedy outputs it leaves byte-identical:
+# --enable-linear-replayssm-spec replays the GDN recurrence from compact per-draft records instead of materializing
+# every draft's intermediate state. qwen38-spec cycle 19.36 / 21.13 / 32.75 -> 17.63 / 19.43 / 31.03 ms at 1K / 32K /
+# 256K, qwen36-dense-spec 19.44 / 21.05 / 32.73 -> 17.40 / 19.33 / 30.98 (same-session A/B, outputs identical at every
+# depth), KV pool +10 %; qwen38 gate caps 5/5, MMLU 30/30, HumanEval 24/25, needle 9/9 to 250K. qwen36 / qwen36-ream
+# change outputs under it (MoE path; cycle -7..-14 %) and wait for their own gate. QWEN_RSSM=0 opts out.
+# Receipts benchmarks/regression/*-spec-2026-12-05-ab-{base,rssm}.json, benchmarks/quality/*qwen38-rssm.json.
+if [[ "${QWEN_RSSM:-1}" != "0" && "$EXTRA_ARGS" == *"--speculative-algorithm NEXTN"* ]]; then
+    case "$PRESET" in
+        qwen38|qwen38-27b|qwopus38|qwopus38-27b|qwen36-dense|qwen36-27b)
+            EXTRA_ARGS="$EXTRA_ARGS --enable-linear-replayssm-spec" ;;
+    esac
+fi
+
 # Resolve chat template (deferred $MODEL expansion)
 CHAT_TEMPLATE=$(eval echo "$CHAT_TEMPLATE")
 

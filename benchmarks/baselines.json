@@ -3,7 +3,7 @@
     "hardware": "2x RTX 3090 TP=2",
     "instrument": "scripts/bench/bench_long_context.py",
     "notes": [
-      "2026-12-05: the 15 fleet arms re-saved on SGLang v1.0.0 from the flip-campaign receipts (benchmarks/regression/*-2026-12-05-v100.json, as shipped; plain arms were within +-1.1 % of the v0.5.23 baselines, spec arms +2..21 %). A spec arm's tok/s is one greedy continuation: qwen38-spec 32K moved 123.9 -> 104.2 on the stack change with the verify cycle identical — compare cycle ms (bench_long_context natural points record accept length + verify count) before calling a spec regression. inkling2-mini arms are on the Inkling tree and were not re-saved.",
+      "2026-12-05: the 15 fleet arms re-saved on SGLang v1.0.0 from the flip-campaign receipts (benchmarks/regression/*-2026-12-05-v100.json, as shipped; plain arms were within +-1.1 % of the v0.5.23 baselines, spec arms +2..21 %). A spec arm's tok/s is one greedy continuation: qwen38-spec 32K moved 123.9 -> 104.2 on the stack change with the verify cycle identical \u2014 compare cycle ms (bench_long_context natural points record accept length + verify count) before calling a spec regression. inkling2-mini arms are on the Inkling tree and were not re-saved.",
       "qwen4 / qwen4-spec run on their own tree (upstream PR 55182 + patches/qwen4, env sglang-qwen4), saved from benchmarks/qwen4-35b-a3b/results.json and results-natural-mtp.json"
     ],
     "output_tokens": 100,
@@ -323,22 +323,22 @@
   "qwen36-dense-spec": {
     "1024": {
       "actual_input_tokens": 1030,
-      "tok_per_sec": 167.2,
-      "tpot_ms": 5.98,
-      "ttft_ms": 388.41
+      "tok_per_sec": 183.5,
+      "tpot_ms": 5.45,
+      "ttft_ms": 383.9
     },
     "32768": {
       "actual_input_tokens": 33266,
-      "tok_per_sec": 138.5,
-      "tpot_ms": 7.22,
-      "ttft_ms": 8343.38
+      "tok_per_sec": 146.4,
+      "tpot_ms": 6.83,
+      "ttft_ms": 8375.57
     },
     "deep": {
       "actual_input_tokens": 255939,
       "label": 261916,
-      "tok_per_sec": 82.2,
-      "tpot_ms": 12.16,
-      "ttft_ms": 150526.55
+      "tok_per_sec": 86.4,
+      "tpot_ms": 11.58,
+      "ttft_ms": 152213.79
     }
   },
   "qwen36-spec": {
@@ -407,22 +407,22 @@
   "qwen38-spec": {
     "1024": {
       "actual_input_tokens": 1030,
-      "tok_per_sec": 177.2,
-      "tpot_ms": 5.64,
-      "ttft_ms": 390.84
+      "tok_per_sec": 193.6,
+      "tpot_ms": 5.16,
+      "ttft_ms": 383.58
     },
     "32768": {
       "actual_input_tokens": 33266,
-      "tok_per_sec": 104.2,
-      "tpot_ms": 9.6,
-      "ttft_ms": 8319.7
+      "tok_per_sec": 113.2,
+      "tpot_ms": 8.83,
+      "ttft_ms": 8379.61
     },
     "deep": {
       "actual_input_tokens": 255939,
       "label": 261916,
-      "tok_per_sec": 74.2,
-      "tpot_ms": 13.47,
-      "ttft_ms": 150164.44
+      "tok_per_sec": 79.8,
+      "tpot_ms": 12.54,
+      "ttft_ms": 152414.36
     }
   },
   "qwen4": {
