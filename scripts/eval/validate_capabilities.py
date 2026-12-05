@@ -505,9 +505,10 @@ def check_vision(base_url: str, model: str) -> tuple[bool, str]:
                 {"type": "text", "text": "Describe this image in one short sentence."},
             ],
         }],
-        # Same budget as the video probe: Qwen3.6-35B-REAP-VL reasons past 128
-        # tokens before it names the colour or shape, so the check failed with
-        # the image seen but not yet described (v0.5.23 and v1.0.0 alike).
+        # Same budget as the video probe, so a thinking model can finish its
+        # reasoning before the answer. qwen36-vl-reap fails at any budget: its
+        # checkpoint has no vision tensors (launch.sh), it describes an image it
+        # never saw (black screen, blank page) on every stack since v0.5.18.
         "max_tokens": 400,
         # Greedy (temp=0) can send Qwen3/Gemma4 into an immediate-EOS state;
         # use nucleus sampling like the other checks.

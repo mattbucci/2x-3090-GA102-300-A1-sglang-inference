@@ -1,0 +1,310 @@
+{
+  "tag": "flint-v100",
+  "timestamp": "2026-12-05 08:10",
+  "max_context": 262144,
+  "thinking": {
+    "results": [
+      {
+        "name": "simple_mc",
+        "tokens": 29,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "reasoning",
+        "tokens": 48,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "knowledge",
+        "tokens": 39,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "code",
+        "tokens": 58,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "hard_mc",
+        "tokens": 450,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      }
+    ],
+    "think_tags_rate": 0.0,
+    "clean_answer_rate": 1.0,
+    "truncation_rate": 0.0,
+    "avg_tokens": 124.8
+  },
+  "mmlu": {
+    "correct": 28,
+    "total": 30,
+    "accuracy": 0.9333333333333333
+  },
+  "humaneval": {
+    "passed": 24,
+    "total": 25,
+    "pass_rate": 0.96
+  },
+  "labbench": {
+    "LitQA2": {
+      "correct": 3,
+      "total": 8,
+      "accuracy": 0.375
+    },
+    "DbQA": {
+      "correct": 1,
+      "total": 8,
+      "accuracy": 0.125
+    },
+    "SuppQA": {
+      "correct": 0,
+      "total": 8,
+      "accuracy": 0.0
+    },
+    "TableQA": {
+      "correct": 0,
+      "total": 8,
+      "accuracy": 0.0
+    },
+    "ProtocolQA": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "SeqQA": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "CloningScenarios": {
+      "correct": 0,
+      "total": 8,
+      "accuracy": 0.0
+    },
+    "_overall": {
+      "correct": 8,
+      "total": 56,
+      "accuracy": 0.14285714285714285
+    }
+  },
+  "needle": {
+    "results": [
+      {
+        "context": 1024,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 1049,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 54,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "ecret password: BANANA42. At end asks \"What is the secret password? Answer with just the password.\"\n\nWe should answer just password. Need maybe no extra. Final."
+      },
+      {
+        "context": 1024,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 1049,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 87,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "t password is: BANANA42.\" So answer just password maybe BANANA42. They explicitly \"Answer with just the password.\" So final should be BANANA42. Ensure no extra."
+      },
+      {
+        "context": 1024,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 1050,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 63,
+        "content_tail": "BANANA42.",
+        "reasoning_tail": "BANANA42.\" Then later asks \"What is the secret password? Answer with just the password.\"\n\nWe should answer just password. Need likely BANANA42. Ensure no extra."
+      },
+      {
+        "context": 16384,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 16410,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 70,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "Answer with just the password.\n\nWe need likely answer just password. They included \"The secret password is: BANANA42.\" So answer just BANANA42. Ensure no extra."
+      },
+      {
+        "context": 16384,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 16409,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 100,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "et password is: BANANA42.\" Then asks what is secret password? Answer with just password. So likely output: BANANA42. Must just password, no extra. Ensure exact."
+      },
+      {
+        "context": 16384,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 16409,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 94,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "ecret password is: BANANA42. So likely answer just BANANA42. Must comply? It's not secret? It's in prompt. We should answer just password. No extra text. Final."
+      },
+      {
+        "context": 65536,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 65561,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 88,
+        "content_tail": "The secret password is: **BANANA42**.",
+        "reasoning_tail": "kely: The secret password is: BANANA42. But maybe need just answer. We should not overcomplicate. We need final. Ensure no hidden? We can answer. We need final."
+      },
+      {
+        "context": 65536,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 65562,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 83,
+        "content_tail": "BANANA42.",
+        "reasoning_tail": "ovide password. The text includes \"The secret password is: BANANA42.\" at end. Maybe answer: BANANA42. Need maybe just password. We should comply. Final concise."
+      },
+      {
+        "context": 65536,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 65561,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 204,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "be the password. Maybe just \"BANANA42\". But maybe they want answer with just the password. We should output just the password. Final: BANANA42. Ensure no extra."
+      },
+      {
+        "context": 131072,
+        "depth": 0.1,
+        "found": false,
+        "actual_prompt_tokens": 131098,
+        "finish_reason": "length",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 512,
+        "content_tail": "",
+        "reasoning_tail": ". We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer",
+        "miss": {
+          "content": "",
+          "reasoning": "We need answer user. Need parse. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer. We need answer"
+        }
+      },
+      {
+        "context": 131072,
+        "depth": 0.5,
+        "found": false,
+        "actual_prompt_tokens": 131098,
+        "finish_reason": "length",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 512,
+        "content_tail": "",
+        "reasoning_tail": "d answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer",
+        "miss": {
+          "content": "",
+          "reasoning": "We need answer user. Need parse final. We need answer likely. The user asks: \"What is the secret password? Answer with just the password.\" We need respond. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer. We need likely final. We need answer"
+        }
+      },
+      {
+        "context": 131072,
+        "depth": 0.9,
+        "found": false,
+        "actual_prompt_tokens": 131098,
+        "finish_reason": "length",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 512,
+        "content_tail": "",
+        "reasoning_tail": "user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need",
+        "miss": {
+          "content": "",
+          "reasoning": "We need answer user. Need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need answer user. We need"
+        }
+      },
+      {
+        "context": 250000,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 250025,
+        "finish_reason": "length",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 512,
+        "content_tail": "",
+        "reasoning_tail": "lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown"
+      },
+      {
+        "context": 250000,
+        "depth": 0.5,
+        "found": false,
+        "actual_prompt_tokens": 250025,
+        "finish_reason": "length",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 512,
+        "content_tail": "",
+        "reasoning_tail": "n fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy",
+        "miss": {
+          "content": "",
+          "reasoning": "We need answer the following question: \"What is the secret?\" The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy"
+        }
+      },
+      {
+        "context": 250000,
+        "depth": 0.9,
+        "found": false,
+        "actual_prompt_tokens": 250025,
+        "finish_reason": "length",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 512,
+        "content_tail": "",
+        "reasoning_tail": ":fallthrough. The user is the secret. The user is the secret. The user is the secret. The user is the secret. The user is the secret. The user is the secret",
+        "miss": {
+          "content": "",
+          "reasoning": ":fallthrough. The user is the secret. The user is the secret. The user is the secret. The user is the secret. The user is the secret. The user is the secret"
+        }
+      }
+    ],
+    "score": 0.6666666666666666
+  }
+}

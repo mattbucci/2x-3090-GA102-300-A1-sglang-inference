@@ -1,0 +1,52 @@
+{
+ "tag": "gemma4-21b-reap-v100-needle-platypus",
+ "timestamp": "2026-12-05 08:36",
+ "temperature": 0.0,
+ "haystack": "benchmarks/quality/haystack-platypus.txt",
+ "flush": false,
+ "needle": {
+  "results": [
+   {
+    "context": 131072,
+    "depth": 0.1,
+    "found": true,
+    "actual_prompt_tokens": 140281,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": false,
+    "completion_tokens": 73,
+    "content_tail": "BANANA42",
+    "reasoning_tail": "d text.\n\n    *   I'll scan the text for the phrase \"The secret password is:\".\n    *   Found it: \"The secret password is: BANANA42.\"\n\nThe password is `BANANA42`.",
+    "answered": true
+   },
+   {
+    "context": 131072,
+    "depth": 0.5,
+    "found": true,
+    "actual_prompt_tokens": 140283,
+    "finish_reason": "stop",
+    "haystack": "natural",
+    "flushed": false,
+    "completion_tokens": 135,
+    "content_tail": "BANANA42",
+    "reasoning_tail": "BANANA42.\"\n\n    *   The text says: \"The secret password is: BANANA42.\"\n\n    *   The user asks: \"What is the secret password?\"\n    *   The answer is: `BANANA42`.",
+    "answered": true
+   },
+   {
+    "context": 131072,
+    "depth": 0.9,
+    "found": true,
+    "actual_prompt_tokens": 140283,
+    "finish_reason": "length",
+    "haystack": "natural",
+    "flushed": false,
+    "completion_tokens": 512,
+    "content_tail": "",
+    "reasoning_tail": "er's prompt ends with \"The secret password is: BANANA42.\"\nWait, no, the user's prompt is the text.\nThe user's prompt is the text.\nThe user's prompt is the text.",
+    "answered": false
+   }
+  ],
+  "score": 1.0,
+  "answered_score": 0.6666666666666666
+ }
+}
