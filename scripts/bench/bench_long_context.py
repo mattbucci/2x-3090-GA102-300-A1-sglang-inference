@@ -15,6 +15,7 @@ Usage: python bench_long_context.py --port 23334 --name "Devstral-24B 262K" \\
            --max-context 262144 --output benchmarks/devstral-24b/long-context.json
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -119,8 +120,12 @@ def run_natural(base_url, model, input_len, output_len, flush=True):
         body = {"model": model, "messages": [{"role": "user", "content": _natural_prompt(input_len, _NATURAL["cpt"])}],
                 "max_tokens": output_len, "temperature": 0, "stream": True,
                 "stream_options": {"include_usage": True}, "ignore_eos": True,
-                "chat_template_kwargs": {"enable_thinking": False}}
+                "chat_template_kwargs": {"enable_thinking": False},
+                # a spec arm's tok/s = acceptance x cycle time; record both, plus an output hash
+                # that tells whether two stacks decoded the same continuation
+                "return_spec_tokens_details": True}
         t0 = time.perf_counter(); t_first = None; n_out = 0; usage = None; err = None
+        text, spec = [], None
         try:
             with requests.post(url, json=body, stream=True, timeout=max(1800, input_len // 100), headers=AUTH) as r:
                 if r.status_code != 200:
@@ -135,12 +140,14 @@ def run_natural(base_url, model, input_len, output_len, flush=True):
                         j = json.loads(data)
                         if j.get("usage"):
                             usage = j["usage"]
+                        spec = (j.get("sglext") or {}).get("spec_tokens_details") or spec
                         for ch in j.get("choices") or []:
                             d = ch.get("delta") or {}
                             if d.get("content") or d.get("reasoning_content") or d.get("tool_calls"):
                                 if t_first is None:
                                     t_first = time.perf_counter()
                                 n_out += 1
+                                text.append(d.get("content") or d.get("reasoning_content") or "")
                 t_end = time.perf_counter()
         except Exception as e:
             return {"error": str(e)[:200]}
@@ -158,9 +165,14 @@ def run_natural(base_url, model, input_len, output_len, flush=True):
         actual = usage.get("prompt_tokens")
         if actual:   # converge chars/token from the server's own count
             _NATURAL["cpt"] = _NATURAL["cpt"] * input_len / actual
-        return {"actual_input_tokens": actual, "ttft_ms": round(ttft, 2), "tpot_ms": round(tpot, 2),
-                "throughput": round(n_tok / (t_end - t0), 2), "tok_per_sec": round(1000.0 / tpot, 1) if tpot > 0 else None,
-                "completion_tokens": n_tok}
+        out = {"actual_input_tokens": actual, "ttft_ms": round(ttft, 2), "tpot_ms": round(tpot, 2),
+               "throughput": round(n_tok / (t_end - t0), 2), "tok_per_sec": round(1000.0 / tpot, 1) if tpot > 0 else None,
+               "completion_tokens": n_tok, "decode_ms": round((t_end - t_first) * 1000, 1),
+               "output_sha1": hashlib.sha1("".join(text).encode()).hexdigest()[:12]}
+        if isinstance(spec, dict) and spec.get("spec_verify_ct"):
+            out["spec_accept_length"] = round(spec.get("spec_accept_length") or 0.0, 3)
+            out["spec_verify_ct"] = spec["spec_verify_ct"]
+        return out
     return {"error": "could not fit the prompt into the window after 4 rescales"}
 
 
@@ -277,7 +289,8 @@ def main():
             print(f"ERROR ({m.get('error')})")
             results.append({"context": ctx, **m})
             break
-        print(f"TPOT={m['tpot_ms']:.1f}ms  TTFT={m['ttft_ms']:.0f}ms  {m['tok_per_sec']:.1f} tok/s")
+        print(f"TPOT={m['tpot_ms']:.1f}ms  TTFT={m['ttft_ms']:.0f}ms  {m['tok_per_sec']:.1f} tok/s"
+              + (f"  accept {m['spec_accept_length']:.2f} ({m['spec_verify_ct']} verifies)" if "spec_verify_ct" in m else ""))
         results.append({"context": ctx, **m})
 
     payload = {
