@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified benchmark for all SGLang models using sglang.bench_serving.
+"""Unified benchmark for all SGLang models using sglang.benchmark.serving.
 
 Runs single-user context sweep + concurrency throughput sweep.
 Measures proper TPOT (decode latency) and TTFT (prefill latency) separately.
@@ -18,9 +18,9 @@ import requests
 
 
 def run_bench_serving(base_url, model, input_len, output_len, num_prompts, request_rate="inf"):
-    """Run sglang.bench_serving and parse TPOT/TTFT/throughput."""
+    """Run sglang.benchmark.serving and parse TPOT/TTFT/throughput."""
     cmd = [
-        sys.executable, "-m", "sglang.bench_serving",
+        sys.executable, "-m", "sglang.benchmark.serving",
         "--backend", "sglang",
         "--base-url", base_url,
         "--model", model,
@@ -169,7 +169,7 @@ def main():
         "model": args.name,
         "engine": "SGLang",
         "hardware": "2x RTX 3090 TP=2",
-        "benchmark_tool": "sglang.bench_serving",
+        "benchmark_tool": "sglang.benchmark.serving",
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
         "output_tokens": args.output_tokens,
         "context_sweep": context_results,

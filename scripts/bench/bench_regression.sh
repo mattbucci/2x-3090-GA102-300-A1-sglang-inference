@@ -203,6 +203,7 @@ if not base:
     sys.exit(0)
 
 failed = False
+compared = 0
 for k in ("1024", "32768", "deep"):
     b, c = base.get(k), usable.get(k)
     if not b:
@@ -211,6 +212,7 @@ for k in ("1024", "32768", "deep"):
         if not any(rk == k for rk, _ in refused):
             print(f"  {preset}/{k}: NOT-COMPARED (missing from run) — rerun this point")
         continue
+    compared += 1
     pct = (c["tok_per_sec"] - b["tok_per_sec"]) / b["tok_per_sec"] * 100
     status = "REGRESSION" if pct < -threshold else "ok"
     if pct < -threshold:
@@ -224,6 +226,11 @@ for k in ("1024", "32768", "deep"):
 
 if failed:
     print(f"  *** {preset}: PERFORMANCE REGRESSION DETECTED ***")
+    sys.exit(1)
+if not compared:
+    # an instrument that measured nothing is a failure, not a pass (v1.0.0 dropped
+    # sglang.bench_serving and three plain arms read "within threshold" on zero points)
+    print(f"  *** {preset}: NOTHING COMPARED — instrument failure, rerun ***")
     sys.exit(1)
 print(f"  {preset}: within threshold.")
 PYEOF

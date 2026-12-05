@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Long-context single-user sweep (1K → 256K).
 
-Uses sglang.bench_serving with random prompts to measure TPOT/TTFT at long
+Uses sglang.benchmark.serving with random prompts to measure TPOT/TTFT at long
 context (the fleet instrument), or — with --prompt-source natural — a natural-text
 prompt (the Open-Platypus haystack) streamed through /v1/chat/completions with a
 cache flush before every point: TTFT = first streamed token, TPOT = the remaining
@@ -30,7 +30,7 @@ NATURAL_HAYSTACK = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 DEFAULT_CONTEXTS = [1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 196608, 262144]
 
 # A docker-served (secure-launch) server requires a bearer on every endpoint
-# but /health and /metrics. sglang.bench_serving reads OPENAI_API_KEY; mirror
+# but /health and /metrics. sglang.benchmark.serving reads OPENAI_API_KEY; mirror
 # SGLANG_API_KEY into it so one variable drives both halves of the instrument.
 if os.environ.get("SGLANG_API_KEY") and not os.environ.get("OPENAI_API_KEY"):
     os.environ["OPENAI_API_KEY"] = os.environ["SGLANG_API_KEY"]
@@ -40,7 +40,8 @@ AUTH = ({"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"}
 
 def run_bench(base_url, model, input_len, output_len, tokenizer=None):
     cmd = [
-        sys.executable, "-m", "sglang.bench_serving",
+        # sglang.benchmark.serving on v0.5.23 too; v1.0.0 dropped the sglang.benchmark.serving shim
+        sys.executable, "-m", "sglang.benchmark.serving",
         "--backend", "sglang",
         "--base-url", base_url,
         "--model", model,
@@ -215,7 +216,7 @@ def main():
                          "repo id or local path — bench_serving uses --model to "
                          "load the tokenizer.")
     ap.add_argument("--prompt-source", choices=["random", "natural"], default="random",
-                    help="random = sglang.bench_serving random tokens (fleet instrument); natural = "
+                    help="random = sglang.benchmark.serving random tokens (fleet instrument); natural = "
                          "haystack text streamed through chat completions, cache flushed per point "
                          "(the only honest instrument for a speculative-decoding arm)")
     args = ap.parse_args()
@@ -283,7 +284,7 @@ def main():
         "model": args.name,
         "engine": "SGLang",
         "hardware": "2x RTX 3090 TP=2",
-        "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)" if natural else "sglang.bench_serving",
+        "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)" if natural else "sglang.benchmark.serving",
         "prompt_source": args.prompt_source,
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
         "output_tokens": args.output_tokens,

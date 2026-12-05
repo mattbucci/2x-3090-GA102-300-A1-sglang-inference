@@ -82,12 +82,12 @@ for i in $(seq 1 60); do
 done
 echo "Server ready."
 
-# Use sglang.bench_serving with vllm backend (OpenAI-compatible)
+# Use sglang.benchmark.serving with vllm backend (OpenAI-compatible)
 for CONC in 1 4 8 16 32; do
     NP=$((CONC * 4))
     echo ""
     echo "--- Concurrency $CONC ---"
-    python -m sglang.bench_serving \
+    python -m sglang.benchmark.serving \
         --backend vllm \
         --base-url "http://localhost:$PORT" \
         --model "$LABEL" \

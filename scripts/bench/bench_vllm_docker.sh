@@ -56,7 +56,7 @@ for CONC in 1 4 8 16 32; do
     NP=$((CONC * 4))
     echo ""
     echo "--- Concurrency $CONC ---"
-    python -m sglang.bench_serving \
+    python -m sglang.benchmark.serving \
         --backend vllm \
         --base-url "http://localhost:$PORT" \
         --model "$MODEL" \
