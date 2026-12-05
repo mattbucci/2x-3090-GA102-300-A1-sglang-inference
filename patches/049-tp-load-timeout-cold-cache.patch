@@ -12,11 +12,10 @@ new model_runner_components/load_model_utils.py (model_runner decomposition);
 same one-line bump; v0.5.17 re-anchor (new maybe_precompile_model_kernels_after_loading below the constant). Narrative: patches/README.md.
 
 diff --git a/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py b/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py
-diff --git a/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py b/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py
-index f3ada40..268ef73 100644
+index e831c37b27d5a5d44be894c445b20a13d24202c8..59d764491d0e65b90885e87247adb8c1c2d3de45 100644
 --- a/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py
 +++ b/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py
-@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
+@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
  _is_npu = is_npu()
  
  
@@ -24,4 +23,4 @@ index f3ada40..268ef73 100644
 +UNBALANCED_MODEL_LOADING_TIMEOUT_S = 1800  # [3090 049] cold-page-cache TP2 loads of 30-62 GB checkpoints exceed upstream 480s rank-skew window (R9700 finding); leave more time for post data processing
  
  
- def maybe_precompile_model_kernels_after_loading(model, device: str) -> None:
+ def reserve_rope_cache_for_long_sequences(model, model_config, logger=None):

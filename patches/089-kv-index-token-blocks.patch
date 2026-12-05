@@ -8,21 +8,23 @@ flint DFlash2 at 241K, served trace, two interleaved boots per arm: the gather 0
 cycle (4 launches), cycle 14.16 -> 13.87 ms; at 34K 0.055 -> 0.009 ms, cycle flat.
 The emitted indices are identical (any block count is correct).
 ---
-diff --git a/python/sglang/srt/mem_cache/kv_index_translator.py b/python/sglang/srt/mem_cache/kv_index_translator.py
---- a/python/sglang/srt/mem_cache/kv_index_translator.py
-+++ b/python/sglang/srt/mem_cache/kv_index_translator.py
-@@ -61,6 +61,7 @@ DCP index kernels select them.
- 
+diff --git a/python/sglang/srt/mem_cache/kv/alloc/runner_ids.py b/python/sglang/srt/mem_cache/kv/alloc/runner_ids.py
+index b1eb1ae9da7ace71a3e412e23b8f6b59f988bbda..e9c2d18c94cf74aa41c053064104456e976cca19 100644
+--- a/python/sglang/srt/mem_cache/kv/alloc/runner_ids.py
++++ b/python/sglang/srt/mem_cache/kv/alloc/runner_ids.py
+@@ -62,6 +62,7 @@ DCP index kernels select them.
  from __future__ import annotations
  
-+import os
  import functools
- from typing import Dict, Optional
++import os
+ from typing import Dict, Optional, Tuple
  
-@@ -98,6 +99,13 @@ from sglang.srt.utils import is_npu
+ import msgspec
+@@ -89,6 +90,14 @@ from sglang.srt.utils import is_npu
+ 
  _is_npu = is_npu()
  
- 
++# [3090 089] block-parallel KV index gather for every pack_read_stream caller
 +_KV_INDEX_TOKEN_BLOCKS = os.environ.get("SGLANG_KV_INDEX_TOKEN_BLOCKS", "0").strip().lower() in (
 +    "1",
 +    "true",
@@ -30,10 +32,10 @@ diff --git a/python/sglang/srt/mem_cache/kv_index_translator.py b/python/sglang/
 +    "on",
 +)
 +
- class KVIndexTable(msgspec.Struct, frozen=True):
-     """What one batch gathers from, and how its entries become the ids a
-     kernel reads: lane ``b``'s entry ``j`` is ``ids[row_ids[b] * row_stride +
-@@ -561,6 +569,11 @@ class KVIndexTranslator:
+ 
+ def _localized(name: str, space: IdSpace, localize) -> IdSpace:
+     """``space`` behind an NPU DCP rank's localization of the write window."""
+@@ -747,6 +756,11 @@ class RunnerIds:
          falls back to the table width). The packed-table build path has its
          own parallelism and ignores the count."""
          bs = int(seq_lens.numel())

@@ -1,10 +1,10 @@
 diff --git a/python/sglang/srt/environ.py b/python/sglang/srt/environ.py
-index 77b16ef36f..fc9237ec40 100644
+index 11f058b61738d0188ad0b9c8ead5706a71022731..a2f1d1f001527f2511b8af7b4ddf1e4dcd929238 100644
 --- a/python/sglang/srt/environ.py
 +++ b/python/sglang/srt/environ.py
-@@ -533,6 +533,17 @@ class Envs:
+@@ -587,6 +587,17 @@ class Envs:
+     SGLANG_DSPARK_BLOCK_ACCEPT_ONLINE_INTERVAL = EnvInt(0)
      SGLANG_DSPARK_ENABLE_SPS_RECORD = EnvBool(False)
-     SGLANG_DSPARK_FAST_KERNEL = EnvBool(True)
      SGLANG_DSPARK_FP32_LM_HEAD = EnvBool(False)
 +    # [3090 069] Load-time INT8 (per-channel symmetric) lm_head through GPTQ-Marlin
 +    # W8A16 for checkpoints that ship a bf16 head (our AWQ ships); skipped for tied heads.
@@ -22,7 +22,7 @@ index 77b16ef36f..fc9237ec40 100644
      SGLANG_DSPARK_USE_GREEDY_DRAFT = EnvBool(False)
 diff --git a/python/sglang/srt/layers/quantization/lm_head_int8_marlin.py b/python/sglang/srt/layers/quantization/lm_head_int8_marlin.py
 new file mode 100644
-index 0000000000..d314b643ce
+index 0000000000000000000000000000000000000000..d314b643ce19732d524e2d3f1c5a2c64e5175471
 --- /dev/null
 +++ b/python/sglang/srt/layers/quantization/lm_head_int8_marlin.py
 @@ -0,0 +1,216 @@
@@ -243,10 +243,10 @@ index 0000000000..d314b643ce
 +            out[..., ids] = exact.to(out.dtype)
 +        return out
 diff --git a/python/sglang/srt/layers/vocab_parallel_embedding.py b/python/sglang/srt/layers/vocab_parallel_embedding.py
-index 4e7a955451..0d9d671f46 100644
+index b2d1fd372bde8a9f618a32bcc148457d29f2f1ef..8d8e19ac3ae34907ba9379b2801503a18ecc462f 100644
 --- a/python/sglang/srt/layers/vocab_parallel_embedding.py
 +++ b/python/sglang/srt/layers/vocab_parallel_embedding.py
-@@ -582,6 +582,19 @@ class ParallelLMHead(VocabParallelEmbedding):
+@@ -583,6 +583,19 @@ class ParallelLMHead(VocabParallelEmbedding):
          )
          self.quant_config = quant_config
  
@@ -266,7 +266,7 @@ index 4e7a955451..0d9d671f46 100644
          # We only support pack LMHead if it's not quantized.
          if _is_cpu and _is_cpu_amx_available:
              if hasattr(self, "weight") and self.weight.dtype in [
-@@ -611,6 +624,12 @@ class ParallelLMHead(VocabParallelEmbedding):
+@@ -612,6 +625,12 @@ class ParallelLMHead(VocabParallelEmbedding):
              return embed_tokens
          else:
              self.weight = embed_tokens.weight

@@ -1,8 +1,8 @@
 diff --git a/python/sglang/srt/entrypoints/openai/serving_responses.py b/python/sglang/srt/entrypoints/openai/serving_responses.py
-index 18c495a3dc..29bba86815 100644
+index ab520af679fe11bda77cb1b8d8b79185895eae0e..b244ac118c0d3b6ff17f46074922144a5834e3f6 100644
 --- a/python/sglang/srt/entrypoints/openai/serving_responses.py
 +++ b/python/sglang/srt/entrypoints/openai/serving_responses.py
-@@ -1663,7 +1663,17 @@ class OpenAIServingResponses(OpenAIServingChat):
+@@ -1649,7 +1649,17 @@ class OpenAIServingResponses(OpenAIServingChat):
      ) -> list:
          """Collapse runs of consecutive ``assistant`` dicts into one entry,
          joining ``content`` and concatenating ``tool_calls`` and
@@ -21,7 +21,7 @@ index 18c495a3dc..29bba86815 100644
          merged: list = []
          for msg in messages:
              if (
-@@ -1673,13 +1683,16 @@ class OpenAIServingResponses(OpenAIServingChat):
+@@ -1659,7 +1669,10 @@ class OpenAIServingResponses(OpenAIServingChat):
                  and isinstance(merged[-1], dict)
                  and merged[-1].get("role") == "assistant"
                  and (
@@ -31,6 +31,9 @@ index 18c495a3dc..29bba86815 100644
 +                    or merged[-1].get("phase") == msg.get("phase")
 +                    # upstream v0.5.23: a reasoning-only item merges regardless
                      or set(merged[-1]) == {"role", "reasoning_content"}
+                     or (
+                         merged[-1].get("phase") == "commentary"
+@@ -1668,8 +1681,8 @@ class OpenAIServingResponses(OpenAIServingChat):
                  )
              ):
                  prev = merged[-1] = dict(merged[-1])

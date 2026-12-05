@@ -1,8 +1,8 @@
 diff --git a/python/sglang/kernels/ops/attention/fla/fused_recurrent.py b/python/sglang/kernels/ops/attention/fla/fused_recurrent.py
-index 44d575fd44..e2dac4a9e4 100644
+index d88c14ca3349af90621c15361aef66841258b528..6dab5aa603f55ba050f61b21dbc125601050bb32 100644
 --- a/python/sglang/kernels/ops/attention/fla/fused_recurrent.py
 +++ b/python/sglang/kernels/ops/attention/fla/fused_recurrent.py
-@@ -8,9 +8,28 @@ import torch
+@@ -8,10 +8,29 @@ import torch
  import triton
  import triton.language as tl
  
@@ -10,6 +10,7 @@ index 44d575fd44..e2dac4a9e4 100644
 +
  from sglang.kernels.ops.attention.fla.op import exp
  from sglang.kernels.ops.attention.fla.utils import input_guard
+ from sglang.srt.utils import is_cuda
  
 +# sm_86 (Ampere, e.g. RTX 3090) benefits from BV=64 and num_warps=1
 +# for the recurrent decode kernel. Benchmark: 1.57x speedup over BV=32.
@@ -31,7 +32,7 @@ index 44d575fd44..e2dac4a9e4 100644
  
  @triton.jit(do_not_specialize=["T"])
  def fused_recurrent_gated_delta_rule_fwd_kernel(
-@@ -137,11 +156,10 @@ def fused_recurrent_gated_delta_rule_fwd(
+@@ -138,11 +157,10 @@ def fused_recurrent_gated_delta_rule_fwd(
      B, T, H, K, V = *k.shape, v.shape[-1]
      HV = v.shape[2]
      N = B if cu_seqlens is None else len(cu_seqlens) - 1
@@ -45,7 +46,7 @@ index 44d575fd44..e2dac4a9e4 100644
  
      o = q.new_empty(NK, *v.shape)
      if output_final_state:
-@@ -370,9 +388,10 @@ def fused_recurrent_gated_delta_rule_packed_decode(
+@@ -372,9 +390,10 @@ def fused_recurrent_gated_delta_rule_packed_decode(
          and (HV, V, K) == (12, 128, 128)
          and torch.cuda.get_device_capability(mixed_qkv.device)[0] == 10
      )
@@ -60,20 +61,20 @@ index 44d575fd44..e2dac4a9e4 100644
      stride_mixed_qkv_tok = mixed_qkv.stride(0)
      stride_a_tok = a.stride(0)
 diff --git a/python/sglang/kernels/ops/attention/linear/fused_sigmoid_gating_recurrent.py b/python/sglang/kernels/ops/attention/linear/fused_sigmoid_gating_recurrent.py
-index 084f797e89..07ff320259 100644
+index cfbb6951fed9e3087e144153cc65f23fbf38dc8c..c88796cf5dcce26c2ff0d67e4807ead51ef5aa60 100644
 --- a/python/sglang/kernels/ops/attention/linear/fused_sigmoid_gating_recurrent.py
 +++ b/python/sglang/kernels/ops/attention/linear/fused_sigmoid_gating_recurrent.py
-@@ -5,6 +5,9 @@ import triton
+@@ -6,6 +6,9 @@ import triton
  import triton.language as tl
  
  from sglang.kernels.jit.utils import is_arch_support_pdl
 +from sglang.kernels.ops.attention.fla.fused_recurrent import (
 +    _get_deltanet_kernel_params,
 +)
+ from sglang.srt.environ import envs
  from sglang.srt.utils import (
      get_device_sm,
-     is_cuda,
-@@ -70,7 +73,9 @@ def _select_recurrent_launch_config(
+@@ -98,7 +101,9 @@ def _select_recurrent_launch_config(
          # updates independently, so BV=4 spreads the serial per-token chain
          # over 8x the CTAs with identical output (6.99 vs 13.66 us isolated).
          return 4, 1
@@ -83,4 +84,4 @@ index 084f797e89..07ff320259 100644
 +    return bv, num_warps
  
  
- _EX2_APPROX_FTZ_F32 = tl.constexpr("ex2.approx.ftz.f32 $0, $1;")
+ @functools.lru_cache(maxsize=8)

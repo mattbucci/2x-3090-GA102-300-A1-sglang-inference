@@ -8,9 +8,10 @@ flint DFlash2 at 241K, served trace, interleaved boots: stage-1 4.62 ms per cycl
 Arithmetic is unchanged (same kernel, loads issued earlier).
 ---
 diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/kernels/ops/attention/verify_mla.py
+index 7f47248c9a22063a1731403df6d2912cdcc08ce1..c0d0640ea783e67435efe7c6767bdcf065d84f7b 100644
 --- a/python/sglang/kernels/ops/attention/verify_mla.py
 +++ b/python/sglang/kernels/ops/attention/verify_mla.py
-@@ -26,6 +26,22 @@
+@@ -26,6 +26,22 @@ from sglang.kernels.ops.attention.verify_splitkv import _UPCAST_K
  _VERIFY_SWA = os.environ.get("SGLANG_VERIFY_SHARED_KV_SWA", "1") != "0"
  
  
@@ -33,12 +34,13 @@ diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/k
  def _env_max_splits(default=32):
      """[3090 086] SGLANG_VERIFY_SHARED_KV_MAX_SPLITS: upper bound of the stage-1 split grid.
  
-@@ -567,7 +583,7 @@
-             UPCAST_K=_UPCAST_K,
-             SLIDING_WINDOW_SIZE=sliding_window_size,
-             num_warps=self.num_warps,
--            num_stages=1,
-+            num_stages=_STAGE1_NUM_STAGES,
-             **_AMD_LAUNCH_KWARGS,
-         )
+@@ -461,7 +477,8 @@ def _verify_mla_combine_stage2(
  
+ class VerifyMLA:
+     block_config = staticmethod(block_config)
+-    prefix_num_stages = 1
++    # [3090 088] SGLANG_VERIFY_SHARED_KV_STAGES (unset = upstream's 1)
++    prefix_num_stages = _STAGE1_NUM_STAGES
+ 
+     def __init__(
+         self,

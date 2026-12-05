@@ -2,9 +2,9 @@
 
 This file collects the details of **what was fixed and why** — per-patch narratives, root-cause notes, and cross-team learnings. The top-level `README.md` keeps only current state; once an issue is closed with a patch, the narrative lives here.
 
-**44 logical patches** apply in numeric order against SGLang **v0.5.23** (the default stack since the 2026-11-09 flip; live tree `/data/sglang-rebase-v0523`, env `sglang-v0523`; the v0.5.22 tree + env are the one-revert rollback). `scripts/setup.sh` applies them in glob order on the pristine tag; `scripts/test_patch_gates.sh` is the 3-gate hygiene test.
+**61 logical patches** apply in numeric order against SGLang **v1.0.0** (the default stack since the 2026-12-05 flip; live tree `/home/letsrtfm/sglang-rebase-v100`, env `sglang-v100`; the v0.5.23 tree + env are the one-revert rollback). `scripts/setup.sh` applies them in glob order on the pristine tag; `scripts/test_patch_gates.sh` is the 3-gate hygiene test.
 
-**Staged: SGLang v1.0.0** (released 2026-12-04) — 61 patches in `patches/v1.0.0/` (27 verbatim, 12 3-way, 21 re-ported, 1 new: 104; 002 / 078 / 101 absorbed upstream), tree `/home/letsrtfm/sglang-rebase-v100`, env `sglang-v100`; CPU gates green, GPU campaign running. Ledger: [v1.0.0-rebase-status.md](v1.0.0-rebase-status.md).
+**v1.0.0 rebase** (released 2026-12-04): 27 verbatim, 12 3-way, 21 re-ported, 1 new (104, SGLang's built-in Flint server-args override vs the AWQ MoE runner); 002 / 078 / 101 absorbed upstream. Ledger and GPU campaign receipts: [v1.0.0-rebase-status.md](v1.0.0-rebase-status.md).
 
 ## Patch map
 

@@ -14,12 +14,12 @@ gemma4-31b TP=2, two interleaved boots per arm, spec cycle 24.17 / 24.20 -> 22.4
 Default (unset or 0) keeps upstream behaviour.
 ---
 diff --git a/python/sglang/srt/models/gemma4_mtp.py b/python/sglang/srt/models/gemma4_mtp.py
-index 1a1ec65d60..e99fb82171 100644
+index 46c6744edd33795c5ac076b6dba8c30651bcfc12..fe09b96082e0396c7ef057605ca2cc2c4e6dfd0e 100644
 --- a/python/sglang/srt/models/gemma4_mtp.py
 +++ b/python/sglang/srt/models/gemma4_mtp.py
-@@ -35,6 +35,52 @@ from sglang.srt.runtime_context import get_parallel
+@@ -35,6 +35,52 @@ from sglang.srt.models.gemma4_causal import Gemma4ForCausalLM, Gemma4TextModel
+ from sglang.srt.runtime_context import get_parallel
  from sglang.srt.speculative.frozen_kv_mtp_info import FrozenKVMTPContext
- from sglang.srt.utils import add_prefix
  
 +import os as _os
 +
@@ -82,10 +82,10 @@ index 1a1ec65d60..e99fb82171 100644
          if self.use_ordered_embeddings:
              self.num_centroids = int(config.num_centroids)
 diff --git a/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py b/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py
-index 06dbb5f3c4..03ef3c9f71 100644
+index 81c98486c1c50da821ea96f748d9df6b2c61699a..fce60012c91642a143db7e3a87d889033db26e10 100644
 --- a/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py
 +++ b/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py
-@@ -89,6 +89,10 @@ from sglang.srt.utils.async_probe import (
+@@ -86,6 +86,10 @@ from sglang.srt.utils.common import fast_topk
  
  logger = logging.getLogger(__name__)
  
@@ -96,7 +96,7 @@ index 06dbb5f3c4..03ef3c9f71 100644
  
  class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
      """Frozen-KV MTP draft worker.
-@@ -589,8 +593,7 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
+@@ -587,8 +591,7 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
              seed_next_logits = seed_output.next_token_logits
              seed_hidden_per_req = seed_output.hidden_states
  
@@ -106,7 +106,7 @@ index 06dbb5f3c4..03ef3c9f71 100644
          maybe_detect_oob(
              topk_index,
              0,
-@@ -632,8 +635,7 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
+@@ -630,8 +633,7 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
              maybe_detect_inf(
                  logits_output.next_token_logits, f"frozen_kv_mtp_draft step {i}"
              )
@@ -116,7 +116,7 @@ index 06dbb5f3c4..03ef3c9f71 100644
              maybe_detect_oob(
                  topk_index,
                  0,
-@@ -646,6 +648,15 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
+@@ -644,6 +646,15 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
              score_list, token_list, parents_list, self.speculative_num_draft_tokens
          )
  

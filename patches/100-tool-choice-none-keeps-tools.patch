@@ -1,5 +1,5 @@
 diff --git a/python/sglang/srt/entrypoints/openai/serving_chat.py b/python/sglang/srt/entrypoints/openai/serving_chat.py
-index 630bf382bc..fedb2e5964 100644
+index c3da805b483b1791c86498b0d27e88d056015ce2..d538243de3c14355eac7db0fdd490b79391bc7e7 100644
 --- a/python/sglang/srt/entrypoints/openai/serving_chat.py
 +++ b/python/sglang/srt/entrypoints/openai/serving_chat.py
 @@ -2,6 +2,7 @@ from __future__ import annotations
@@ -10,7 +10,7 @@ index 630bf382bc..fedb2e5964 100644
  import logging
  import time
  import uuid
-@@ -145,6 +146,38 @@ if TYPE_CHECKING:
+@@ -150,6 +151,38 @@ if TYPE_CHECKING:
      from sglang.srt.managers.tokenizer_manager import TokenizerManager
      from sglang.srt.parser.template_manager import TemplateManager
  
@@ -49,7 +49,7 @@ index 630bf382bc..fedb2e5964 100644
  logger = logging.getLogger(__name__)
  
  _MEDIA_CONTENT_PART_TYPES = frozenset({"image_url", "video_url", "audio_url"})
-@@ -393,6 +426,8 @@ class OpenAIServingChat(OpenAIServingBase):
+@@ -402,6 +435,8 @@ class OpenAIServingChat(OpenAIServingBase):
          self.template_manager = template_manager
          self.tool_call_parser = self.tokenizer_manager.config_value("tool_call_parser")
          self.reasoning_parser = self.tokenizer_manager.config_value("reasoning_parser")
@@ -58,7 +58,7 @@ index 630bf382bc..fedb2e5964 100644
          self.default_chat_template_kwargs = (
              get_serving().default_chat_template_kwargs or {}
          )
-@@ -1793,6 +1828,36 @@ class OpenAIServingChat(OpenAIServingBase):
+@@ -1735,6 +1770,36 @@ class OpenAIServingChat(OpenAIServingBase):
              and issubclass(tool_detector, ResponseTemplateToolDetector)
          )
  
@@ -95,10 +95,10 @@ index 630bf382bc..fedb2e5964 100644
      def _process_messages(
          self,
          request: ChatCompletionRequest,
-@@ -1861,6 +1926,9 @@ class OpenAIServingChat(OpenAIServingBase):
-         tools = None
-         tool_call_stop = None
-         required_parsed_natively = glm_constraint
+@@ -1807,6 +1872,9 @@ class OpenAIServingChat(OpenAIServingBase):
+         kimi_k3_tool_grammar = (
+             self.chat_encoding_spec == "kimi_k3" and self.tool_call_parser == "kimi_k3"
+         )
 +        if request.tool_choice == "none" and request.tools:
 +            # [3090 port of R9700 142 / M4 043] keep the tools for the cached prefix, opener banned
 +            tools = self._tools_kept_under_tool_choice_none(request)
@@ -106,10 +106,10 @@ index 630bf382bc..fedb2e5964 100644
              request.skip_special_tokens = False
              if not isinstance(request.tool_choice, str):
 diff --git a/test/registered/unit/entrypoints/openai/test_serving_chat.py b/test/registered/unit/entrypoints/openai/test_serving_chat.py
-index 415c885b8b..6ce2fa1227 100644
+index 7d59f975504cdb6e25651a71cb4b93a416c68edf..7191392ede206b84b73c616d65c6b3124a939ab4 100644
 --- a/test/registered/unit/entrypoints/openai/test_serving_chat.py
 +++ b/test/registered/unit/entrypoints/openai/test_serving_chat.py
-@@ -461,6 +461,41 @@ class ServingChatTestCase(CustomTestCase):
+@@ -477,6 +477,41 @@ class ServingChatTestCase(CustomTestCase):
          )
          self.assertFalse(self.chat._tool_call_parsing_active(declared_none))
  

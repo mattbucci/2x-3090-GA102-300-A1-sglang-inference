@@ -1,8 +1,8 @@
 diff --git a/python/sglang/kernels/ops/attention/decode_attention.py b/python/sglang/kernels/ops/attention/decode_attention.py
-index 4c14429f2e..30bc564f0d 100644
+index cb8ba9db7754f87fcac34a8ea65f7fb043690a20..60d70d69277a657e84abe53bc5bbd5c59ef641cc 100644
 --- a/python/sglang/kernels/ops/attention/decode_attention.py
 +++ b/python/sglang/kernels/ops/attention/decode_attention.py
-@@ -39,6 +39,12 @@ from sglang.srt.utils import (
+@@ -37,6 +37,12 @@ from sglang.srt.utils import (
  
  _is_hip = is_hip()
  _is_gfx1250 = _is_hip and is_gfx1250_supported()
@@ -15,7 +15,7 @@ index 4c14429f2e..30bc564f0d 100644
  
  logger = logging.getLogger(__name__)
  
-@@ -347,9 +353,10 @@ def _fwd_kernel_stage1(
+@@ -337,9 +343,10 @@ def _fwd_kernel_stage1(
                  mask=(offs_n[:, None] < split_kv_end) & (mask_d[None, :]),
                  other=0.0,
              )
@@ -29,7 +29,7 @@ index 4c14429f2e..30bc564f0d 100644
              qk *= sm_scale_withk
  
              if logit_cap > 0:
-@@ -393,11 +400,12 @@ def _fwd_kernel_stage1(
+@@ -383,11 +390,12 @@ def _fwd_kernel_stage1(
                  other=0.0,
              )
  
@@ -43,7 +43,7 @@ index 4c14429f2e..30bc564f0d 100644
  
              e_sum = e_sum * re_scale + tl.sum(p, 0)
              e_max = n_e_max
-@@ -916,7 +924,7 @@ def _decode_grouped_att_m_fwd(
+@@ -913,7 +921,7 @@ def _decode_grouped_att_m_fwd(
          Lv=Lv,
          HAS_MLA=has_mla,
          USE_PDL=use_pdl,
@@ -52,7 +52,7 @@ index 4c14429f2e..30bc564f0d 100644
          PAGE_SIZE=page_size,
          SCORE_MOD=score_mod,
          Aux0=aux0,
-@@ -995,8 +1003,8 @@ def _fwd_kernel_stage2(
+@@ -992,8 +1000,8 @@ def _fwd_kernel_stage2(
          if split_kv_end > split_kv_start:
              tv = tl.load(
                  Mid_O + offs_v + split_kv_id * stride_mid_os, mask=mask_d, other=0.0
@@ -64,10 +64,10 @@ index 4c14429f2e..30bc564f0d 100644
  
              old_scale = tl.exp(e_max - n_e_max)
 diff --git a/python/sglang/kernels/ops/attention/extend_attention.py b/python/sglang/kernels/ops/attention/extend_attention.py
-index 2c09ea450d..fd8a74d9e5 100644
+index f88d51c5ddd8708222a24f09636ddf245bee6aa2..1b742c33c2f12c015d9f8364d87bfcd55ca6d428 100644
 --- a/python/sglang/kernels/ops/attention/extend_attention.py
 +++ b/python/sglang/kernels/ops/attention/extend_attention.py
-@@ -35,6 +35,12 @@ if _is_cuda:
+@@ -34,6 +34,12 @@ from sglang.srt.utils import is_gfx95_supported, is_gfx1250_supported, is_hip
  _is_hip = is_hip()
  _is_gfx95 = _is_hip and is_gfx95_supported()
  _is_gfx1250 = _is_hip and is_gfx1250_supported()
@@ -78,9 +78,9 @@ index 2c09ea450d..fd8a74d9e5 100644
 +# v0.5.11 (256K needle / long-context quality), so take it on every platform.
 +_FP32_SOFTMAX_PV = True
  
- try:
-     _triton_version_parts = tuple(
-@@ -1148,7 +1154,7 @@ def extend_attention_fwd(
+ logger = logging.getLogger(__name__)
+ 
+@@ -1248,7 +1254,7 @@ def extend_attention_fwd(
          SKIP_PREFIX=skip_prefix,
          SKIP_EXTEND=skip_extend,
          HAS_SINK=HAS_SINK,
@@ -89,7 +89,7 @@ index 2c09ea450d..fd8a74d9e5 100644
          STORE_TRANSPOSE=_is_hip,
          USE_COMPACT_TILE_GRID=use_compact_tile_grid,
          USE_EXP2=USE_EXP2,
-@@ -1641,7 +1647,7 @@ def extend_attention_fwd_unified(
+@@ -1742,7 +1748,7 @@ def extend_attention_fwd_unified(
          IS_CAUSAL=is_causal,
          USE_CUSTOM_MASK=USE_CUSTOM_MASK,
          HAS_SINK=HAS_SINK,

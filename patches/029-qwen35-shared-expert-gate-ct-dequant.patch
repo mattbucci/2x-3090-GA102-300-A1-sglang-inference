@@ -1,11 +1,11 @@
 diff --git a/python/sglang/srt/models/qwen3_5.py b/python/sglang/srt/models/qwen3_5.py
-index 8065d07b4..9a1809c3b 100644
+index f3cf9670764983907b93fad9e88f1c4596f243dc..430047287980cd8ecc3690febadd0fd8c88592a9 100644
 --- a/python/sglang/srt/models/qwen3_5.py
 +++ b/python/sglang/srt/models/qwen3_5.py
-@@ -1665,6 +1665,48 @@ class Qwen3_5ForConditionalGeneration(Qwen3VLForConditionalGeneration):
-                 name = name.replace(r"model.language_model.", r"model.")
-             if ".self_attn." in name:
-                 name = name.replace(".self_attn", "")
+@@ -2499,6 +2499,48 @@ class Qwen3_5ForConditionalGeneration(Qwen3VLForConditionalGeneration):
+                 name = maybe_remap_kv_scale_name(name, params_dict)
+                 if name is None:
+                     continue
 +
 +            # CT-format shared_expert_gate dequant on-the-fly.
 +            # qwen2_moe.py constructs shared_expert_gate as plain torch.nn.Linear
@@ -51,10 +51,10 @@ index 8065d07b4..9a1809c3b 100644
              if (
                  self.config.tie_word_embeddings
                  and self.pp_group.is_last_rank
-@@ -1841,6 +1883,48 @@ class Qwen3_5MoeForConditionalGeneration(Qwen3VLForConditionalGeneration):
-                 name = name.replace(r"model.language_model.", r"model.")
-             if ".self_attn." in name:
-                 name = name.replace(".self_attn", "")
+@@ -2803,6 +2845,48 @@ class Qwen3_5MoeForConditionalGeneration(Qwen3VLForConditionalGeneration):
+                 name = maybe_remap_kv_scale_name(name, params_dict)
+                 if name is None:
+                     continue
 +
 +            # CT-format shared_expert_gate dequant on-the-fly.
 +            # qwen2_moe.py constructs shared_expert_gate as plain torch.nn.Linear

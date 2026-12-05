@@ -1,8 +1,8 @@
 diff --git a/python/sglang/srt/arg_groups/cuda_graph_hook.py b/python/sglang/srt/arg_groups/cuda_graph_hook.py
-index 44b5268280..5610b45209 100644
+index 46e1b59cc330d52c2523e1c5d4028d6f4d56d377..469b3fe4f660d1083bdf4ac3e631248d18e1f0ae 100644
 --- a/python/sglang/srt/arg_groups/cuda_graph_hook.py
 +++ b/python/sglang/srt/arg_groups/cuda_graph_hook.py
-@@ -68,6 +68,18 @@ def parse_cuda_graph_config(server_args: Any):
+@@ -63,6 +63,18 @@ def parse_cuda_graph_config(server_args: Any):
          _set(Phase.PREFILL, "backend", Backend.DISABLED)
      if cfg.disable_decode_cuda_graph:
          _set(Phase.DECODE, "backend", Backend.DISABLED)
@@ -22,10 +22,10 @@ index 44b5268280..5610b45209 100644
      # ---- Per-phase convenience flags ----
      if cfg.cuda_graph_backend_decode is not None:
 diff --git a/python/sglang/srt/arg_groups/fields/exec_.py b/python/sglang/srt/arg_groups/fields/exec_.py
-index e70086e611..a744ebb066 100644
+index b0ba46a08ea0ef85e38aa305a8fc0939475779d2..b575dfe30d42aef9f5a7ebf22279d0e33aac77c6 100644
 --- a/python/sglang/srt/arg_groups/fields/exec_.py
 +++ b/python/sglang/srt/arg_groups/fields/exec_.py
-@@ -294,6 +294,27 @@ class ExecKernel(msgspec.Struct):
+@@ -459,6 +459,27 @@ class ExecKernel(msgspec.Struct):
          Optional[int],
          "The size of split KV tile in flash decoding Triton kernel. Used for deterministic inference.",
      ] = None
@@ -54,11 +54,11 @@ index e70086e611..a744ebb066 100644
          bool, "Not using ragged prefill wrapper when running flashinfer mla"
      ] = False
 diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglang/srt/layers/attention/triton_backend.py
-index 33f76e2a6f..45c221fecb 100644
+index d0890825c65684d56fe3e30ffdf2265709126e42..d86c2bd99f704803a883dd5b7035e3af2c473116 100644
 --- a/python/sglang/srt/layers/attention/triton_backend.py
 +++ b/python/sglang/srt/layers/attention/triton_backend.py
-@@ -5,6 +5,38 @@ from typing import TYPE_CHECKING, List, Optional
- 
+@@ -8,6 +8,38 @@ from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, Optional, Tuple
+ import msgspec
  import torch
  import triton
 +import triton.language as tl
@@ -96,7 +96,7 @@ index 33f76e2a6f..45c221fecb 100644
  
  from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
  from sglang.kernels.ops.attention.mla_kv_pack_quantize_fp8 import (
-@@ -201,6 +233,29 @@ class TritonAttnBackend(AttentionBackend):
+@@ -250,6 +282,29 @@ class TritonAttnBackend(AttentionBackend):
  
          # Parse args
          self.skip_prefill = skip_prefill
@@ -125,8 +125,8 @@ index 33f76e2a6f..45c221fecb 100644
 +        self._topk_slot0 = {}   # layer_id -> first physical slot (request identity)
          max_bs = model_runner.req_to_token_pool.size
          self.sliding_window_size = model_runner.sliding_window_size
-         self.req_to_token_pool = model_runner.req_to_token_pool
-@@ -2129,6 +2184,122 @@ class TritonAttnBackend(AttentionBackend):
+         self.is_gfx950_m31_draft = self.verify_reads_window_kv_only = False
+@@ -2464,6 +2519,122 @@ class TritonAttnBackend(AttentionBackend):
  
          return o
  
@@ -249,7 +249,7 @@ index 33f76e2a6f..45c221fecb 100644
      def forward_decode(
          self,
          q: torch.Tensor,
-@@ -2195,6 +2366,25 @@ class TritonAttnBackend(AttentionBackend):
+@@ -2540,6 +2711,25 @@ class TritonAttnBackend(AttentionBackend):
              kv_indptr = self.forward_metadata.kv_indptr
              kv_indices = self.forward_metadata.kv_indices
  

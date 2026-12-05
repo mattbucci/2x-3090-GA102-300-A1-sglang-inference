@@ -1,15 +1,8 @@
 diff --git a/python/sglang/srt/managers/mm_schedule.py b/python/sglang/srt/managers/mm_schedule.py
-index cfbdd2f95a..6465cca419 100644
+index 45d3c87ddd4a32d3b529aa82ce49faa1f14a9add..2c12f14dde6d61737510cb028e4b6a99f84ffa80 100644
 --- a/python/sglang/srt/managers/mm_schedule.py
 +++ b/python/sglang/srt/managers/mm_schedule.py
-@@ -579,23 +579,36 @@ def _get_chunked_prefill_embedding(
- 
-         req_info = PerImageRequestInfo(
-             req_idx=i,
-             items=embedding_items_per_req,
-             items_offset=items_offset,
-             extend_prefix_len=extend_prefix_len,
-             extend_seq_len=extend_seq_len,
+@@ -642,9 +642,22 @@ def _get_chunked_prefill_embedding(
          )
  
          # Audio items may span several runs (interleaved with transcript text).
@@ -31,11 +24,4 @@ index cfbdd2f95a..6465cca419 100644
 +            for item in embedding_items_per_req
          )
          if is_per_image:
-             if _is_hip or _is_npu or _is_xpu:
-                 # ROCm CI regressed with one large cross-request ViT batch; keep
-                 # the previous per-request path on HIP/NPU/XPU while CUDA uses batching.
-                 chunk_slices = _get_chunked_embedding_by_item(
-                     data_embedding_func,
-                     embedding_items_per_req,
-                     extend_prefix_len,
-                     extend_seq_len,
+             if _is_hip or _is_xpu:

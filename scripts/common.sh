@@ -28,13 +28,14 @@ if [ -z "${CONDA_BASE:-}" ]; then
 fi
 export CONDA_BASE
 
-# Default stack flipped to v0.5.23 (2026-11-09; v0.5.22 on 2026-10-20). The prior v0.5.22
+# Default stack flipped to v1.0.0 (2026-12-05; v0.5.23 on 2026-11-09, v0.5.22 on 2026-10-20). The prior
+# v0.5.23 (/data/sglang-rebase-v0523, env `sglang-v0523`), v0.5.22
 # (/data/sglang-rebase-v0520, env `sglang-v0520`), v0.5.18 (/data/sglang-rebase-v0518,
 # env `sglang-v0518`) and older trees (v0.5.17/v0.5.16/v0.5.15, same naming) are
 # retained untouched for one-revert rollback — revert this commit to fall back. Override
 # ENV_NAME/SGLANG_DIR to run an older stack.
-ENV_NAME="${ENV_NAME:-sglang-v0523}"
-SGLANG_DIR="${SGLANG_DIR:-/data/sglang-rebase-v0523}"
+ENV_NAME="${ENV_NAME:-sglang-v100}"
+SGLANG_DIR="${SGLANG_DIR:-/home/letsrtfm/sglang-rebase-v100}"
 MODELS_DIR="${MODELS_DIR:-$HOME/AI/models}"
 PORT="${PORT:-23334}"
 BASE_URL="http://localhost:${PORT}"

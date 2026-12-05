@@ -11,9 +11,10 @@ flint DFlash2, 8 x 128 x 8: spec cycle 14.45 -> 13.6 ms at 128K, 18.1 -> 16.4 ms
 11.5 -> 11.4 ms at 34K. Kernel alone (8 rows, e5m2): 574 -> 432 us per layer at 254K.
 ---
 diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/kernels/ops/attention/verify_mla.py
+index 19d45093d136130a84ac0335f76d86e4a9a98ff9..6240512d59db7ce5a1745befbe57dc0f00d6899f 100644
 --- a/python/sglang/kernels/ops/attention/verify_mla.py
 +++ b/python/sglang/kernels/ops/attention/verify_mla.py
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,7 @@ import os
  import torch
  import triton
  import triton.language as tl
@@ -21,7 +22,7 @@ diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/k
  
  from sglang.kernels.ops.attention.verify_splitkv import _AMD_LAUNCH_KWARGS
  # [3090 081] Ampere has no fp8 tensor-core dot: keep q/p in the model dtype and upcast K/V.
-@@ -40,11 +41,35 @@
+@@ -40,11 +41,35 @@ _BLOCK_CONFIG = {
  }
  
  
@@ -57,17 +58,24 @@ diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/k
      return _BLOCK_CONFIG.get(
          head_dim, (DEFAULT_BLOCK_H, DEFAULT_BLOCK_N, DEFAULT_NUM_WARPS)
      )
-@@ -852,28 +877,38 @@
- 
-     if max_bs is None or max_bs < bs:
-         max_bs = bs
+@@ -898,31 +923,44 @@ def verify_shared_kv_fwd(
+         vmla_cls = WindowedVerifyMLA
+     else:
+         vmla_cls = VerifyMLA
 -    vk = _get_vmla(
--        max_bs, h_q, head_dim, v_head_dim, l_ext, q_extend.device, kv_group_num
+-        max_bs,
+-        h_q,
+-        head_dim,
+-        v_head_dim,
+-        l_ext,
+-        q_extend.device,
+-        kv_group_num,
+-        vmla_cls,
 -    )
 -    vk(
 -        q_extend,
--        k_extend.contiguous(),
--        v_extend.contiguous(),
+-        _unit_stride_rows(k_extend),
+-        _unit_stride_rows(v_extend),
 -        k_buffer,
 -        v_buffer,
 -        qo_indptr,
@@ -78,21 +86,25 @@ diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/k
 -        k_scale=k_scale,
 -        v_scale=v_scale,
 -        is_causal=is_causal,
+-        sliding_window_size=sliding_window_size if windowed else -1,
 -        sinks=sinks,
--        sliding_window_size=(
--            int(sliding_window_size)
--            if sliding_window_size is not None and sliding_window_size > 0
--            else 0
--        ),
 -    )
++
 +    def _launch():
 +        vk = _get_vmla(
-+            max_bs, h_q, head_dim, v_head_dim, l_ext, q_extend.device, kv_group_num
++            max_bs,
++            h_q,
++            head_dim,
++            v_head_dim,
++            l_ext,
++            q_extend.device,
++            kv_group_num,
++            vmla_cls,
 +        )
 +        vk(
 +            q_extend,
-+            k_extend.contiguous(),
-+            v_extend.contiguous(),
++            _unit_stride_rows(k_extend),
++            _unit_stride_rows(v_extend),
 +            k_buffer,
 +            v_buffer,
 +            qo_indptr,
@@ -103,14 +115,12 @@ diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/k
 +            k_scale=k_scale,
 +            v_scale=v_scale,
 +            is_causal=is_causal,
++            sliding_window_size=sliding_window_size if windowed else -1,
 +            sinks=sinks,
-+            sliding_window_size=(
-+                int(sliding_window_size)
-+                if sliding_window_size is not None and sliding_window_size > 0
-+                else 0
-+            ),
 +        )
 +
++    # 3090 patch 085: an env tile that overflows shared memory at compile time is
++    # remembered for this head_dim and the table tile serves from then on.
 +    try:
 +        _launch()
 +    except OutOfResources:

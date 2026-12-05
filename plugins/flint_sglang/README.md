@@ -30,7 +30,7 @@ flint; tool parser flint ⇒ grammar flint; no `--enable-strict-thinking`, no
 | `Glm47MoeDetector` dispatch in `get_structure_constraint` | new fast path: `parses_required_natively()` ⇒ GLM-4.7 EBNF with GLM special tokens | `FlintDetector.parses_required_natively()` pinned to `False` |
 | sinks detection: arch allowlist | generic `hf_text_config.learnable_sink` | `FlintConfig.__post_init__` sets `learnable_sink = (softmax_type == "learnable")` so auto backend selection never picks FlashInfer (no sinks path) |
 
-**v1.0.0 (staged, runs on v0.5.23 too):** SGLang v1.0.0 ships its own Flint — `FlintConfig` in
+**v1.0.0 (default stack since 2026-12-05; runs on the v0.5.23 rollback too):** SGLang v1.0.0 ships its own Flint — `FlintConfig` in
 `hf_transformers.common._CONFIG_REGISTRY`, `flint` tool-call parser (bound to `Glm47MoeDetector`) and `flint` reasoning
 parser, `models/flint.py`. The plugin's `_register` raised on those entries; built-in (`sglang.*`) entries now give way
 to the plugin's, and `_replace_builtin_config` swaps the registry's `FlintConfig` for ours (`get_config` reloads

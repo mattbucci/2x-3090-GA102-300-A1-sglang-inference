@@ -1,8 +1,8 @@
 diff --git a/python/sglang/srt/layers/quantization/moe_wna16.py b/python/sglang/srt/layers/quantization/moe_wna16.py
-index 006e30114c..03f4d22b2b 100644
+index 93046e87704f637ef784bed8c33533fb2877af45..39aa633fda475d6a790df0a9e771f6bebf4e5e68 100644
 --- a/python/sglang/srt/layers/quantization/moe_wna16.py
 +++ b/python/sglang/srt/layers/quantization/moe_wna16.py
-@@ -198,10 +198,17 @@ class MoeWNA16Config(QuantizationConfig):
+@@ -243,10 +243,17 @@ class MoeWNA16Config(QuantizationConfig):
          from sglang.srt.layers.linear import LinearBase
          from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
  
@@ -20,4 +20,4 @@ index 006e30114c..03f4d22b2b 100644
 +            return None
          elif isinstance(layer, LinearBase):
              if self.linear_quant_method == "gptq":
-                 if self.use_marlin:
+                 return self._get_gptq_config().get_quant_method(layer, prefix)

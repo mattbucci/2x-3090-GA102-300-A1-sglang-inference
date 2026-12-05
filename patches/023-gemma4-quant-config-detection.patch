@@ -1,15 +1,8 @@
 diff --git a/python/sglang/srt/models/gemma4_causal.py b/python/sglang/srt/models/gemma4_causal.py
-index f0983560b9..12bb14298a 100644
+index 1774005d4d0aeaa2fc64c1ca88199b4cdbc423b3..e7f90b8c5a8aea9da809d8e8b4269bfb05487677 100644
 --- a/python/sglang/srt/models/gemma4_causal.py
 +++ b/python/sglang/srt/models/gemma4_causal.py
-@@ -582,25 +582,51 @@ class Gemma4DecoderLayer(nn.Module):
-             config, "num_kv_shared_layers", 0
-         )
-         is_kv_shared_layer = self.layer_id >= first_kv_shared_layer_idx > 0
-         use_double_wide_mlp = (
-             getattr(config, "use_double_wide_mlp", False) and is_kv_shared_layer
-         )
-         layer_intermediate_size = config.intermediate_size * (
+@@ -627,11 +627,37 @@ class Gemma4DecoderLayer(nn.Module):
              2 if use_double_wide_mlp else 1
          )
  
@@ -48,28 +41,14 @@ index f0983560b9..12bb14298a 100644
              prefix=add_prefix("mlp", prefix),
              reduce_results=False,
          )
- 
-         self.input_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
-         self.post_attention_layernorm = RMSNorm(
-             config.hidden_size, eps=config.rms_norm_eps
-         )
-         self.pre_feedforward_layernorm = RMSNorm(
-             config.hidden_size, eps=config.rms_norm_eps
 diff --git a/python/sglang/srt/models/gemma4_mm.py b/python/sglang/srt/models/gemma4_mm.py
-index 41ae82ca1c..d27ff941d3 100644
+index c8a7d91b804ea3a5adc7b231e4ab220d6c903392..9a0bfab515b3f89c38ddd0ee8fee6d2561710a34 100644
 --- a/python/sglang/srt/models/gemma4_mm.py
 +++ b/python/sglang/srt/models/gemma4_mm.py
-@@ -192,41 +192,48 @@ class Gemma4ForConditionalGeneration(PreTrainedModel):
-         self.config = config
-         self.quant_config = quant_config
- 
-         text_config = config.text_config
- 
-         prefix = add_prefix("model", prefix)
- 
-         # Vision/audio encoders + their projection embedders are only consumed
-         # at the input-embedding stage, so they live on the first PP rank only.
-         if self.pp_group.is_first_rank:
+@@ -188,27 +188,34 @@ class Gemma4ForConditionalGeneration(PreTrainedModel):
+             self.audio_tower = None
+             self.embed_audio = None
+         elif self.pp_group.is_first_rank:
 +            # Gemma 4 calibration recipes keep the multimodal towers in BF16
 +            # (recipe ignore: re:.*vision_tower.*, re:.*embed_vision.*,
 +            # re:.*audio_tower.*, re:.*embed_audio.*) — the checkpoint stores
@@ -105,10 +84,3 @@ index 41ae82ca1c..d27ff941d3 100644
                      prefix=add_prefix("embed_audio", prefix),
                  )
              else:
-                 self.audio_tower = None
-                 self.embed_audio = None
-         else:
-             self.vision_tower = PPMissingLayer()
-             self.embed_vision = PPMissingLayer()
-             self.audio_tower = None
-             self.embed_audio = None

@@ -10,9 +10,11 @@ its own heads. SGLANG_MTP_DRAFT_TOPK_PAGE_SIZE (64), SGLANG_MTP_DRAFT_TOPK_RESEL
 Only the draft changes: the target verify decides every token. Also SGLANG_DECODE_TOPK_DEBUG=1, a counter on the
 059 path. Receipts: benchmarks/profiling/gemma4-31b-mtp-draft-toppages-2026-12-02/.
 
+diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglang/srt/layers/attention/triton_backend.py
+index b93e5a56958482d83430f731a55eab229e97c4f6..ab8b35927e4e62fd685d89b31adace261fc0f45d 100644
 --- a/python/sglang/srt/layers/attention/triton_backend.py
 +++ b/python/sglang/srt/layers/attention/triton_backend.py
-@@ -42,6 +42,38 @@
+@@ -43,6 +43,38 @@ def fused_bbox_score(pmin, pmax, q_kv):
      return score
  
  
@@ -51,7 +53,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
  from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
  from sglang.kernels.ops.attention.mla_kv_pack_quantize_fp8 import (
      mla_kv_pack_quantize_fp8,
-@@ -313,6 +345,10 @@
+@@ -349,6 +381,10 @@ class TritonAttnBackend(AttentionBackend):
          self._topk_n = {}       # layer_id -> #pages currently repped
          self._topk_len = {}     # layer_id -> seq_len at last update (staleness detect)
          self._topk_slot0 = {}   # layer_id -> first physical slot (request identity)
@@ -61,8 +63,8 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
 +        self.mtp_draft_step = None  # set by draft_forward before each assistant forward
          max_bs = model_runner.req_to_token_pool.size
          self.sliding_window_size = model_runner.sliding_window_size
-         self.req_to_token_pool = model_runner.req_to_token_pool
-@@ -2753,6 +2789,287 @@
+         self.is_gfx950_m31_draft = self.verify_reads_window_kv_only = False
+@@ -2922,6 +2958,287 @@ class TritonAttnBackend(AttentionBackend):
          out_indices = torch.cat(chunks).to(kv_indices.dtype)
          return out_indptr, out_indices
  
@@ -350,7 +352,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
      def forward_decode(
          self,
          q: torch.Tensor,
-@@ -2836,13 +3153,44 @@
+@@ -3001,13 +3318,44 @@ class TritonAttnBackend(AttentionBackend):
          # R9700 069: top-K sparse-KV decode. On full-attention layers, replace the full
          # kv_indices with the K most query-relevant pages (+ sink + recent) so decode reads
          # a criticality-selected budget instead of the whole context.
@@ -395,7 +397,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
              if bs == 1 and self.decode_topk_scorer == "bbox":
                  kv_indptr, kv_indices = self._build_topk_kv_indices_v2(
                      qv, layer, kv_indptr, kv_indices
-@@ -2851,6 +3199,17 @@
+@@ -3016,6 +3364,17 @@ class TritonAttnBackend(AttentionBackend):
                  kv_indptr, kv_indices = self._build_topk_kv_indices(
                      qv, layer, kv_indptr, kv_indices
                  )
@@ -413,9 +415,11 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
  
          if layer.k_scale is not None and layer.v_scale is not None:
              k_descale = layer.k_scale_float
+diff --git a/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py b/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py
+index fce60012c91642a143db7e3a87d889033db26e10..46fa8c9fe0924464c8379e50a9fde2b9e1f0d8db 100644
 --- a/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py
 +++ b/python/sglang/srt/speculative/frozen_kv_mtp_worker_v2.py
-@@ -111,6 +111,11 @@
+@@ -108,6 +108,11 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
      ):
          EagleDraftWorkerBase.__init__(self)
  
@@ -427,7 +431,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
          self.server_args = server_args
          self.topk = get_spec().speculative_eagle_topk
          self.speculative_num_steps = get_spec().speculative_num_steps
-@@ -343,6 +348,10 @@
+@@ -340,6 +345,10 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
              forward_batch.seq_lens_sum = torch.sum(forward_batch.seq_lens).item()
          with self._frozen_kv_target_view(forward_batch):
              self.draft_attn_backend.init_forward_metadata(forward_batch)
@@ -438,7 +442,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
          forward_batch.mark_forward_metadata_ready()
  
      def _init_frozen_kv_metadata_capture_cuda_graph(
-@@ -352,6 +361,10 @@
+@@ -349,6 +358,10 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
              self.draft_attn_backend.init_forward_metadata_out_graph(
                  forward_batch, in_capture=True
              )
@@ -449,7 +453,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
          forward_batch.mark_forward_metadata_ready()
  
      def _init_frozen_kv_metadata_replay_cuda_graph(
-@@ -380,8 +393,55 @@
+@@ -378,8 +391,55 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
          )
          with self._frozen_kv_target_view(forward_batch):
              self.draft_attn_backend.init_forward_metadata_out_graph(fb_view)
@@ -505,7 +509,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
          # Even a one-step frozen draft runs the assistant seed forward.
          if cuda_graph_fully_disabled() or self.speculative_num_steps <= 0:
              return
-@@ -508,6 +568,11 @@
+@@ -506,6 +566,11 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
              parent_list, top_scores_index, draft_tokens = self.draft_forward(
                  forward_batch
              )
@@ -517,7 +521,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
  
          (
              tree_mask,
-@@ -572,6 +637,10 @@
+@@ -570,6 +635,10 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
          forward_batch.input_ids = seed_input_ids
          forward_batch.spec_info.hidden_states = seed_prev_hidden
          self._set_positions(forward_batch)
@@ -528,7 +532,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
  
          with (
              self._target_kv_pool_view(forward_batch),
-@@ -617,6 +686,8 @@
+@@ -615,6 +684,8 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
              forward_batch.input_ids = input_ids
              forward_batch.spec_info.hidden_states = hidden_states
              self._set_positions(forward_batch)
@@ -537,7 +541,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
  
              with (
                  self._target_kv_pool_view(forward_batch),
-@@ -644,6 +715,8 @@
+@@ -642,6 +713,8 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
              )
              hidden_states = logits_output.hidden_states
  
@@ -546,7 +550,7 @@ Only the draft changes: the target verify decides every token. Also SGLANG_DECOD
          return organize_draft_results(
              score_list, token_list, parents_list, self.speculative_num_draft_tokens
          )
-@@ -673,6 +746,9 @@
+@@ -671,6 +744,9 @@ class FrozenKVMTPDraftWorker(EagleDraftWorkerBase, TpModelWorker):
          KV (reads target KV), so unlike EAGLE there is no draft-extend forward:
          just select the last prompt hidden + bonus token and stash the seed."""
          del mm_input_embeds  # frozen seed needs no input embeds

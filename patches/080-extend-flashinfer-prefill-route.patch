@@ -19,9 +19,10 @@ unchanged. Gate (two interleaved passes per arm): MMLU 292 vs 290 of 342, HumanE
 benchmarks/profiling/prefill-flashinfer-route-2026-11-11/.
 
 diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglang/srt/layers/attention/triton_backend.py
+index af3b4a4c67f9c5ae6e4ab735735fe8c23b865428..112cc4cbcfba2d471360ad946db7b4699e713da7 100644
 --- a/python/sglang/srt/layers/attention/triton_backend.py
 +++ b/python/sglang/srt/layers/attention/triton_backend.py
-@@ -79,6 +79,14 @@
+@@ -82,6 +82,14 @@ def _extend_splitkv_cap(prefix_len: int) -> int:
  # chunks, each attending to the prefix plus the new tokens before it (already in the KV pool) and
  # causally within itself. 32 is the widest tile on sm_86 (the 64-row combine tile overflows shared
  # memory at head_dim 256); 16 is the floor.
@@ -35,8 +36,8 @@ diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglan
 +
  _EXTEND_SPLITKV_TILE = min(32, max(16, int(os.environ.get("SGLANG_EXTEND_SPLITKV_TILE", "32") or 32)))
  logger = logging.getLogger(__name__)
- from sglang.srt.layers.attention.base_attn_backend import AttentionBackend
-@@ -2126,6 +2134,37 @@
+ from sglang.srt.layers.attention.base_attn_backend import (
+@@ -2289,6 +2297,37 @@ class TritonAttnBackend(AttentionBackend):
              if ran:
                  return o
  
@@ -74,7 +75,7 @@ diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglan
          self._forward_extend_kernel(
              layer,
              q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
-@@ -2156,6 +2195,68 @@
+@@ -2320,6 +2359,67 @@ class TritonAttnBackend(AttentionBackend):
          )
          return o
  
@@ -96,8 +97,7 @@ diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglan
 +                logger.warning("[3090 080] flashinfer prefill route unavailable: %r", e)
 +        if not st["ok"]:
 +            return False
-+        k_buf = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
-+        v_buf = self.token_to_kv_pool.get_value_buffer(layer.layer_id)
++        k_buf, v_buf = self.kv_layers.read(layer.layer_id).kv()
 +        if k_buf.dim() != 3 or v_buf.dim() != 3 or k_buf.dtype != v_buf.dtype:
 +            return False
 +        n_new = int(forward_batch.extend_seq_lens_cpu[0])

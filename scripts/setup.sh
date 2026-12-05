@@ -1,18 +1,15 @@
 #!/bin/bash
 # SGLang setup for 2x RTX 3090
 #
-# Clones SGLang v0.5.23 and applies the local patches in patches/*.patch
+# Clones SGLang v1.0.0 and applies the local patches in patches/*.patch
 # (idempotent — git apply --check skips already-applied); verified
 # byte-identical to the live tree by the 3-gate pristine replay — scripted,
-# scripts/test_patch_gates.sh (flipped from v0.5.20 2026-10-20, v0.5.21 skipped;
-# 19 applied clean, 10 re-ported — MoE plumbing renamed tp_rank -> moe_tp_rank /
-# parallel_group (030/031/052), GDN decode routes through
-# _select_recurrent_launch_config (007), upstream casts the bf16 QK product
-# where 011 keeps the fp32 product; 061 + 099 retired as upstreamed #35809 /
-# #40045, 039 retired as dormant).
-# Requires transformers 5.19.0 + torch 2.14.1 + flashinfer 0.7.1 [cu13] +
-# sglang-kernel 0.4.10 + xgrammar 0.2.7 (env sglang-v0523 also has librosa +
-# accelerate for the Parakeet audio path).
+# scripts/test_patch_gates.sh (flipped from v0.5.23 2026-12-05: 27 verbatim,
+# 12 3-way, 21 re-ported, 104 new, 002/078/101 absorbed upstream; ledger
+# patches/v1.0.0-rebase-status.md).
+# Requires transformers 5.19.0 + torch 2.14.1 + flashinfer 0.7.4 [cu13] +
+# sglang-kernel 0.4.11 + sgl-fa3 0.1.0 + xgrammar 0.2.7 (the env also needs
+# librosa + accelerate for the Parakeet audio path).
 # NB: the serving runtime is in the base package (no [srt] extra) and upstream
 # adds a mandatory Rust gRPC ext that needs protoc; patch 037 drops that
 # ext (we serve over HTTP) so `pip install -e .` works without protoc.
@@ -32,11 +29,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 SGLANG_REPO="https://github.com/sgl-project/sglang.git"
-# Default stack = v0.5.23 (flipped 2026-11-09). The retained v0.5.22 tree
-# (/data/sglang-rebase-v0520, env sglang-v0520) still serves via ENV_NAME/SGLANG_DIR
+# Default stack = v1.0.0 (flipped 2026-12-05). The retained v0.5.23 tree
+# (/data/sglang-rebase-v0523, env sglang-v0523) still serves via ENV_NAME/SGLANG_DIR
 # overrides; to REBUILD an older stack from scratch, revert the flip commit (restores
-# the v0.5.20 patch set + this tag) or override SGLANG_TAG + PATCH_DIR + ENV_NAME.
-SGLANG_TAG="${SGLANG_TAG:-v0.5.23}"
+# the v0.5.23 patch set + this tag) or override SGLANG_TAG + PATCH_DIR + ENV_NAME.
+SGLANG_TAG="${SGLANG_TAG:-v1.0.0}"
 
 SKIP_ENV=false
 for arg in "$@"; do
