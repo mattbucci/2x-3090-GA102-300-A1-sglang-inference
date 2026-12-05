@@ -31,8 +31,9 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
-export ENV_NAME="${ENV_NAME:-sglang-v0512}"
-export SGLANG_DIR="${SGLANG_DIR:-/data/sglang-rebase-v0512}"
+# Serving stack = the repo default (common.sh); ENV_NAME / SGLANG_DIR overrides win.
+eval "$(grep -E '^(ENV_NAME|SGLANG_DIR)=' scripts/common.sh)"
+export ENV_NAME SGLANG_DIR
 
 # Skip qwen36 — already at 300/300 opencode + scoring separately.
 export QUEUE="${QUEUE:-devstral gemma4-31b qwen3-ream coder-30b coder-30b-eval coder-reap-25b qwen36-ream}"

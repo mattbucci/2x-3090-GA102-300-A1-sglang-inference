@@ -10,8 +10,11 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
-export ENV_NAME="${ENV_NAME:-sglang-v0513}"   # default stack flipped to v0.5.13.post1 (2026-06-16)
-export SGLANG_DIR="${SGLANG_DIR:-/data/sglang-rebase-v0513}"
+# Serving tree + env = the repo default from common.sh (ENV_NAME / SGLANG_DIR overrides win). Self-set so the
+# script is robust to any launch mechanism (foreground, setsid, run_in_background). A hardcoded default here
+# outlived several flips (it still named the v0.5.12 / v0.5.13 env on 2026-12-05).
+eval "$(grep -E '^(ENV_NAME|SGLANG_DIR)=' "$REPO/scripts/common.sh")"
+export ENV_NAME SGLANG_DIR
 export PATH="/home/letsrtfm/miniforge3/envs/$ENV_NAME/bin:$PATH"
 export CUDA_HOME="${CUDA_HOME:-/opt/cuda}"; export CUDA_PATH="${CUDA_PATH:-/opt/cuda}"
 source "$REPO/scripts/common.sh" 2>/dev/null || true

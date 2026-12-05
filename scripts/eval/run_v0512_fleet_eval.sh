@@ -21,10 +21,11 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
 MODELS_DIR="${MODELS_DIR:-/home/letsrtfm/AI/models}"
-# v0.5.12 serving tree + env (launch.sh honors these). Self-set so the script is
-# robust to any launch mechanism (foreground, setsid, run_in_background).
-export ENV_NAME="${ENV_NAME:-sglang-v0512}"
-export SGLANG_DIR="${SGLANG_DIR:-/data/sglang-rebase-v0512}"
+# Serving tree + env = the repo default from common.sh (ENV_NAME / SGLANG_DIR overrides win). Self-set so the
+# script is robust to any launch mechanism (foreground, setsid, run_in_background). A hardcoded default here
+# outlived several flips (it still named the v0.5.12 / v0.5.13 env on 2026-12-05).
+eval "$(grep -E '^(ENV_NAME|SGLANG_DIR)=' "$REPO/scripts/common.sh")"
+export ENV_NAME SGLANG_DIR
 # Put the serving env's python on PATH FIRST. This is the set-u-safe way to pin
 # the interpreter — do NOT `conda activate` here: its shell function references
 # unbound vars ($PS1 etc.) which, under `set -u`, is a FATAL exit. The wrong python
