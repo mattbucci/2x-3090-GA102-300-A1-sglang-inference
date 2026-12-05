@@ -505,7 +505,10 @@ def check_vision(base_url: str, model: str) -> tuple[bool, str]:
                 {"type": "text", "text": "Describe this image in one short sentence."},
             ],
         }],
-        "max_tokens": 128,
+        # Same budget as the video probe: Qwen3.6-35B-REAP-VL reasons past 128
+        # tokens before it names the colour or shape, so the check failed with
+        # the image seen but not yet described (v0.5.23 and v1.0.0 alike).
+        "max_tokens": 400,
         # Greedy (temp=0) can send Qwen3/Gemma4 into an immediate-EOS state;
         # use nucleus sampling like the other checks.
         "temperature": 0.7,
