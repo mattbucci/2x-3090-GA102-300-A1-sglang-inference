@@ -1,0 +1,62 @@
+{
+ "preset": "flint",
+ "verdict": "PASS",
+ "serve_mode": "docker",
+ "image": "sglang-cuda-3090:local",
+ "image_id": "aca2b09fd6cd2b5b429eb6713f89dcf291c267f92010f5ab90fa6d49064c75d6",
+ "date": "2026-12-05",
+ "steps": {
+  "stop": {
+   "status": "PASS",
+   "detail": ""
+  },
+  "responses_api": {
+   "status": "PASS",
+   "detail": ""
+  },
+  "bench": {
+   "status": "PASS",
+   "detail": "flint-spec/1024: 305.5 -> 336.0 tok/s (+10.0%) [ok]|flint-spec/32768: 288.6 -> 316.3 tok/s (+9.6%) [ok]|flint-spec/deep(261916): 235.3 -> 257.0 tok/s (+9.2%) [ok]|RESULT: PASS|"
+  },
+  "rollout": {
+   "status": "PASS",
+   "detail": "rc=0 preds=2 nonempty=2 meta=ok budget_lines=2"
+  },
+  "boot": {
+   "status": "PASS",
+   "detail": "104s to /health; /v1/models=[flint]"
+  },
+  "scaffold_audit": {
+   "status": "PASS",
+   "detail": "api_auth=True omp:auth=ok dcode:auth=ok"
+  },
+  "leak_audit": {
+   "status": "PASS",
+   "detail": "Using the latest cached version of the dataset since princeton-nlp/SWE-bench_Lite couldn't be found on the Hugging Face Hub (offline mode is enabled)."
+  },
+  "api_auth": {
+   "status": "PASS",
+   "detail": "anon /v1/models -> 401"
+  }
+ },
+ "step_source": {
+  "stop": "run2",
+  "responses_api": "run2",
+  "bench": "run2",
+  "rollout": "run1",
+  "boot": "run2",
+  "scaffold_audit": "run2",
+  "leak_audit": "run1",
+  "api_auth": "run2"
+ },
+ "runs": {
+  "run1": {
+   "verdict": "FAIL",
+   "note": "flint / gemma4-31b bench FAIL = the smoke did not pass the admin key (natural-text spec bench refuses an unflushed cache); qwen38 boot FAIL = MTP draft 0600 (preflight)"
+  },
+  "run2": {
+   "verdict": "PASS",
+   "note": "after af3f2e0 + chmod 0644 of the MTP drafts; flint / gemma4-31b re-ran the bench only (SMOKE_SKIP_ROLLOUT=1)"
+  }
+ }
+}
