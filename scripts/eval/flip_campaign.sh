@@ -36,11 +36,11 @@ if [ "$("$REPO/scripts/serve_production.sh" status 2>/dev/null | awk '{print $1}
   echo "[$(ts)] stopping production endpoint"; "$REPO/scripts/serve_production.sh" stop
 fi
 echo "[$(ts)] === phase 1: fleet quality + capability ==="
-FLIP_TAG="$FLIP_TAG" "$REPO/scripts/eval/flip_fleet_validate.sh"; echo "[$(ts)] fleet rc=$?"
+FLIP_TAG="$FLIP_TAG" "$REPO/scripts/eval/flip_fleet_validate.sh"; rc=$?; echo "[$(ts)] fleet rc=$rc"  # $(ts) resets $?
 echo "[$(ts)] === phase 2: throughput tripwire ($TRIPWIRE_PRESETS; compare vs baselines.json) ==="
 # shellcheck disable=SC2086
-"$REPO/scripts/bench/bench_regression.sh" arm $TRIPWIRE_PRESETS; echo "[$(ts)] tripwire rc=$?"
+"$REPO/scripts/bench/bench_regression.sh" arm $TRIPWIRE_PRESETS; rc=$?; echo "[$(ts)] tripwire rc=$rc"
 echo "[$(ts)] === phase 3: receipts vs $PREV_TAG ==="
-python3 "$REPO/scripts/eval/compare_flip_receipts.py" --old "$PREV_TAG" --new "$FLIP_TAG"; echo "[$(ts)] compare rc=$?"
+python3 "$REPO/scripts/eval/compare_flip_receipts.py" --old "$PREV_TAG" --new "$FLIP_TAG"; rc=$?; echo "[$(ts)] compare rc=$rc"
 echo "[$(ts)] === CAMPAIGN COMPLETE ==="
 } >> "$LOG" 2>&1
