@@ -1,0 +1,290 @@
+{
+  "tag": "qwen35-moe-v100",
+  "timestamp": "2026-12-05 05:12",
+  "max_context": 262144,
+  "thinking": {
+    "results": [
+      {
+        "name": "simple_mc",
+        "tokens": 161,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "reasoning",
+        "tokens": 2560,
+        "finish": "length",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": true
+      },
+      {
+        "name": "knowledge",
+        "tokens": 157,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "code",
+        "tokens": 279,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "hard_mc",
+        "tokens": 2389,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      }
+    ],
+    "think_tags_rate": 0.0,
+    "clean_answer_rate": 1.0,
+    "truncation_rate": 0.2,
+    "avg_tokens": 1109.2
+  },
+  "mmlu": {
+    "correct": 25,
+    "total": 30,
+    "accuracy": 0.8333333333333334
+  },
+  "humaneval": {
+    "passed": 25,
+    "total": 25,
+    "pass_rate": 1.0
+  },
+  "labbench": {
+    "LitQA2": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "DbQA": {
+      "correct": 1,
+      "total": 8,
+      "accuracy": 0.125
+    },
+    "SuppQA": {
+      "correct": 1,
+      "total": 8,
+      "accuracy": 0.125
+    },
+    "TableQA": {
+      "correct": 1,
+      "total": 8,
+      "accuracy": 0.125
+    },
+    "ProtocolQA": {
+      "correct": 1,
+      "total": 8,
+      "accuracy": 0.125
+    },
+    "SeqQA": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "CloningScenarios": {
+      "correct": 0,
+      "total": 8,
+      "accuracy": 0.0
+    },
+    "_overall": {
+      "correct": 8,
+      "total": 56,
+      "accuracy": 0.14285714285714285
+    }
+  },
+  "needle": {
+    "results": [
+      {
+        "context": 1024,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 1059,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 325,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "   Is the extraction correct? Yes (\"BANANA42\").\n    *   Is the formatting correct? Yes (just the password).\n\n5.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 1059,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 392,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "The repetition of the pangram is likely a distraction or a way to pad the context window. The instruction is clear.\n\n7.  **Final Decision:** Output \"BANANA42\".\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 1060,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 350,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "   *   Does \"BANANA42\" match the text found? Yes.\n    *   Is the output format correct? Yes (just the password).\n\n6.  **Construct Final Response:** BANANA42.cw\n"
+      },
+      {
+        "context": 16384,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 16420,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 428,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "   Is \"BANANA42\" the correct extraction? Yes.\n    *   Is the output format correct? Yes, just the password.\n\n6.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 16384,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 16419,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 353,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "the extracted string match the instruction? Yes.\n    *   Is it the correct password found in the text? Yes.\n\n6.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 16384,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 16419,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 379,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "es.\n    *   Is there any other hidden password? No, only one instance of \"The secret password is:\" appears.\n\n6.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 65536,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 65571,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 357,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "signed to test attention or retrieval capabilities amidst noise.\n    *   The password is explicitly stated.\n\n6.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 65536,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 65572,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 502,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "assword? Yes, it's explicitly labeled.\n    *   Is the output format correct? Yes, just the password string.\n\n6.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 65536,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 65571,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 414,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "   *   The text explicitly states: \"The secret password is: BANANA42.\"\n    *   So the password is BANANA42.\n\n7.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 131108,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 293,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "\n    *   Does the output match the constraint? Yes.\n    *   Is the password correct based on the text? Yes.\n\n6.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 131108,
+        "finish_reason": "length",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 512,
+        "content_tail": "",
+        "reasoning_tail": "ther passwords? No.\n    *   Is \"BANANA42\" clearly the password? Yes.\n    *   Is the formatting correct? Yes.\n\n6.  **Construct Final Response:**\n    *   BANANA42"
+      },
+      {
+        "context": 131072,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 131108,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 308,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "Does the output match the constraint? Yes.\n    *   Is the password correct based on the text provided? Yes.\n\n6.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 250035,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 303,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "\n    *   Does the output contain anything else? No.\n    *   Is the password correct based on the text? Yes.\n\n6.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 250035,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 392,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "\n    *   Does the output contain anything else? No.\n    *   Is the password correct based on the text? Yes.\n\n6.  **Construct Final Response:**\n    *   BANANA42\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 250035,
+        "finish_reason": "length",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 512,
+        "content_tail": "",
+        "reasoning_tail": "eated.\n        *   Then \"The secret password is: BANANA42.\" appears.\n        *   Then \"The quick brown fox jumps over the lazy dog.\" repeats again.\n    *   Wait"
+      }
+    ],
+    "score": 1.0
+  }
+}

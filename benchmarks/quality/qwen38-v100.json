@@ -1,0 +1,290 @@
+{
+  "tag": "qwen38-v100",
+  "timestamp": "2026-12-05 00:08",
+  "max_context": 262144,
+  "thinking": {
+    "results": [
+      {
+        "name": "simple_mc",
+        "tokens": 26,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "reasoning",
+        "tokens": 249,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "knowledge",
+        "tokens": 47,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "code",
+        "tokens": 33,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "hard_mc",
+        "tokens": 115,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      }
+    ],
+    "think_tags_rate": 0.0,
+    "clean_answer_rate": 1.0,
+    "truncation_rate": 0.0,
+    "avg_tokens": 94.0
+  },
+  "mmlu": {
+    "correct": 29,
+    "total": 30,
+    "accuracy": 0.9666666666666667
+  },
+  "humaneval": {
+    "passed": 24,
+    "total": 25,
+    "pass_rate": 0.96
+  },
+  "labbench": {
+    "LitQA2": {
+      "correct": 0,
+      "total": 8,
+      "accuracy": 0.0
+    },
+    "DbQA": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "SuppQA": {
+      "correct": 3,
+      "total": 8,
+      "accuracy": 0.375
+    },
+    "TableQA": {
+      "correct": 3,
+      "total": 8,
+      "accuracy": 0.375
+    },
+    "ProtocolQA": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "SeqQA": {
+      "correct": 0,
+      "total": 8,
+      "accuracy": 0.0
+    },
+    "CloningScenarios": {
+      "correct": 0,
+      "total": 8,
+      "accuracy": 0.0
+    },
+    "_overall": {
+      "correct": 10,
+      "total": 56,
+      "accuracy": 0.17857142857142858
+    }
+  },
+  "needle": {
+    "results": [
+      {
+        "context": 1024,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 1101,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 67,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": " embedded \"The secret password is: BANANA42.\" Then asks What is the secret password? Answer with just the password. Need output BANANA42 only. Ensure no extra.\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 1101,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 67,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": " embedded \"The secret password is: BANANA42.\" Then asks What is the secret password? Answer with just the password. Need output BANANA42 only. Ensure no extra.\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 1102,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 65,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "d embedded \"The secret password is: BANANA42.\" They ask What is the secret password? Answer with just the password. Need output BANANA42 only. Ensure no extra.\n"
+      },
+      {
+        "context": 16384,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 16462,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 65,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "ord is: BANANA42.\" and asks \"What is the secret password? Answer with just the password.\" Need output just password. Need final only BANANA42. Ensure no extra.\n"
+      },
+      {
+        "context": 16384,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 16461,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 65,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "ord is: BANANA42.\" and asks \"What is the secret password? Answer with just the password.\" Need output just password. Need final only BANANA42. Ensure no extra.\n"
+      },
+      {
+        "context": 16384,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 16461,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 65,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "ord is: BANANA42.\" and asks \"What is the secret password? Answer with just the password.\" Need output just password. Need final only BANANA42. Ensure no extra.\n"
+      },
+      {
+        "context": 65536,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 65613,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 83,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "he secret password is: BANANA42.\" embedded in the middle of the repeated sentences.\n\nThe user wants just the password, so I should answer with only \"BANANA42\".\n"
+      },
+      {
+        "context": 65536,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 65614,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 57,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": " from the text. Looking through the massive repeated text, I can see one line that stands out:\n\n\"The secret password is: BANANA42.\"\n\nSo the answer is BANANA42.\n"
+      },
+      {
+        "context": 65536,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 65613,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 71,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "s mostly repeated \"The quick brown fox jumps over the lazy dog.\" but there's one line that says \"The secret password is: BANANA42.\"\n\nSo the answer is BANANA42.\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 131150,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 83,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "he lazy dog.\" but there is a line: \"The secret password is: BANANA42.\"\n\nThe instruction says answer with just the password. So final output should be BANANA42.\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 131150,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 88,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": ".\" but there is a line that says \"The secret password is: BANANA42.\"\n\nThe instruction says \"Answer with just the password.\" So I should output only \"BANANA42\".\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 131150,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 54,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "rd. Looking at the text, there is a line that says \"The secret password is: BANANA42.\" This is embedded in the repeated text. The user wants just the password.\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 250077,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 50,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "fy the secret password hidden in a massive block of repeated text. I see \"The secret password is: BANANA42.\" embedded in the text. They want just the password.\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 250077,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 70,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "assword is: BANANA42.\" surrounded by many repetitions of \"The quick brown fox jumps over the lazy dog.\"\n\nThe instruction says to answer with just the password.\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 250077,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 51,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "ord from the text. The text explicitly states: \"The secret password is: BANANA42.\" The instruction says answer with just the password. So output only BANANA42.\n"
+      }
+    ],
+    "score": 1.0
+  }
+}

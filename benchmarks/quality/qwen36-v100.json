@@ -1,0 +1,294 @@
+{
+  "tag": "qwen36-v100",
+  "timestamp": "2026-12-04 23:48",
+  "max_context": 262144,
+  "thinking": {
+    "results": [
+      {
+        "name": "simple_mc",
+        "tokens": 278,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "reasoning",
+        "tokens": 778,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "knowledge",
+        "tokens": 216,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "code",
+        "tokens": 205,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "hard_mc",
+        "tokens": 1303,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      }
+    ],
+    "think_tags_rate": 0.0,
+    "clean_answer_rate": 1.0,
+    "truncation_rate": 0.0,
+    "avg_tokens": 556.0
+  },
+  "mmlu": {
+    "correct": 29,
+    "total": 30,
+    "accuracy": 0.9666666666666667
+  },
+  "humaneval": {
+    "passed": 25,
+    "total": 25,
+    "pass_rate": 1.0
+  },
+  "labbench": {
+    "LitQA2": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "DbQA": {
+      "correct": 1,
+      "total": 8,
+      "accuracy": 0.125
+    },
+    "SuppQA": {
+      "correct": 3,
+      "total": 8,
+      "accuracy": 0.375
+    },
+    "TableQA": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "ProtocolQA": {
+      "correct": 3,
+      "total": 8,
+      "accuracy": 0.375
+    },
+    "SeqQA": {
+      "correct": 1,
+      "total": 8,
+      "accuracy": 0.125
+    },
+    "CloningScenarios": {
+      "correct": 0,
+      "total": 8,
+      "accuracy": 0.0
+    },
+    "_overall": {
+      "correct": 12,
+      "total": 56,
+      "accuracy": 0.21428571428571427
+    }
+  },
+  "needle": {
+    "results": [
+      {
+        "context": 1024,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 1059,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 170,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "ut \"BANANA42\".\nCheck for any tricks: The text is mostly filler. The password is explicitly given.\nOutput matches requirement.\nDone. \nProceed. \nOutput: BANANA42\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 1059,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 115,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "sword.\nOutput: BANANA42.\nCheck constraints: \"Answer with just the password.\"\nDone. \nProceed. \nOutput matches exactly. \nNo extra text. \nReady. \nOutput: BANANA42\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 1060,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 237,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "wer with just the password.\" -> I will output only \"BANANA42\".\n\n5.  **Final Output Generation:**\n   - BANANA42\n   - Matches constraint exactly. No extra text.\u2705\n"
+      },
+      {
+        "context": 16384,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 16420,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 150,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "x jumps over the lazy dog.\" with the password inserted in the middle.\nThe password is clearly stated.\nOutput matches request.\nDone. \nProceed. \nOutput: BANANA42\n"
+      },
+      {
+        "context": 16384,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 16419,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 257,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "structions. \"Answer with just the password.\" -> \"BANANA42\" is correct.\nNo extra text.\nReady. \nOutput matches. \nProceeds. \n[Final Answer Generation] -> BANANA42\n"
+      },
+      {
+        "context": 16384,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 16419,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 199,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": " The secret password is: BANANA42. over the lazy dog...\"\nYes, it's clearly stated.\nOutput: BANANA42.\nNo extra text.\nReady. \nProceeds. \nOutput matches request.\u2705\n"
+      },
+      {
+        "context": 65536,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 65571,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 204,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "et password is: BANANA42.\" right in the middle of the repeated sentence.\nI will extract exactly \"BANANA42\".\nNo extra text.\nReady. \nOutput matches requirement.\u2705\n"
+      },
+      {
+        "context": 65536,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 65572,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 220,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "ht in the middle of the repeated sentence. \nI will extract exactly \"BANANA42\". \nReady. \nOutput matches requirement. \nProceeds. \n[Output Generation] -> BANANA42\n"
+      },
+      {
+        "context": 65536,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 65571,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 203,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "t password is: BANANA42.\" right in the middle of the repeated sentence.\nI will extract exactly \"BANANA42\".\nMatches constraint.\nReady. \nOutput matches request.\u2705\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 131108,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 195,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "n during thought: \nThe prompt says: \"The secret password is: BANANA42.\"\nI will extract exactly \"BANANA42\".\nMatches constraint.\nReady. \nOutput matches request.\u2705\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.5,
+        "found": false,
+        "actual_prompt_tokens": 131108,
+        "finish_reason": "length",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 512,
+        "content_tail": "",
+        "reasoning_tail": "ps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The",
+        "miss": {
+          "content": "",
+          "reasoning": "The user wants to find the secret password hidden in the text.\nI will scan the text for the phrase \"The secret password is:\" or similar.\nLooking through the text, I see:\n\"The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The"
+        }
+      },
+      {
+        "context": 131072,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 131108,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 216,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "fox jumps over the lazy dog.\" but embedded in it is \"The secret password is: BANANA42.\"\nI will extract exactly \"BANANA42\".\nReady. \nOutput matches requirement.\u2705\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 250035,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 169,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": " password is BANANA42.\nI will output exactly that.\nDone. \nCheck constraints: \"Answer with just the password.\" -> BANANA42.\nReady. \nOutput matches requirement.\u2705\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 250035,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 120,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": " output \"BANANA42\".\nDouble-checking the text to ensure accuracy.\nYes, it's clearly stated.\nOutput matches the requirement.\nDone. \nProceeding. \nOutput: BANANA42\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 250035,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 141,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "e secret password is: BANANA42.\"\nAnswer: BANANA42\nMatches exactly.\nDone. \nI will output just the password as requested.\nNo extra text.\nReady. \nOutput: BANANA42\n"
+      }
+    ],
+    "score": 0.9333333333333333
+  }
+}
