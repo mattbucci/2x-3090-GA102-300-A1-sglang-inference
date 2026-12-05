@@ -3,7 +3,8 @@
     "hardware": "2x RTX 3090 TP=2",
     "instrument": "scripts/bench/bench_long_context.py",
     "notes": [
-      "2026-12-05: the 15 fleet arms re-saved on SGLang v1.0.0 from the flip-campaign receipts (benchmarks/regression/*-2026-12-05-v100.json, as shipped; plain arms were within +-1.1 % of the v0.5.23 baselines, spec arms +2..21 %). A spec arm's tok/s is one greedy continuation: qwen38-spec 32K moved 123.9 -> 104.2 on the stack change with the verify cycle identical \u2014 compare cycle ms (bench_long_context natural points record accept length + verify count) before calling a spec regression. inkling2-mini arms are on the Inkling tree and were not re-saved."
+      "2026-12-05: the 15 fleet arms re-saved on SGLang v1.0.0 from the flip-campaign receipts (benchmarks/regression/*-2026-12-05-v100.json, as shipped; plain arms were within +-1.1 % of the v0.5.23 baselines, spec arms +2..21 %). A spec arm's tok/s is one greedy continuation: qwen38-spec 32K moved 123.9 -> 104.2 on the stack change with the verify cycle identical — compare cycle ms (bench_long_context natural points record accept length + verify count) before calling a spec regression. inkling2-mini arms are on the Inkling tree and were not re-saved.",
+      "qwen4 / qwen4-spec run on their own tree (upstream PR 55182 + patches/qwen4, env sglang-qwen4), saved from benchmarks/qwen4-35b-a3b/results.json and results-natural-mtp.json"
     ],
     "output_tokens": 100,
     "saved": "2026-12-05",
@@ -422,6 +423,42 @@
       "tok_per_sec": 74.2,
       "tpot_ms": 13.47,
       "ttft_ms": 150164.44
+    }
+  },
+  "qwen4": {
+    "1024": {
+      "actual_input_tokens": 1024,
+      "tok_per_sec": 127.2,
+      "tpot_ms": 7.86,
+      "ttft_ms": 100.11
+    },
+    "32768": {
+      "actual_input_tokens": 32768,
+      "tok_per_sec": 118.5,
+      "tpot_ms": 8.44,
+      "ttft_ms": 1411.68
+    },
+    "deep": {
+      "actual_input_tokens": 261916,
+      "label": 261916,
+      "tok_per_sec": 118.2,
+      "tpot_ms": 8.46,
+      "ttft_ms": 693.38
+    }
+  },
+  "qwen4-spec": {
+    "32768": {
+      "actual_input_tokens": 32659,
+      "tok_per_sec": 163.5,
+      "tpot_ms": 6.12,
+      "ttft_ms": 2902.95
+    },
+    "deep": {
+      "actual_input_tokens": 257825,
+      "label": 261916,
+      "tok_per_sec": 157.9,
+      "tpot_ms": 6.33,
+      "ttft_ms": 27130.26
     }
   }
 }

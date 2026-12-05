@@ -19,6 +19,13 @@ HAYSTACK="${HAYSTACK:-$REPO/benchmarks/quality/haystack-platypus.txt}"
 STAMP=$(date +%Y-%m-%d); TAG="${TAG:-$PRESET-decode-profile-$STAMP}"
 OUT="$REPO/benchmarks/profiling/$TAG"; PROF_ROOT="${PROF_ROOT:-/data/tmp/profile-$TAG}"
 mkdir -p "$OUT" "$PROF_ROOT"
+# ADMIN_KEY_FILE=<file>: serve with that admin key (SGLANG_ADMIN_API_KEY, never on argv) and send it on the profiler
+# calls. Upstream main (the Qwen4 tree) makes /start_profile + /stop_profile admin-only: 403 with no admin key set.
+AUTH=()
+if [ -n "${ADMIN_KEY_FILE:-}" ]; then
+  SGLANG_ADMIN_API_KEY="$(head -n1 "$ADMIN_KEY_FILE")"; export SGLANG_ADMIN_API_KEY
+  AUTH=(-H "Authorization: Bearer $SGLANG_ADMIN_API_KEY")
+fi
 log(){ echo "[profile $(date +%H:%M:%S)] $*"; }
 health(){ curl -s -o /dev/null -w '%{http_code}' -m 10 "http://127.0.0.1:$PORT/health" 2>/dev/null; }   # curl prints 000 itself on a refused connection
 [ "$(health)" = 000 ] || { log "something already answers on :$PORT — refusing"; exit 1; }
@@ -67,11 +74,11 @@ PY
   done
   [ -n "$ptoks" ] || { log "$label: could not fit the prompt into the window"; return 1; }
   log "$label: warm prefill done, actual prompt_tokens=$ptoks"
-  curl -s -X POST "http://127.0.0.1:$PORT/start_profile" -H 'content-type: application/json' -d '{}' >/dev/null
+  curl -s -X POST "http://127.0.0.1:$PORT/start_profile" "${AUTH[@]}" -H 'content-type: application/json' -d '{}' >/dev/null
   local t0; t0=$(date +%s.%N)
   curl -s -m 1800 "http://127.0.0.1:$PORT/v1/chat/completions" -H 'content-type: application/json' -d @"$bodyf" -o "$respf"
   local t1; t1=$(date +%s.%N)
-  curl -s -X POST "http://127.0.0.1:$PORT/stop_profile" >/dev/null
+  curl -s -X POST "http://127.0.0.1:$PORT/stop_profile" "${AUTH[@]}" >/dev/null
   python - "$respf" <<'PY'
 import sys, json; j = json.load(open(sys.argv[1])); u = j["usage"]
 print(f"  usage prompt={u['prompt_tokens']} completion={u['completion_tokens']} finish={j['choices'][0]['finish_reason']}")

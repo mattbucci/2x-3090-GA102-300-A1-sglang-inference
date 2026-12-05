@@ -925,6 +925,24 @@ apply_preset() {
             REASONING="--reasoning-parser qwen4"
             CUDA_GRAPH="--cuda-graph-max-bs-decode 1"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen4 --ple-offload-embedding"
+            # SPEC_DECODE, DEFAULT mtp (SPEC_DECODE=0 off): the checkpoint's own 1-layer MTP head (NEXTN, 3 steps /
+            # 4 tokens, Qwen's recipe). Natural-text decode 128 / 117 / 117 / 117 -> 241 / 164 / 161 / 158 tok/s at
+            # 1K / 32K / 131K / 258K (accept ~2.2 at depth), caps 5/5, MMLU 28/30 (= plain), HumanEval 24/25 (plain
+            # 25/25), needle 6/6; KV pool 601K -> 423K tokens. dflash = RadixArk/Qwen4-35B-A3B-Dflash2 (5 layers,
+            # 2048-token window, block 8): the same acceptance and 153 tok/s at 258K, so it stays opt-in.
+            # Receipts benchmarks/qwen4-35b-a3b/results-natural-{plain,mtp,dflash}.json (issue #45).
+            case "${SPEC_DECODE:-mtp}" in
+                0) ;;
+                mtp|1)
+                    EXTRA_ARGS="$EXTRA_ARGS --speculative-algorithm NEXTN \
+                        --speculative-num-steps 3 --speculative-eagle-topk 1 --speculative-num-draft-tokens 4" ;;
+                dflash)
+                    QWEN4_DRAFT="${QWEN4_DRAFT:-$MODELS_DIR/drafts/Qwen4-35B-A3B-Dflash2}"
+                    [[ -f "$QWEN4_DRAFT/config.json" ]] || { echo "ERROR: qwen4 SPEC_DECODE=dflash: no draft at $QWEN4_DRAFT" >&2; exit 1; }
+                    EXTRA_ARGS="$EXTRA_ARGS --speculative-algorithm DFLASH --speculative-draft-model-path $QWEN4_DRAFT \
+                        --speculative-draft-model-quantization unquant --speculative-dflash-block-size ${QWEN4_DFLASH_BLOCK:-8}" ;;
+                *) echo "ERROR: qwen4 SPEC_DECODE must be 0, mtp or dflash" >&2; exit 1 ;;
+            esac
             ;;
         flint)
             # RecursiveSI/flint (FlintForCausalLM, 2026-10): 49-layer MoE, 256
