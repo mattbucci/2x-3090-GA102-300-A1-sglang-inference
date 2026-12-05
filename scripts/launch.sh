@@ -582,7 +582,7 @@ apply_preset() {
             MEM="${_ENV_MEM:-0.85}"
             MAX_RUNNING="${_ENV_MAX_RUNNING:-1}"
             CHUNKED="${_ENV_CHUNKED:-4096}"
-            EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen25"
+            EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen"
             ;;
         qwen36-vl-reap)
             # Qwen3.6-VL-REAP-26B-A3B-AWQ — Qwen3.6 VL (vision-language) with
@@ -1139,7 +1139,7 @@ apply_preset() {
             # without it SGLang generic defaults apply and agentic sessions fall into
             # the int4 degenerate-repeat trap (116x identical glob calls, 2026-07-17) —
             # same anti-repetition lever the thinking presets carry.
-            EXTRA_ARGS="${EXTRA_ARGS:-} --cuda-graph-backend-prefill disabled --tool-call-parser qwen25 --sampling-defaults model"
+            EXTRA_ARGS="${EXTRA_ARGS:-} --cuda-graph-backend-prefill disabled --tool-call-parser qwen --sampling-defaults model"
             ;;
         qwen36)
             # patch 071 (2026-11-01): W4A8 prefill on the dense AWQ-Marlin linears (attention
