@@ -85,7 +85,10 @@ MESSAGES = [
 
 
 def load_tokenizer(path):
-    from sglang.srt.utils.hf_transformers.tokenizer import get_tokenizer
+    try:  # SGLang v1.0.0 removed the srt.utils re-export shims
+        from sglang.srt.hf_transformers.tokenizer import get_tokenizer
+    except ImportError:  # SGLang v0.5.x
+        from sglang.srt.utils.hf_transformers.tokenizer import get_tokenizer
     return get_tokenizer(str(path), trust_remote_code=True)
 
 
