@@ -20,7 +20,7 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 
 ## Results
 
-- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**97** with its default draft), `qwen4` 117 (**158**), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
+- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**97** with its default draft), `qwen4` 131 (**180**), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
 - **Cold prefill at 131K:** `qwen4` 12.4 s, `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
 - **SWE-bench Lite:** `qwen38` 65.3 %, `qwopus38` 63.3 %, `flint` 60.7 %; scaffolds tie within noise.
 
@@ -157,7 +157,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL), MTP-head draft | 262K | 81 → **58** (draft 144 → **85**) | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |
-| `qwen4` | Qwen4-35B-A3B W4A16 (community INT4-RTN experts, Qwen's FP8 n-gram table) | DeltaNet + sparse attention MoE A3B (256 exp, VL + video), MTP draft | 262K | 117 → **117** (draft 164 → **158**) | [link](https://huggingface.co/Nicolassuez/Qwen4-35B-A3B-W4A16) |
+| `qwen4` | Qwen4-35B-A3B W4A16 (community INT4-RTN experts, Qwen's FP8 n-gram table) | DeltaNet + sparse attention MoE A3B (256 exp, VL + video), MTP draft | 262K | 133 → **131** (draft 151 → **180**) | [link](https://huggingface.co/Nicolassuez/Qwen4-35B-A3B-W4A16) |
 | `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, fp8 KV, DSpark, 32 slots, LoopCD | 262K | 118 → **85** (draft 315 → **112**; 1 slot) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
 
 Every `mattbucci/*-AWQ` is built from the linked upstream BF16 base (GPTQ → CT → native AWQ-Marlin,

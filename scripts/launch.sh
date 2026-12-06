@@ -937,7 +937,8 @@ apply_preset() {
             # SPEC_DECODE, DEFAULT mtp (SPEC_DECODE=0 off): the checkpoint's own 1-layer MTP head (NEXTN, 3 steps /
             # 4 tokens, Qwen's recipe). Natural-text decode 128 / 117 / 117 / 117 -> 241 / 164 / 161 / 158 tok/s at
             # 1K / 32K / 131K / 258K (accept ~2.2 at depth), caps 5/5, MMLU 28/30 (= plain), HumanEval 24/25 (plain
-            # 25/25), needle 6/6; KV pool 601K -> 423K tokens. dflash = RadixArk/Qwen4-35B-A3B-Dflash2 (5 layers,
+            # 25/25), needle 6/6; KV pool 601K -> 423K tokens. With patch qwen4/004 (split-K packed sparse decode,
+            # cycle -8..-12 %): plain 135 / 133 / 132 / 131, MTP 234 / 151 / 185 / 180 tok/s. dflash = RadixArk/Qwen4-35B-A3B-Dflash2 (5 layers,
             # 2048-token window, block 8): the same acceptance and 153 tok/s at 258K, so it stays opt-in.
             # Receipts benchmarks/qwen4-35b-a3b/results-natural-{plain,mtp,dflash}.json (issue #45).
             case "${SPEC_DECODE:-mtp}" in
