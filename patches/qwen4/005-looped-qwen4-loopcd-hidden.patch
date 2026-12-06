@@ -1,0 +1,94 @@
+diff --git a/python/sglang/srt/models/qwen4_exp.py b/python/sglang/srt/models/qwen4_exp.py
+index 78d2be0..ef37f7c 100644
+--- a/python/sglang/srt/models/qwen4_exp.py
++++ b/python/sglang/srt/models/qwen4_exp.py
+@@ -2574,8 +2574,10 @@ class Qwen4ExpModel(Qwen3_5ForCausalLM):
+         anchor = cut(h)
+         h, _ = run(range(cs, ce), resume(cs, anchor))
+         s_prev = cut(h)
++        s_first = s_penult = s_prev
+         mixer_layers = [lid for lid in loop.mixer_layers if cs <= lid < ce]
+         for p in range(1, 1 if loop.skip_passes else loop.T):
++            s_penult = s_prev
+             x = loop.enter(p, anchor, s_prev)
+             seg = cs
+             for bound in [lid for lid in mixer_layers if lid > cs] + [ce]:
+@@ -2588,6 +2590,8 @@ class Qwen4ExpModel(Qwen3_5ForCausalLM):
+                     x = loop.mix(p, bound, x, s_prev)
+                 seg = bound
+             s_prev = x
++        if loop.cd_omega != 0.0 and loop.T > 1 and not loop.skip_passes:
++            s_prev = loop.cd(s_prev, s_first if loop.cd_ref == "first" else s_penult)
+         return run(
+             range(ce, qwen4_loop.BASE_LAYERS),
+             resume(ce, s_prev),
+diff --git a/python/sglang/srt/models/qwen4_loop.py b/python/sglang/srt/models/qwen4_loop.py
+index eec343a..b9f6861 100644
+--- a/python/sglang/srt/models/qwen4_loop.py
++++ b/python/sglang/srt/models/qwen4_loop.py
+@@ -13,7 +13,8 @@ are pointed at the stock core after the quantization post-processing. All adapte
+ 
+ SGLANG_QWEN4_LOOP_PASSES=T (2..8) and SGLANG_QWEN4_LOOP_CKPT=<ckpt_best.safetensors> turn it on. Only the
+ looped-qwen4-exp-v1 format with every LoRA B at zero (the published ckpt_best) is accepted; text only, PP=1,
+-no draft.
++no draft. SGLANG_QWEN4_LOOP_CD_OMEGA=w (the card's "+ LoopCD" arms: 0.15 at T=3, 0.20 at T=2) adds
++LoopCD-Hidden on the coda input.
+ """
+ 
+ import json
+@@ -144,6 +145,13 @@ class LoopAdapter:
+         # SGLANG_QWEN4_LOOP_DEBUG=skip_passes: allocate and load everything but run no extra pass, so the coda reads
+         # pass 0 -- the stock model through the loop's cut / resume plumbing (a parity gate against the plain preset).
+         self.skip_passes = os.environ.get("SGLANG_QWEN4_LOOP_DEBUG", "") == "skip_passes"
++        try:
++            self.cd_omega = float(os.environ.get("SGLANG_QWEN4_LOOP_CD_OMEGA", "0") or 0)
++        except ValueError:
++            self.cd_omega = 0.0
++        self.cd_ref = "first"
++        self.cd_per_stream = True
++        self.cd_rms = True
+         self.mixer_layers: List[int] = []
+         self.entry: List[Dict[str, torch.Tensor]] = []
+         self.mixer: List[Dict[int, Dict[str, torch.Tensor]]] = []
+@@ -174,6 +182,12 @@ class LoopAdapter:
+         if live_lora:
+             raise ValueError(f"qwen4 loop: {len(live_lora)} nonzero LoRA B tensors (e.g. {live_lora[0]}); not ported")
+         self.mixer_layers = sorted(int(x) for x in cfg["mixer_layers"])
++        # LoopCD-Hidden follows the adapter's own loop_cd_* settings; only the weight comes from the environment.
++        self.cd_ref = cfg.get("loop_cd_ref", "first")
++        self.cd_per_stream = cfg.get("loop_cd_rms_mode", "per_stream") == "per_stream"
++        self.cd_rms = bool(cfg.get("loop_cd_rms_match", True))
++        if self.cd_ref not in ("first", "prev"):
++            raise ValueError(f"qwen4 loop: unsupported loop_cd_ref {self.cd_ref!r}")
+         # Per-pass / remaining-pass slots, clamped to the trained range (loop_math.py:93-114).
+         cap = min(int(cfg.get("max_passes", 8)) - 2, int(cfg.get("max_trained_passes", 3)) - 2)
+ 
+@@ -206,10 +220,12 @@ class LoopAdapter:
+             self.mixer.append(mixers)
+         self.loaded = True
+         logger.info(
+-            "[3090] qwen4 loop: T=%d, core %d..%d, mixers at %s, adapter %s (step %s, val nll t1 %.4f -> t%d %.4f)",
++            "[3090] qwen4 loop: T=%d, core %d..%d, mixers at %s, adapter %s (step %s, val nll t1 %.4f -> t%d %.4f), "
++            "LoopCD-Hidden omega %.3f (ref %s, %s RMS match)",
+             self.T, CORE_START, CORE_END - 1, self.mixer_layers, os.path.basename(path), meta.get("step"),
+             meta.get("val", {}).get("nll_base_t1", float("nan")), min(self.T, 3),
+             meta.get("val", {}).get(f"nll_t{min(self.T, 3)}", float("nan")),
++            self.cd_omega, self.cd_ref, ("per-stream" if self.cd_per_stream else "per-token") if self.cd_rms else "no",
+         )
+ 
+     def enter(self, p: int, anchor: torch.Tensor, s_prev: torch.Tensor) -> torch.Tensor:
+@@ -234,3 +250,14 @@ class LoopAdapter:
+         x4 = x.float().view(n, HC, HIDDEN)
+         out = x4 + k["dk"] * x4 + k["g"] * _rms_match(delta, x4)
+         return out.reshape(n, HC * HIDDEN).to(x.dtype)
++
++    def cd(self, m: torch.Tensor, m_ref: torch.Tensor) -> torch.Tensor:
++        """LoopCD-Hidden on the last core exit m against the reference pass's m_ref: m + omega (m - m_ref), rescaled
++        to the RMS of m (loop_guards.py outlier_guarded_loopcd_hidden with the outlier guard off, every token)."""
++        n = m.shape[0]
++        shape = (n, HC, HIDDEN) if self.cd_per_stream else (n, HC * HIDDEN)
++        mf = m.float().view(shape)
++        h = mf + self.cd_omega * (mf - m_ref.float().view(shape))
++        if self.cd_rms:
++            h = _rms_match(h, mf)
++        return h.reshape(n, HC * HIDDEN).to(m.dtype)
