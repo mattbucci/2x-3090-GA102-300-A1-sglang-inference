@@ -91,3 +91,28 @@ The flagship MoE thinkers and gemma4 hold perfect tool-calling at TRUE 256K, at 
 
 **Every new AWQ ship must pass `scripts/eval/validate_capabilities.py`** (basic + thinking + image + video + audio + tool, per applicable modality) before entering these tables.
 
+
+## Known model behaviour at depth
+
+Properties of the checkpoints, not of the serving stack. Each was isolated before landing here; re-probe with
+`scripts/eval/needle_band_probe.py` (receipts carry `haystack: filler|natural` per row — compare like with like).
+
+- **`flint` past ~200K: free thinking can decline to search on some texts.** Forced recall reads the needle 72/72
+  to 258K, on bf16 and fp8 KV, and R9700 reproduces it on FP8. The same probe cells swing 6/9 then 9/9 on
+  identical code. State the task before long context and leave ≥ 1K of answer budget. Details: [`flint.md`](flint.md).
+- **`gemma4` (26B) natural-text retrieval near 230K is a band.** Natural haystack on v1.0.0: 0/3 at 229K (each
+  runs to the 512-token cap), 3/3 at 246K; the stock filler is 3/3 at 250K on the same server, and `gemma4-31b`
+  is 6/6 on the natural text. Receipts `benchmarks/quality/ki8-gemma4-{natural,filler}-v100.json`.
+- **`inkling2-mini` fp8 KV + DSpark: about one natural-needle cell in 18 deliberates past a 512-token budget.**
+  17/18 over 180K and 229K × 9 depths, on v1.0.0 as before; the missing cell moves between runs (229K @ 0.1
+  earlier, @ 0.4 now; @ 0.1 is 4/4 now) and answers correctly at a 2,048 budget. bf16 KV passes. Give retrieval
+  at depth ≥ 1K of budget. Receipts `benchmarks/quality/ki40-inkling-*.json`.
+- **`inkling2-mini`: two numerically different paths disagree on uncertain rows.** Cold prefill, cache hit and
+  decode are each deterministic, but rows whose best token holds 0.3–0.9 (digits in tool results) move by
+  0.07–0.84 TV between any two of them; a 0.2 % kernel difference moves them as much as fp8 KV's 6 %. The
+  checkpoint's 4-bit expert activations are the likely source. Thresholds tuned on R9700's decode-vs-prefill
+  check read this as much as any guide. Receipts `benchmarks/inkling2/decode-vs-prefill-2026-11-30/`.
+- **`qwen36` greedy needle at 131,072 @ 0.5 (a repetition attractor on the stock filler) does not reproduce on
+  v1.0.0:** 9/9 greedy over 114K–147K and 3/3 sampled, flushed per cell
+  (`benchmarks/quality/ki9-qwen36-*-v100.json`). If a fleet eval drops `qwen36` below 14/15,
+  `needle_band_probe.py --temperature default` separates a greedy knife-edge from a sampled miss.

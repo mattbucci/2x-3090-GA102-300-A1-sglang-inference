@@ -124,7 +124,7 @@ tool-use ladder and the 256K reasoning probe with footnotes: [`docs/quality-eval
 ◆ 57-question chat-mode MMLU under a 200-token cap on a thinking model. ⁂ the flip instrument (MMLU 30, HumanEval 25).
 ◆◆ natural Open-Platypus haystack; the stock filler is a repetition attractor on Flint's NoPE layers, so
 retrieval and reasoning probes on Flint use `--haystack`; past ~200K its free thinking can decline to search
-on some texts, so put the task first ([issue #7](https://github.com/mattbucci/2x-3090-GA102-300-A1-sglang-inference/issues/7)).
+on some texts, so put the task first ([notes](docs/quality-evals.md#known-model-behaviour-at-depth)).
 ◊ non-coder text generalist on a code task. The flagship MoE thinkers and the Gemma 4s hold perfect
 tool-calling at true 256K at every needle depth; the Coder-30B family does not, so agentic work beyond
 ~64K goes to the Qwen3.6 family.
