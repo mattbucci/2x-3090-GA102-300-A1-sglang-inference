@@ -780,6 +780,19 @@ apply_preset() {
             # (qwopus 52/51), needle 6/6 to 229K, 256K reasoning 9/9. Receipts benchmarks/qwen-mtp-2026-11-30/.
             # SPEC_DECODE=0 serves plain, SPEC_DECODE=dspark the DSpark draft above; without the head's directory the
             # preset serves plain.
+            # QWEN38_LOOP=T (2..4, opt-in, issue #43): looped Qwen3.8 -- jasontitus/loopedqwen v3.1 (MIT), port of
+            # R9700 patch 154 as patch 105 (models/qwen3_5_loop.py). Layers 24..39 run T times; the extra passes are
+            # extra layer ids with their own KV / GDN state, weights shared with the stock core, rank-16 LoRA as an
+            # additive side path beside the Marlin linears. Text only, no draft with it. QWEN38_LOOP_CD=w adds
+            # LoopCD-Hidden (the reference uses 0.15 at T=3).
+            if [[ -n "${QWEN38_LOOP:-}" && "${QWEN38_LOOP}" != "1" ]]; then
+                export SGLANG_QWEN38_LOOP_PASSES="$QWEN38_LOOP"
+                export SGLANG_QWEN38_LOOP_CKPT="${QWEN38_LOOP_CKPT:-$MODELS_DIR/loops/loopedqwen-qwen38/v3.1/ckpt_200.safetensors}"
+                [[ -f "$SGLANG_QWEN38_LOOP_CKPT" ]] || { echo "ERROR: qwen38 QWEN38_LOOP: no adapter at $SGLANG_QWEN38_LOOP_CKPT" >&2; exit 1; }
+                export SGLANG_QWEN38_LOOP_VERIFY="${SGLANG_QWEN38_LOOP_VERIFY:-$MODEL}"
+                [[ -n "${QWEN38_LOOP_CD:-}" ]] && export SGLANG_QWEN38_LOOP_CD="$QWEN38_LOOP_CD"
+                SPEC_DECODE=0
+            fi
             case "${SPEC_DECODE:-1}" in
                 0) ;;
                 dspark)

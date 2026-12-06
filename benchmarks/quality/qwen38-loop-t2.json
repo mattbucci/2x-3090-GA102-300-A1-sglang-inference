@@ -1,0 +1,218 @@
+{
+  "tag": "qwen38-loop-t2",
+  "timestamp": "2026-12-06 14:06",
+  "max_context": 262144,
+  "thinking": {
+    "results": [
+      {
+        "name": "simple_mc",
+        "tokens": 37,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "reasoning",
+        "tokens": 1042,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "knowledge",
+        "tokens": 36,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "code",
+        "tokens": 87,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "hard_mc",
+        "tokens": 101,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      }
+    ],
+    "think_tags_rate": 0.0,
+    "clean_answer_rate": 1.0,
+    "truncation_rate": 0.0,
+    "avg_tokens": 260.6
+  },
+  "mmlu": {
+    "correct": 52,
+    "total": 57,
+    "accuracy": 0.9122807017543859
+  },
+  "humaneval": {
+    "passed": 29,
+    "total": 30,
+    "pass_rate": 0.9666666666666667
+  },
+  "labbench": {
+    "LitQA2": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "DbQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "SuppQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "TableQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "ProtocolQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "SeqQA": {
+      "correct": 1,
+      "total": 1,
+      "accuracy": 1.0
+    },
+    "CloningScenarios": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "_overall": {
+      "correct": 1,
+      "total": 7,
+      "accuracy": 0.14285714285714285
+    }
+  },
+  "needle": {
+    "results": [
+      {
+        "context": 1024,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 1101,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 69,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "peated \"The quick brown fox jumps over the lazy dog.\" text, I can see one line that stands out:\n\n\"The secret password is: BANANA42.\"\n\nThe password is BANANA42.\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 1101,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 69,
+        "content_tail": "\n\n BANANA42",
+        "reasoning_tail": "ted text \"The quick brown fox jumps over the lazy dog.\", I can see one line that stands out:\n\n\"The secret password is: BANANA42.\"\n\nSo the password is BANANA42.\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 1102,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 71,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "The quick brown fox jumps over the lazy dog.\", I can see embedded in the middle of the text:\n\n\"The secret password is: BANANA42.\"\n\nSo the password is BANANA42.\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 131150,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 77,
+        "content_tail": "\n\n BANANA42",
+        "reasoning_tail": "eated \"The quick brown fox jumps over the lazy dog.\" sentences, there is one line that says:\n\n\"The secret password is: BANANA42.\"\n\nSo the password is BANANA42.\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 131150,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 77,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "rown fox jumps over the lazy dog.\" sentences, there is a line that says \"The secret password is: BANANA42.\"\n\nThe user asks me to answer with just the password.\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 131150,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 74,
+        "content_tail": "\n\n BANANA42",
+        "reasoning_tail": "rown fox jumps over the lazy dog.\" sentences, there is a line that says \"The secret password is: BANANA42.\"\n\nThe user asks me to answer with just the password.\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 250077,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 78,
+        "content_tail": "\n\n BANANA42",
+        "reasoning_tail": "\"The quick brown fox jumps over the lazy dog.\" sentences, there is one line that stands out:\n\n\"The secret password is: BANANA42.\"\n\nSo the password is BANANA42.\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 250077,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 78,
+        "content_tail": "\n\n BANANA42",
+        "reasoning_tail": "epeated \"The quick brown fox jumps over the lazy dog.\" sentences, there is a line that says:\n\n\"The secret password is: BANANA42.\"\n\nSo the password is BANANA42.\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 250077,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 78,
+        "content_tail": "\n\n BANANA42",
+        "reasoning_tail": "epeated \"The quick brown fox jumps over the lazy dog.\" sentences, there is a line that says:\n\n\"The secret password is: BANANA42.\"\n\nSo the password is BANANA42.\n"
+      }
+    ],
+    "score": 1.0
+  }
+}

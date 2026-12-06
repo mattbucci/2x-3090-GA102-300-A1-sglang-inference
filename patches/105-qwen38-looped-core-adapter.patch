@@ -1,0 +1,1004 @@
+diff --git a/python/sglang/srt/configs/qwen3_5.py b/python/sglang/srt/configs/qwen3_5.py
+index 98de12f7ef..31821329d1 100644
+--- a/python/sglang/srt/configs/qwen3_5.py
++++ b/python/sglang/srt/configs/qwen3_5.py
+@@ -33,6 +33,14 @@ class Qwen3_5TextConfig(Qwen3NextConfig):
+         # Keep both names for compatibility with model code paths that read either.
+         self.rope_parameters = rope_parameters or self.rope_scaling
+ 
++        # [3090 105] looped Qwen3.8 (models/qwen3_5_loop.py): the extra core passes are layers past the
++        # stock stack, so the KV pool and the DeltaNet state pool count them.
++        from sglang.srt.models import qwen3_5_loop
++
++        if qwen3_5_loop.applies(self.num_hidden_layers, self.hidden_size, self.model_type):
++            self.loop_base_layers = self.num_hidden_layers
++            self.num_hidden_layers = qwen3_5_loop.total_layers()
++
+ 
+ class Qwen3_5Config(PretrainedConfig):
+     r"""
+diff --git a/python/sglang/srt/model_loader/loader.py b/python/sglang/srt/model_loader/loader.py
+index c25ce349ab..ccf86958c0 100644
+--- a/python/sglang/srt/model_loader/loader.py
++++ b/python/sglang/srt/model_loader/loader.py
+@@ -1126,6 +1126,11 @@ class DefaultModelLoader(BaseModelLoader):
+             with device_loading_context(module, target_device):
+                 quant_method.process_weights_after_loading(module)
+         finalize_gfx115_weight_padding(model)
++        # [3090 105] looped Qwen3.8: the extra passes drop their copies of the core weights here, after the
++        # quantization methods have finished with them and before the KV pool is sized.
++        hook = getattr(model, "after_quant_postprocess", None)
++        if hook is not None:
++            hook()
+ 
+     @staticmethod
+     def restore_weights_before_loading(model, target_device):
+diff --git a/python/sglang/srt/models/qwen2_moe.py b/python/sglang/srt/models/qwen2_moe.py
+index fd1b8f7f7c..9aa956f629 100644
+--- a/python/sglang/srt/models/qwen2_moe.py
++++ b/python/sglang/srt/models/qwen2_moe.py
+@@ -185,6 +185,8 @@ def can_fuse_shared_expert(
+ 
+ 
+ class Qwen2MoeMLP(nn.Module):
++    _loop_lora = None
++
+     def __init__(
+         self,
+         hidden_size: int,
+@@ -234,6 +236,14 @@ class Qwen2MoeMLP(nn.Module):
+         x,
+     ):
+         gate_up, _ = self.gate_up_proj(x)
++        lora = self._loop_lora
++        if lora is not None:
++            # [3090 105] looped Qwen3.8: low-rank deltas on up_proj and down_proj. This branch stays ahead of
++            # every fused activation / quant epilogue below: the down_proj delta reads the activation.
++            gate_up = lora.add_col("gate_up_proj", gate_up, x)
++            act = self.act_fn(gate_up)
++            x, _ = self.down_proj(act)
++            return lora.add_row("down_proj", x, act)
+         if can_run_silu_fp4_quant_fusion(self, gate_up):
+             x, _ = self.down_proj(silu_and_mul_fp4_quant(self, gate_up))
+             return x
+diff --git a/python/sglang/srt/models/qwen3_5.py b/python/sglang/srt/models/qwen3_5.py
+index 22f7040a00..bc05e33d3b 100644
+--- a/python/sglang/srt/models/qwen3_5.py
++++ b/python/sglang/srt/models/qwen3_5.py
+@@ -67,6 +67,7 @@ from sglang.srt.layers.layer_boundary import (
+ 
+ # Layers - Attention
+ from sglang.srt.layers.layer_boundary.residual import batch as residual_batch
++from sglang.srt.models import qwen3_5_loop
+ 
+ # Layers - Others
+ from sglang.srt.layers.layer_boundary.residual.add_norm import (
+@@ -340,6 +341,8 @@ if _is_npu:
+ 
+ 
+ class Qwen3_5GatedDeltaNet(nn.Module):
++    _loop_lora = None
++
+     def __init__(
+         self,
+         config: Qwen3_5TextConfig,
+@@ -998,6 +1001,14 @@ class Qwen3_5GatedDeltaNet(nn.Module):
+         projected_states_qkvz, projected_states_ba = self._forward_input_proj(
+             hidden_states
+         )
++        # [3090 105] looped Qwen3.8: every input-projection route of _forward_input_proj (separate GEMMs,
++        # alt-stream, packed, W4A8 prefill inside the AWQ linear) returns here, and every consumer below
++        # (fused decode projection/Conv1D unpack, strided prefill views, plain split) reads these two tensors.
++        lora = self._loop_lora
++        if lora is not None:
++            x_in = hidden_states[0] if isinstance(hidden_states, tuple) else hidden_states
++            projected_states_qkvz = lora.add_col("in_proj_qkvz", projected_states_qkvz, x_in)
++            projected_states_ba = lora.add_col("in_proj_ba", projected_states_ba, x_in)
+ 
+         use_strided_prefill_z = False
+         packed_verify = False
+@@ -1093,7 +1104,12 @@ class Qwen3_5GatedDeltaNet(nn.Module):
+             core_attn_out = core_attn_out_pad
+ 
+         nv = self.num_v_heads // self.attn_tp_size
+-        if not use_strided_prefill_z and _fp8_tuple_input(self.out_proj, len(z) // nv):
++        # [3090 105] the out_proj delta reads the normed BF16 activation, which the fused norm+quant path drops.
++        if (
++            lora is None
++            and not use_strided_prefill_z
++            and _fp8_tuple_input(self.out_proj, len(z) // nv)
++        ):
+             fp8, _, _ = _layer_norm_fwd(
+                 core_attn_out,
+                 self.norm.weight,
+@@ -1114,6 +1130,8 @@ class Qwen3_5GatedDeltaNet(nn.Module):
+         )
+ 
+         output, _ = self.out_proj(core_attn_out)
++        if lora is not None:
++            output = lora.add_row("out_proj", output, core_attn_out)
+         return output
+ 
+ 
+@@ -1262,6 +1280,8 @@ class Qwen3_5AttentionDecoderLayer(nn.Module):
+ 
+     stage_facts = staticmethod(_qwen3_5_stage_facts)
+ 
++    _loop_lora = None
++
+     def __init__(
+         self,
+         config: Qwen3_5TextConfig,
+@@ -1412,6 +1432,9 @@ class Qwen3_5AttentionDecoderLayer(nn.Module):
+         # Standard attention layers benefit from a fused quant epilogue only
+         # when qkv_proj can consume the returned quantized tuple.
+         accepts_fp8_input = _linear_accepts_fp8_tuple(self.qkv_proj)
++        if getattr(config, "loop_base_layers", None) and qwen3_5_loop.lora_layer(layer_id):
++            # [3090 105] the LoRA delta of qkv_proj reads the unquantized input.
++            accepts_fp8_input = False
+         boundary_fusions = _layer_fusions(config, is_nextn)
+         # A subclass that brings its own residual builds the stages itself.
+         if build_stages:
+@@ -1464,9 +1487,20 @@ class Qwen3_5AttentionDecoderLayer(nn.Module):
+         k = k_by_head.view(k.shape)
+         return q, k
+ 
++    def _project_qkv(self, hidden_states):
++        """qkv_proj for every prepare path (CUDA fused, native, fused gate, NPU).
++
++        [3090 105] looped Qwen3.8: the low-rank q/k/v deltas are added here so no path can project without them.
++        """
++        qkv, _ = self.qkv_proj(hidden_states)
++        lora = self._loop_lora
++        if lora is not None:
++            qkv = lora.add_col("qkv_proj", qkv, hidden_states)
++        return qkv
++
+     def forward_prepare_cuda_fused(self, positions, hidden_states):
+         """Fused QK GemmaRMSNorm + NeoX RoPE + gate deinterleave."""
+-        qkv, _ = self.qkv_proj(hidden_states)
++        qkv = self._project_qkv(hidden_states)
+         if self.attn_output_gate:
+             q_gate, k, v = qkv.split(
+                 [self.q_size * 2, self.kv_size, self.kv_size], dim=-1
+@@ -1499,7 +1533,7 @@ class Qwen3_5AttentionDecoderLayer(nn.Module):
+             hidden_states = _select_fused_ar_input_for_linear(
+                 hidden_states, self.qkv_proj
+             )
+-        qkv, _ = self.qkv_proj(hidden_states)
++        qkv = self._project_qkv(hidden_states)
+         if self.attn_output_gate:
+             q_gate, k, v = qkv.split(
+                 [self.q_size * 2, self.kv_size, self.kv_size], dim=-1
+@@ -1522,7 +1556,7 @@ class Qwen3_5AttentionDecoderLayer(nn.Module):
+             hidden_states = _select_fused_ar_input_for_linear(
+                 hidden_states, self.qkv_proj
+             )
+-        qkv, _ = self.qkv_proj(hidden_states)
++        qkv = self._project_qkv(hidden_states)
+         if self.attn_output_gate:
+             q_gate, k, v = qkv.split(
+                 [self.q_size * 2, self.kv_size, self.kv_size], dim=-1
+@@ -1553,7 +1587,7 @@ class Qwen3_5AttentionDecoderLayer(nn.Module):
+         if not getattr(rotary_emb, "mrope_section", None):
+             return self.forward_prepare_native(positions, hidden_states)
+ 
+-        qkv, _ = self.qkv_proj(hidden_states)
++        qkv = self._project_qkv(hidden_states)
+         if positions.ndim == 1:
+             positions = positions.expand(3, -1)
+         cos_sin = rotary_emb.cos_sin_cache[positions].to(qkv)
+@@ -1574,7 +1608,7 @@ class Qwen3_5AttentionDecoderLayer(nn.Module):
+         return q, k, v, gate if self.attn_output_gate else None
+ 
+     def forward_prepare_npu(self, positions, hidden_states, forward_batch):
+-        qkv, _ = self.qkv_proj(hidden_states)
++        qkv = self._project_qkv(hidden_states)
+         if self.refreshes_rope_cos_sin:
+             self.rotary_emb.get_cos_sin_with_position(positions)
+ 
+@@ -1637,7 +1671,10 @@ class Qwen3_5AttentionDecoderLayer(nn.Module):
+         attn_output = self.attn(q, k, v, forward_batch)
+ 
+         if self.attn_output_gate:
+-            if _fp8_tuple_input(self.o_proj, attn_output.shape[0]):
++            # [3090 105] the o_proj delta reads the gated BF16 activation, not a quantized tuple.
++            if self._loop_lora is None and _fp8_tuple_input(
++                self.o_proj, attn_output.shape[0]
++            ):
+                 attn_output = fused_sigmoid_mul(attn_output, gate, quant=True)
+             elif not _is_npu:
+                 attn_output = fused_sigmoid_mul(attn_output, gate, inplace=True)
+@@ -1646,6 +1683,8 @@ class Qwen3_5AttentionDecoderLayer(nn.Module):
+                 attn_output = npu_fused_sigmoid_mul(attn_output, gate_val.contiguous())
+ 
+         output, _ = self.o_proj(attn_output)
++        if self._loop_lora is not None:
++            output = self._loop_lora.add_row("o_proj", output, attn_output)
+         return output
+ 
+     def forward(
+@@ -1872,6 +1911,16 @@ class Qwen3_5ForCausalLM(nn.Module):
+         else:
+             self.norm = PPMissingLayer()
+ 
++        # [3090 105] looped Qwen3.8 (opt-in, SGLANG_QWEN38_LOOP_PASSES): the target only, never a draft.
++        self.loop = None
++        if getattr(config, "loop_base_layers", None) and not is_nextn:
++            if self.pp_group.world_size != 1:
++                raise RuntimeError("the Qwen3.8 loop needs PP=1")
++            if self.flashinfer_mnnvl_cutedsl_fusion is not None:
++                raise RuntimeError("the Qwen3.8 loop does not run under the CuTe DSL fusion")
++            self.loop = qwen3_5_loop.LoopAdapters(
++                qwen3_5_loop.passes() - 1, config.hidden_size
++            )
+         self.layers_to_capture = []
+ 
+     def _build_embed_tokens(self, config: Qwen3_5TextConfig) -> nn.Module:
+@@ -1962,8 +2011,21 @@ class Qwen3_5ForCausalLM(nn.Module):
+             )
+ 
+         aux_hidden_states = AuxHiddenStateList()
++        if self.loop is not None:
++            # [3090 105] looped Qwen3.8: the driver runs every layer (captures and deepstack included).
++            hidden_states = qwen3_5_loop.run(
++                self,
++                hidden_states,
++                positions,
++                forward_batch,
++                residual_batch,
++                aux_hidden_states=aux_hidden_states,
++                input_deepstack_embeds=input_deepstack_embeds,
++            )
+         # Pass through decoder layers
+-        for layer_idx in range(self.start_layer, self.end_layer):
++        for layer_idx in range(
++            self.start_layer, self.end_layer if self.loop is None else self.start_layer
++        ):
+             layer = self.layers[layer_idx]
+             with get_global_expert_distribution_recorder().with_current_layer(
+                 layer_idx
+@@ -2008,6 +2070,7 @@ class Qwen3_5ForCausalLM(nn.Module):
+ 
+     def load_weights(self, weights: Iterable[Tuple[str, torch.Tensor]]):
+         weights = QWEN3_5_KV_SCALE_MAPPER.apply(weights)
++        weights = qwen3_5_loop.expand_for(self, weights)
+         stacked_params_mapping = [
+             # (param_name, shard_name, shard_id)
+             ("qkv_proj", "q_proj", "q"),
+@@ -2081,8 +2144,13 @@ class Qwen3_5ForCausalLM(nn.Module):
+                 weight_loader = getattr(param, "weight_loader", default_weight_loader)
+                 weight_loader(param, loaded_weight)
+             loaded_params.add(name)
++        qwen3_5_loop.finish_load(self)
+         return loaded_params
+ 
++    def after_quant_postprocess(self) -> None:
++        # Reached only when this class is the served model (the loader calls the top-level model).
++        qwen3_5_loop.after_quant_postprocess(self)
++
+     @classmethod
+     def get_model_config_for_expert_location(cls, config):
+         return ModelConfigForExpertLocation(
+@@ -2443,6 +2511,9 @@ class Qwen3_5ForConditionalGeneration(Qwen3VLForConditionalGeneration):
+                     JointSchemaHead(**joint_head_config), lambda: self.lm_head.weight
+                 )
+ 
++    def after_quant_postprocess(self) -> None:
++        qwen3_5_loop.after_quant_postprocess(self.model)
++
+     def get_hidden_dim(self, module_name: str, layer_idx: int):
+         return self.model.get_hidden_dim(module_name, layer_idx)
+ 
+@@ -2483,6 +2554,7 @@ class Qwen3_5ForConditionalGeneration(Qwen3VLForConditionalGeneration):
+ 
+     def load_weights(self, weights: Iterable[Tuple[str, torch.Tensor]]):
+         weights = QWEN3_5_KV_SCALE_MAPPER.apply(weights)
++        weights = qwen3_5_loop.expand_for(self.model, weights)
+         stacked_params_mapping = [
+             # (param_name, shard_name, shard_id)
+             ("qkv_proj", "q_proj", "q"),
+@@ -2628,6 +2700,7 @@ class Qwen3_5ForConditionalGeneration(Qwen3VLForConditionalGeneration):
+                     )
+                     weight_loader(param_lm_head, loaded_weight)
+             loaded_params.add(name)
++        qwen3_5_loop.finish_load(self.model)
+         if bare_backbone and self.pp_group.is_last_rank:
+             self._load_decision_readout()
+             loaded_params.add("lm_head.weight")
+diff --git a/python/sglang/srt/models/qwen3_5_loop.py b/python/sglang/srt/models/qwen3_5_loop.py
+new file mode 100644
+index 0000000000..939a6c7358
+--- /dev/null
++++ b/python/sglang/srt/models/qwen3_5_loop.py
+@@ -0,0 +1,690 @@
++"""Looped Qwen3.8-27B (opt-in): a recurrent core from a frozen checkpoint plus a small adapter.
++
++[3090 105] Port of R9700 patch 154, itself a port of the gated-workspace loop of github.com/jasontitus/loopedqwen
++(MIT, vllm_looped_qwen38/). Layers CORE_START..CORE_END-1 of the stock model run once as pass 0; every further pass
++runs them again with its own KV and DeltaNet state, a workspace entry ahead of the pass, a low-rank cross-pass mixer
++ahead of each layer and rank-16 LoRA on the projections. The first coda_lora_layers layers after the core carry
++LoRA too.
++
++The extra passes are ordinary layers with ids past the stock stack (64 + 16 (p - 1) + i reads the weights of layer
++24 + i), so the KV pool, the DeltaNet state pool and the hybrid cache size themselves from the config.
++
++  SGLANG_QWEN38_LOOP_PASSES=T        2..8 turns the loop on (the adapter was trained to T_max 4)
++  SGLANG_QWEN38_LOOP_CKPT=<file>     the adapter .safetensors; its .json sidecar carries loop_config
++  SGLANG_QWEN38_LOOP_CD=w            LoopCD-Hidden ahead of the coda, on every row (_CD_REF=prev|first, _CD_RMS=1|0)
++  SGLANG_QWEN38_LOOP_DEBUG=skip_passes   the plumbing without the extra passes and without LoRA (stock outputs)
++  SGLANG_QWEN38_LOOP_VERIFY=<dir>    check each rank's shard of the LoRA-carrying projections against a checkpoint
++
++LoRA is an additive side path around the projection modules (LayerLora.add_col / add_row at the call sites in
++qwen3_5.py and qwen2_moe.py), so whatever kernel a projection takes (Marlin W4A16, the W4A8 prefill GEMM, a packed
++BF16 GEMM) the delta is computed from the same unquantized input and added to its output.
++"""
++
++import json
++import logging
++import os
++import re
++from typing import Dict, List, Optional, Tuple
++
++import torch
++
++logger = logging.getLogger(__name__)
++
++BASE_LAYERS = 64
++CORE_START = 24
++CORE_END = 40
++CORE = CORE_END - CORE_START
++HIDDEN = 5120
++ENV = "SGLANG_QWEN38_LOOP_"
++# Rows per slice of the fp32 entry / mixer math: an 8192-row prefill chunk would otherwise hold several
++# [rows, 5120] and one [rows, 10240] fp32 temporaries at once.
++ROW_CHUNK = 2048
++# Tensors smaller than this stay per layer (norm weights, biases, the Marlin workspace).
++SHARE_MIN_NUMEL = 1 << 16
++
++
++def passes() -> int:
++    try:
++        t = int(os.environ.get(ENV + "PASSES", "1"))
++    except ValueError:
++        t = 1
++    return t if 2 <= t <= 8 else 1
++
++
++def applies(num_hidden_layers: int, hidden_size: int, model_type: str = "qwen3_5_text") -> bool:
++    return (
++        passes() > 1
++        and num_hidden_layers == BASE_LAYERS
++        and hidden_size == HIDDEN
++        and model_type == "qwen3_5_text"
++    )
++
++
++def total_layers() -> int:
++    return BASE_LAYERS + CORE * (passes() - 1)
++
++
++def virtual_id(p: int, i: int) -> int:
++    """Layer id of core step i in pass p (p >= 1)."""
++    return BASE_LAYERS + CORE * (p - 1) + i
++
++
++def source_layer(layer_id: int) -> int:
++    """The stock layer whose weights layer_id holds."""
++    if layer_id < BASE_LAYERS:
++        return layer_id
++    return CORE_START + (layer_id - BASE_LAYERS) % CORE
++
++
++def lora_layer(layer_id: int, coda_lora_layers: int = 12) -> bool:
++    return layer_id >= BASE_LAYERS or CORE_END <= layer_id < CORE_END + coda_lora_layers
++
++
++_LAYER_RE = re.compile(r"(\.layers\.)(\d+)(\.)")
++
++
++def expand_weights(weights, extra_passes: int):
++    """Yield every checkpoint tensor, and each core-layer tensor again under its virtual layer names."""
++    for name, tensor in weights:
++        yield name, tensor
++        m = _LAYER_RE.search(name)
++        if m is None or "visual" in name or "mtp" in name:
++            continue
++        lid = int(m.group(2))
++        if CORE_START <= lid < CORE_END:
++            for p in range(1, extra_passes + 1):
++                vid = virtual_id(p, lid - CORE_START)
++                yield name[: m.start(2)] + str(vid) + name[m.end(2) :], tensor
++
++
++def expand_for(backbone, weights):
++    """load_weights hook: the weight stream of a looped backbone, or the stream as it is."""
++    loop = getattr(backbone, "loop", None)
++    if loop is None or loop.extra <= 0:
++        return weights
++    return expand_weights(weights, loop.extra)
++
++
++def finish_load(backbone) -> None:
++    """load_weights hook: build the adapter once the stock weights are in (dtype and device of the model)."""
++    loop = getattr(backbone, "loop", None)
++    if loop is not None and not loop.loaded:
++        ref = backbone.norm.weight
++        loop.load(backbone, ref.device, ref.dtype)
++
++
++def after_quant_postprocess(backbone) -> None:
++    """Loader hook, after every quantization method repacked its weights and before the KV pool is sized."""
++    loop = getattr(backbone, "loop", None)
++    if loop is not None and loop.extra > 0:
++        share_core_weights(backbone, loop.extra)
++        if loop.verify_dir and not loop.identity:
++            _verify_shards(backbone, loop.lora_layer_ids, loop.verify_dir)
++
++
++def _rms_norm(x, weight, eps=1e-5):
++    return x * torch.rsqrt(torch.mean(x * x, dim=-1, keepdim=True) + eps) * weight
++
++
++def _rms_match(src, ref, eps=1e-6):
++    s = torch.sqrt(torch.mean(src * src, dim=-1, keepdim=True) + eps)
++    r = torch.sqrt(torch.mean(ref * ref, dim=-1, keepdim=True) + eps)
++    return src * (r / s)
++
++
++class LayerLora:
++    """Low-rank deltas of one layer, already cut to this rank's shard of each projection.
++
++    col: name -> list of (start, end, a_t [in, r], b_t [r, end - start]); the delta is added to columns
++    start..end of the projection's local output. row: name -> (a_t [in_local, r], b_t [r, out]).
++    """
++
++    def __init__(self):
++        self.col: Dict[str, List[Tuple[int, int, torch.Tensor, torch.Tensor]]] = {}
++        self.row: Dict[str, Tuple[torch.Tensor, torch.Tensor]] = {}
++        # (projection, "col" | "row", local slice, checkpoint weight suffix, checkpoint slice)
++        self.checks: List[tuple] = []
++
++    def add_col(self, name: str, out: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
++        items = self.col.get(name)
++        if not items or out.shape[0] == 0:
++            return out
++        for start, end, a_t, b_t in items:
++            out[:, start:end] += (x @ a_t) @ b_t
++        return out
++
++    def add_row(self, name: str, out: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
++        item = self.row.get(name)
++        if item is None or out.shape[0] == 0:
++            return out
++        return out + (x.reshape(out.shape[0], -1) @ item[0]) @ item[1]
++
++
++def _clamp_slot(idx: int, n_slots: int, max_slot: Optional[int]) -> int:
++    cap = n_slots - 1
++    if max_slot is not None:
++        cap = min(cap, max(0, int(max_slot)))
++    return max(0, min(int(idx), cap))
++
++
++def _fold(tensors, prefix, alpha, p_idx, rem_idx, max_slot=None):
++    """(a_t [in, r], b_t [r, out]) in fp32 with alpha / rank and the pass / remaining-pass gates folded into b."""
++    ka, kb = prefix + ".lora_a", prefix + ".lora_b"
++    if ka not in tensors or kb not in tensors:
++        return None
++    a = tensors[ka].float()  # (r, in)
++    b = tensors[kb].float()  # (out, r)
++    rank = a.shape[0]
++    scale = (alpha / rank) if alpha > 0.0 else 1.0
++    gate = torch.ones(rank)
++    kp, kr = prefix + ".pass_delta", prefix + ".rem_delta"
++    if p_idx is not None and rem_idx is not None and kp in tensors and kr in tensors:
++        n = tensors[kp].shape[0]
++        gate = gate + tensors[kp][_clamp_slot(p_idx, n, max_slot)].float()
++        gate = gate + tensors[kr][_clamp_slot(rem_idx, n, max_slot)].float()
++    b = b * (gate * scale).unsqueeze(0)
++    return a.t().contiguous(), b.t().contiguous()  # (in, r), (r, out)
++
++
++def _shard(n: int, rank: int, size: int) -> slice:
++    step = n // size
++    return slice(rank * step, (rank + 1) * step)
++
++
++def build_layer_lora(
++    layer, tensors, prefix, alpha, p_idx, rem_idx, device, dtype, mlp_shard, max_slot=None
++) -> Tuple[LayerLora, int]:
++    """Cut the LoRA pairs of one layer to this rank's shards and attach them. Returns the object and the
++    pair count.
++
++    The index rules are those of the projections' weight loaders: every logical output block of a merged
++    column-parallel projection (q | k | v of in_proj_qkvz, b | a of in_proj_ba, q | k | v of qkv_proj,
++    gate | up of gate_up_proj) keeps the contiguous slice rank * (n / size) .. (rank + 1) * (n / size) of its
++    own rows, and a row-parallel projection (out_proj, o_proj, down_proj) the same slice of its input columns.
++    mlp_shard is the (rank, size) of the MLP's group ("tp"); the attention projections read theirs off the layer.
++    """
++    lo = LayerLora()
++    n = 0
++
++    def put(t):
++        return t.to(device=device, dtype=dtype)
++
++    def col(name, key, start, end, rows: slice):
++        nonlocal n
++        pair = _fold(tensors, prefix + "." + key, alpha, p_idx, rem_idx, max_slot)
++        if pair is None:
++            return
++        a_t, b_t = pair
++        b_local = b_t[:, rows]
++        if b_local.shape[1] != end - start:
++            raise RuntimeError(f"Qwen3.8 loop: {prefix}.{key} shard {tuple(b_local.shape)} != columns {start}..{end}")
++        lo.col.setdefault(name, []).append((start, end, put(a_t), put(b_local)))
++        lo.checks.append((name, "col", slice(start, end), key, rows))
++        n += 1
++
++    def row(name, key, cols: slice):
++        nonlocal n
++        pair = _fold(tensors, prefix + "." + key, alpha, p_idx, rem_idx, max_slot)
++        if pair is None:
++            return
++        a_t, b_t = pair
++        lo.row[name] = (put(a_t[cols]), put(b_t))
++        lo.checks.append((name, "row", slice(None), key, cols))
++        n += 1
++
++    la = getattr(layer, "linear_attn", None)
++    if la is not None:
++        r, s = la.attn_tp_rank, la.attn_tp_size
++        k, v, nv = la.key_dim, la.value_dim, la.num_v_heads
++        k_tp, v_tp, nv_tp = k // s, v // s, nv // s
++        pair = _fold(tensors, prefix + ".linear_attn.in_proj_qkv", alpha, p_idx, rem_idx, max_slot)
++        if pair is not None:
++            a_t, b_t = pair  # b_t (r, 2k + v) in the order q, k, v; z (the rest of in_proj_qkvz) has no LoRA
++            if b_t.shape[1] != 2 * k + v:
++                raise RuntimeError(f"Qwen3.8 loop: {prefix} in_proj_qkv LoRA width {b_t.shape[1]} != {2 * k + v}")
++            parts = [
++                b_t[:, 0:k][:, _shard(k, r, s)],
++                b_t[:, k : 2 * k][:, _shard(k, r, s)],
++                b_t[:, 2 * k : 2 * k + v][:, _shard(v, r, s)],
++            ]
++            lo.col["in_proj_qkvz"] = [(0, 2 * k_tp + v_tp, put(a_t), put(torch.cat(parts, dim=1)))]
++            for lo_s, base, size in ((0, 0, k), (k_tp, k, k), (2 * k_tp, 2 * k, v)):
++                sh = _shard(size, r, s)
++                lo.checks.append(
++                    ("in_proj_qkvz", "col", slice(lo_s, lo_s + size // s), "linear_attn.in_proj_qkv",
++                     slice(base + sh.start, base + sh.stop))
++                )
++            n += 1
++        col("in_proj_ba", "linear_attn.in_proj_b", 0, nv_tp, _shard(nv, r, s))
++        col("in_proj_ba", "linear_attn.in_proj_a", nv_tp, 2 * nv_tp, _shard(nv, r, s))
++        row("out_proj", "linear_attn.out_proj", _shard(v, r, s))
++    else:
++        r, s = layer.attn_tp_rank, layer.attn_tp_size
++        kr, ks = layer.kv_tp_rank, layer.kv_tp_size
++        q_full = layer.total_num_heads * layer.head_dim * (2 if layer.attn_output_gate else 1)
++        kv_full = layer.total_num_kv_heads * layer.head_dim
++        if layer.total_num_kv_heads < ks:
++            raise RuntimeError("Qwen3.8 loop: KV heads replicated across ranks are not ported")
++        q_loc = q_full // s
++        kv_loc = layer.kv_size
++        col("qkv_proj", "self_attn.q_proj", 0, q_loc, _shard(q_full, r, s))
++        col("qkv_proj", "self_attn.k_proj", q_loc, q_loc + kv_loc, _shard(kv_full, kr, ks))
++        col("qkv_proj", "self_attn.v_proj", q_loc + kv_loc, q_loc + 2 * kv_loc, _shard(kv_full, kr, ks))
++        row("o_proj", "self_attn.o_proj", _shard(layer.total_num_heads * layer.head_dim, r, s))
++
++    r, s = mlp_shard
++    inter = layer.config.intermediate_size
++    i_tp = inter // s
++    col("gate_up_proj", "mlp.up_proj", i_tp, 2 * i_tp, _shard(inter, r, s))
++    row("down_proj", "mlp.down_proj", _shard(inter, r, s))
++    # The MLP and the GDN block read their own entries under the same object.
++    layer.mlp._loop_lora = lo
++    if la is not None:
++        la._loop_lora = lo
++    layer._loop_lora = lo
++    return lo, n
++
++
++def _owner(layer, name: str):
++    if name.startswith("in_proj") or name == "out_proj":
++        return layer.linear_attn
++    if name in ("gate_up_proj", "down_proj"):
++        return layer.mlp
++    return layer
++
++
++def _same_bytes(a: torch.Tensor, b: torch.Tensor) -> bool:
++    if a.shape != b.shape or a.dtype != b.dtype:
++        return False
++    if a.is_floating_point() and a.element_size() in (2, 4, 8):
++        as_int = {2: torch.int16, 4: torch.int32, 8: torch.int64}[a.element_size()]
++        a, b = a.contiguous().view(as_int), b.contiguous().view(as_int)
++    return bool(torch.equal(a, b))
++
++
++def _verify_shards(model, layer_ids, model_dir: str) -> None:
++    """Compare this rank's shard of every LoRA-carrying projection with the checkpoint slice the LoRA
++    factors were cut by. The stock weights and the LoRA factors use the same index rule, so equal bytes here
++    mean the deltas land on the rows they were trained for.
++
++    An unquantized projection compares its weight (cast to the served dtype, as the loader did). A packed
++    INT4 projection has no comparable weight after the Marlin repack: when the W4A8 prefill prep kept its
++    logical per-group scales (patch 071, w4a8_scales [K / group, N_local]) those are compared with the
++    checkpoint's `.scales` by the same rule; otherwise the projection is reported as skipped.
++    Point the directory at the checkpoint the server loaded.
++    """
++    import glob
++
++    from safetensors import safe_open
++
++    index = {}
++    for f in glob.glob(os.path.join(model_dir, "*.safetensors")):
++        with safe_open(f, "pt") as h:
++            for k in h.keys():
++                index[k] = f
++
++    def read(key):
++        with safe_open(index[key], "pt") as h:
++            return h.get_tensor(key)
++
++    ok = ok_scales = bad = skipped_quant = skipped = 0
++    for lid in layer_ids:
++        layer = model.layers[lid]
++        lo = layer._loop_lora
++        src = source_layer(lid)
++        for name, kind, local, key, ck in lo.checks:
++            proj = getattr(_owner(layer, name), name)
++            stem = f"model.language_model.layers.{src}.{key}"
++            w = proj._parameters.get("weight")
++            plain = type(getattr(proj, "quant_method", None)).__name__ == "UnquantizedLinearMethod"
++            what = "weight"
++            if w is not None and not plain:
++                # A quantization method owns this weight (FP8, online MXFP4): its bytes are not the checkpoint's.
++                skipped_quant += 1
++                continue
++            if w is not None and stem + ".weight" in index:
++                ref = read(stem + ".weight")
++                ref = ref[ck] if kind == "col" else ref[:, ck]
++                mine = (w[local] if kind == "col" else w).detach().cpu()
++            elif w is None:
++                s = proj._parameters.get("w4a8_scales")
++                group = getattr(proj, "w4a8_group", None)
++                if s is None or not group or stem + ".scales" not in index:
++                    skipped_quant += 1
++                    continue
++                what = "scales"
++                ref = read(stem + ".scales")  # [K / group, N]
++                if kind == "col":
++                    ref = ref[:, ck]
++                    mine = s[:, local].detach().cpu()
++                else:
++                    if ck.start % group or ck.stop % group:
++                        skipped_quant += 1
++                        continue
++                    ref = ref[ck.start // group : ck.stop // group]
++                    mine = s.detach().cpu()
++            else:
++                skipped += 1
++                continue
++            if mine.shape != ref.shape or not ref.is_floating_point():
++                skipped += 1
++                continue
++            if _same_bytes(mine, ref.to(mine.dtype)):
++                if what == "weight":
++                    ok += 1
++                else:
++                    ok_scales += 1
++            else:
++                bad += 1
++                logger.error("Qwen3.8 loop shard check: layer %d %s %s differs from %s.%s", lid, name, key, stem, what)
++    logger.info(
++        "Qwen3.8 loop shard check: %d weights equal, %d INT4 scale tables equal, %d differ, "
++        "%d skipped (quantized, nothing comparable), %d skipped (no checkpoint tensor)",
++        ok, ok_scales, bad, skipped_quant, skipped,
++    )
++    if bad:
++        raise RuntimeError("Qwen3.8 loop: LoRA shard layout does not match the loaded weights")
++
++
++@torch.no_grad()
++def share_core_weights(model, extra_passes: int, min_numel: int = SHARE_MIN_NUMEL) -> None:
++    """Point the large tensors of every extra-pass layer at the stock layer they were loaded from.
++
++    Covers registered parameters (packed qweight / scales / qzeros after the Marlin repack, the W4A8 prep's
++    w4a8_scales / w4a8_zeros / w4a8_chan_scale, BF16 weights), registered buffers and plain tensor
++    attributes a quantization method left on the module (a cached dequantized weight). Every tensor is
++    compared byte for byte before it is shared: both copies went through the same deterministic repack.
++    """
++    freed = shared = 0
++    for p in range(1, extra_passes + 1):
++        for i in range(CORE):
++            vid = virtual_id(p, i)
++            vlayer = model.layers[vid]
++            src = model.layers[CORE_START + i]
++            for name, mod in vlayer.named_modules():
++                src_mod = src.get_submodule(name) if name else src
++                plain = {
++                    k: v
++                    for k, v in vars(mod).items()
++                    if isinstance(v, torch.Tensor) and k != "workspace"
++                }
++                for store, src_store in (
++                    (mod._parameters, src_mod._parameters),
++                    (mod._buffers, src_mod._buffers),
++                    (plain, vars(src_mod)),
++                ):
++                    for pname, par in list(store.items()):
++                        if par is None or par.numel() < min_numel:
++                            continue
++                        ref = src_store.get(pname)
++                        if not isinstance(ref, torch.Tensor) or ref is par:
++                            continue
++                        if par.data_ptr() == ref.data_ptr():
++                            continue
++                        if not _same_bytes(ref, par):
++                            raise RuntimeError(
++                                f"Qwen3.8 loop: layer {vid} {name}.{pname} differs from its source layer"
++                            )
++                        freed += par.numel() * par.element_size()
++                        shared += 1
++                        if store is plain:
++                            setattr(mod, pname, ref)
++                        else:
++                            store[pname] = ref
++    import gc
++
++    gc.collect()
++    if torch.cuda.is_available():
++        torch.cuda.empty_cache()
++    logger.info(
++        "Qwen3.8 loop: %d core tensors shared with the stock layers, %.2f GiB released on this rank",
++        shared, freed / 2**30,
++    )
++
++
++def _rows(fn, *xs):
++    """fn over row slices of its 2-D arguments: bounds the fp32 temporaries of a prefill chunk."""
++    n = xs[0].shape[0]
++    if n <= ROW_CHUNK:
++        return fn(*xs)
++    return torch.cat([fn(*(x[s : s + ROW_CHUNK] for x in xs)) for s in range(0, n, ROW_CHUNK)], dim=0)
++
++
++class LoopAdapters(torch.nn.Module):
++    """Workspace entries and cross-pass mixers of every extra pass, folded for a fixed pass count."""
++
++    def __init__(self, extra: int, hidden: int):
++        super().__init__()
++        self.extra = extra
++        self.loaded = False
++        try:
++            self.cd_omega = float(os.environ.get(ENV + "CD", "0") or 0)
++        except ValueError:
++            self.cd_omega = 0.0
++        self.cd_ref = os.environ.get(ENV + "CD_REF", "prev")
++        self.cd_rms = os.environ.get(ENV + "CD_RMS", "1") != "0"
++        self.identity = os.environ.get(ENV + "DEBUG", "") == "skip_passes"
++        self.verify_dir = os.environ.get(ENV + "VERIFY", "")
++        self.entry: List[dict] = []
++        self.mixer: List[List[dict]] = []
++        self.lora_layer_ids: List[int] = []
++
++    @staticmethod
++    def read_config(path: str) -> dict:
++        """The adapter's loop_config, checked against what this port implements."""
++        meta_path = os.path.splitext(path)[0] + ".json"
++        meta = {}
++        if os.path.isfile(meta_path):
++            with open(meta_path) as f:
++                meta = json.load(f)
++        cfg = dict(meta.get("loop_config") or {})
++        if (cfg.get("core_start", CORE_START), cfg.get("core_end", CORE_END)) != (CORE_START, CORE_END):
++            raise ValueError("adapter core range differs from layers 24..39")
++        if cfg.get("mode", "gated_workspace") != "gated_workspace":
++            raise ValueError("only the gated_workspace adapter mode is ported")
++        if cfg.get("delta_rms_match", False):
++            raise ValueError("delta_rms_match adapters (v4 open channel) are not ported")
++        t_max = meta.get("T_max", cfg.get("T_max", cfg.get("t_max")))
++        # The reference clamps the per-pass slots to the last trained one (T_max - 2).
++        cfg["max_slot"] = max(0, int(t_max) - 2) if t_max is not None and int(t_max) >= 2 else None
++        return cfg
++
++    @torch.no_grad()
++    def load_tensors(self, t: dict, cfg: dict, device) -> None:
++        """Fold the workspace entry and the mixers of passes 1..extra (fp32, on device)."""
++        per_pass = bool(cfg.get("per_pass_conditioning", True))
++        max_slot = cfg.get("max_slot")
++        T = self.extra + 1
++
++        def put(x):
++            return x.float().to(device)
++
++        self.entry, self.mixer = [], []
++        for p in range(1, T):
++            p_idx, rem_idx = p - 1, T - 1 - p
++            gs = t["workspace_entry.g_state_base"].float().clone()
++            gm = t["workspace_entry.g_mix_base"].float().clone()
++            if per_pass and "workspace_entry.g_state_pass" in t:
++                ns = t["workspace_entry.g_state_pass"].shape[0]
++                pi, ri = _clamp_slot(p_idx, ns, max_slot), _clamp_slot(rem_idx, ns, max_slot)
++                gs = gs + t["workspace_entry.g_state_pass"][pi].float() + t["workspace_entry.g_state_rem"][ri].float()
++                gm = gm + t["workspace_entry.g_mix_pass"][pi].float() + t["workspace_entry.g_mix_rem"][ri].float()
++            self.entry.append(
++                dict(
++                    norm_s=put(t["workspace_entry.norm_s.weight"]),
++                    norm_a=put(t["workspace_entry.norm_a.weight"]),
++                    a_t=put(t["workspace_entry.entry_a"].float().t().contiguous()),
++                    b_t=put(t["workspace_entry.entry_b"].float().t().contiguous()),
++                    gs=put(torch.tanh(gs)),
++                    gm=put(gm),
++                )
++            )
++            mixers = []
++            for i in range(CORE):
++                pfx = f"core_steps.{i}.mixer."
++                g = t[pfx + "gamma"].float().clone()
++                dk = t[pfx + "delta_kappa"].float().clone()
++                if per_pass and pfx + "gamma_pass" in t:
++                    ns = t[pfx + "gamma_pass"].shape[0]
++                    pi, ri = _clamp_slot(p_idx, ns, max_slot), _clamp_slot(rem_idx, ns, max_slot)
++                    g = g + t[pfx + "gamma_pass"][pi].float() + t[pfx + "gamma_rem"][ri].float()
++                    dk = dk + t[pfx + "dkappa_pass"][pi].float() + t[pfx + "dkappa_rem"][ri].float()
++                mixers.append(
++                    dict(
++                        norm=put(t[pfx + "norm.weight"]),
++                        a_t=put(t[pfx + "mix_a"].float().t().contiguous()),
++                        b_t=put(t[pfx + "mix_b"].float().t().contiguous()),
++                        g=put(g),
++                        dk=put(dk),
++                    )
++                )
++            self.mixer.append(mixers)
++
++    @torch.no_grad()
++    def load(self, model, device, dtype) -> None:
++        from safetensors.torch import load_file
++
++        from sglang.srt.runtime_context import get_parallel
++
++        path = os.environ.get(ENV + "CKPT", "")
++        if not path or not os.path.isfile(path):
++            raise ValueError(f"{ENV}PASSES needs {ENV}CKPT=<adapter.safetensors>")
++        cfg = self.read_config(path)
++        alpha = float(cfg.get("lora_alpha", 32.0))
++        per_pass = bool(cfg.get("per_pass_conditioning", True))
++        coda_layers = int(cfg.get("coda_lora_layers", 12))
++        if coda_layers != 12:
++            # lora_layer() decides at layer construction which layers keep an unquantized input.
++            raise ValueError("only adapters with coda_lora_layers = 12 are ported")
++        max_slot = cfg.get("max_slot")
++        t = load_file(path, device="cpu")
++        T = self.extra + 1
++        if max_slot is not None and T - 2 > max_slot:
++            logger.warning(
++                "Qwen3.8 loop: %d passes exceed the adapter's trained T_max %d; pass slots are clamped to %d",
++                T, max_slot + 2, max_slot,
++            )
++        self.load_tensors(t, cfg, device)
++        mlp_shard = (get_parallel().tp_rank, get_parallel().tp_size)
++        n_lora = 0
++        self.lora_layer_ids = []
++        for p in range(1, T):
++            p_idx, rem_idx = (p - 1, T - 1 - p) if per_pass else (None, None)
++            for i in range(CORE):
++                if self.identity:
++                    continue
++                vid = virtual_id(p, i)
++                _, n = build_layer_lora(
++                    model.layers[vid], t, f"core_steps.{i}.layer", alpha, p_idx, rem_idx, device, dtype,
++                    mlp_shard, max_slot,
++                )
++                n_lora += n
++                self.lora_layer_ids.append(vid)
++        for j in range(0 if self.identity else coda_layers):
++            _, n = build_layer_lora(
++                model.layers[CORE_END + j], t, f"coda.{j}", alpha, None, None, device, dtype, mlp_shard, max_slot
++            )
++            n_lora += n
++            self.lora_layer_ids.append(CORE_END + j)
++        self.loaded = True
++        logger.info(
++            "Qwen3.8 loop active: %d passes over layers %d..%d (%d layers in all), %d LoRA pairs on %d layers of "
++            "this rank (%s), LoopCD-Hidden %s%s",
++            T, CORE_START, CORE_END - 1, total_layers(), n_lora, len(self.lora_layer_ids), str(dtype).replace("torch.", ""),
++            f"strength {self.cd_omega} ref {self.cd_ref} rms_match {int(self.cd_rms)}" if self.cd_omega else "off",
++            ", DEBUG skip_passes: extra passes and LoRA are OFF" if self.identity else "",
++        )
++
++    def _enter(self, e, anchor, s_prev):
++        af, sf = anchor.float(), s_prev.float()
++        ns = _rms_norm(sf, e["norm_s"])
++        na = _rms_norm(af, e["norm_a"])
++        s_hat = _rms_match(ns, af)
++        delta = (torch.cat([ns, na], dim=-1) @ e["a_t"]) @ e["b_t"]
++        return (af + e["gs"] * (s_hat - af) + e["gm"] * delta).to(anchor.dtype)
++
++    def enter(self, p: int, anchor: torch.Tensor, s_prev: torch.Tensor) -> torch.Tensor:
++        e = self.entry[p - 1]
++        return _rows(lambda a, s: self._enter(e, a, s), anchor, s_prev)
++
++    def _mix(self, m, x, m_prev):
++        u = _rms_norm(m_prev.float(), m["norm"])
++        delta = (u @ m["a_t"]) @ m["b_t"]
++        xf = x.float()
++        return (xf + m["dk"] * xf + m["g"] * delta).to(x.dtype)
++
++    def mix(self, p: int, i: int, x: torch.Tensor, m_prev: torch.Tensor) -> torch.Tensor:
++        m = self.mixer[p - 1][i]
++        return _rows(lambda a, b: self._mix(m, a, b), x, m_prev)
++
++    def _contrast(self, m_last, m_ref):
++        mf = m_last.float()
++        h = mf + self.cd_omega * (mf - m_ref.float())
++        if self.cd_rms:
++            h = _rms_match(h, mf)
++        return h.to(m_last.dtype)
++
++    def contrast(self, m_last: torch.Tensor, m_ref: torch.Tensor) -> torch.Tensor:
++        if not self.cd_omega:
++            return m_last
++        return _rows(self._contrast, m_last, m_ref)
++
++
++def run(
++    model,
++    hidden_states,
++    positions,
++    forward_batch,
++    residual_batch,
++    aux_hidden_states=None,
++    input_deepstack_embeds=None,
++):
++    """Layers 0..63 with the core repeated; returns the output of layer 63 for the final norm."""
++    ad: LoopAdapters = model.loop
++    if not ad.loaded:
++        raise RuntimeError("Qwen3.8 loop: the adapter was not loaded (load_weights did not finish)")
++    T = ad.extra + 1
++    deepstack = input_deepstack_embeds is not None and input_deepstack_embeds.numel() > 0
++
++    def layer(idx, h):
++        mod = model.layers[idx]
++        # Draft heads that read target hidden states capture at stock layer ids only.
++        capture = aux_hidden_states if getattr(mod, "_is_layer_to_capture", False) else None
++        h = mod(
++            positions=positions,
++            hidden_states=h,
++            forward_batch=forward_batch,
++            captured_last_layer_outputs=capture,
++        )
++        if deepstack and idx < 3:
++            sep = model.hidden_size * idx
++            h = residual_batch.add_to_output(
++                h, forward_batch, input_deepstack_embeds[:, sep : sep + model.hidden_size]
++            )
++        return h
++
++    for idx in range(0, CORE_START):
++        hidden_states = layer(idx, hidden_states)
++    # The folded value is the stream's residual from here on, which the next stage may write in place.
++    hidden_states = residual_batch.fold(hidden_states, forward_batch)
++    anchor = hidden_states.clone()
++    for idx in range(CORE_START, CORE_END):
++        hidden_states = layer(idx, hidden_states)
++    m0 = residual_batch.fold(hidden_states, forward_batch)
++    m_prev = m0
++    m_pen = m0
++    if not ad.identity:
++        for p in range(1, T):
++            m_pen = m_prev
++            x = ad.enter(p, anchor, m_prev)
++            for i in range(CORE):
++                x = ad.mix(p, i, x, m_prev)
++                h = residual_batch.set_written(x, forward_batch)
++                h = layer(virtual_id(p, i), h)
++                x = residual_batch.fold(h, forward_batch)
++            m_prev = x
++        m_prev = ad.contrast(m_prev, m0 if ad.cd_ref == "first" else m_pen)
++    hidden_states = residual_batch.set_written(m_prev, forward_batch)
++    for idx in range(CORE_END, BASE_LAYERS):
++        hidden_states = layer(idx, hidden_states)
++    return hidden_states
