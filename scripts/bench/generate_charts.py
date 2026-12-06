@@ -318,6 +318,18 @@ def make_concurrency_chart(model_key, meta, results, out_dir):
     print(f"  {path}")
 
 
+def default_draft_curve(preset):
+    """([context], [tok/s]) of the preset's default draft at depth: the <preset>-spec tripwire arm in baselines.json
+    (natural text, cache flushed per point, x = the server's input-token count); None with fewer than two points."""
+    try:
+        arm = json.load(open(os.path.join(BENCH_DIR, "baselines.json"))).get(f"{preset}-spec") or {}
+    except (OSError, ValueError):
+        return None
+    pts = sorted((v["actual_input_tokens"], v["tok_per_sec"]) for v in arm.values()
+                 if v.get("actual_input_tokens") and v.get("tok_per_sec"))
+    return ([x for x, _ in pts], [y for _, y in pts]) if len(pts) >= 2 else None
+
+
 def fleet_groups(members):
     """[(title, [member, ...])] in MODEL_CLASSES order, empty groups dropped; a member is any
     tuple or dict-row whose meta carries `cls`."""
@@ -344,7 +356,7 @@ def fleet_line_style(meta):
     }
 
 
-def _fleet_style_key(fig, quants):
+def _fleet_style_key(fig, quants, drafted=False):
     """Figure legend for the channels that are not a model's identity (only the ones drawn)."""
     from matplotlib.lines import Line2D
     panel = plt.rcParams["axes.facecolor"]
@@ -362,7 +374,10 @@ def _fleet_style_key(fig, quants):
     if "fp4" in quants:
         handles.append(Line2D([], [], color=INK, linewidth=2.0, linestyle=(0, (1, 1.6)),
                               label="dotted line: vendor NVFP4"))
-    fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), fontsize=9.5,
+    if drafted:
+        handles.append(Line2D([], [], color=INK, linewidth=1.1, linestyle=(0, (1, 1.2)), marker="d", markersize=4.5,
+                              label="thin dotted, diamonds: as shipped with the default draft (natural text)"))
+    fig.legend(handles=handles, loc="outside lower center", ncol=min(len(handles), 3), fontsize=9.5,
                frameon=False, handlelength=3.2)
 
 
@@ -384,12 +399,18 @@ def make_combined_context_chart(all_data):
         print("  SKIP all_models_context.png (no fleet data)")
         return
     tallest = max(len(curves) for _, curves in panels)
+    drafted = False
     fig, axes = plt.subplots(
         len(panels), 1, sharex=True, sharey=True, squeeze=False, layout="constrained",
         figsize=(12, max(3.8, 0.27 * tallest + 1.1) * len(panels) + 1.0))
     for ax, (title, curves) in zip(axes[:, 0], panels):
         for _, meta, xs, ys in curves:
             ax.plot(xs, ys, label=meta["label"], **fleet_line_style(meta))
+            draft = default_draft_curve(meta["preset"]) if meta["preset"] in DEFAULT_DRAFT else None
+            if draft:  # as shipped: the preset's default draft on natural text (the sweep is the plain arm)
+                drafted = True
+                ax.plot(*draft, color=meta["color"], linewidth=1.1, linestyle=(0, (1, 1.2)), marker="d",
+                        markersize=4.5, markerfacecolor=meta["color"], markeredgecolor=meta["color"], zorder=4)
         ax.set_xscale("log", base=2)
         ax.set_xlim(*UNIFIED_XLIM)
         ax.xaxis.set_major_formatter(ticker.FuncFormatter(fmt_ctx))
@@ -405,7 +426,7 @@ def make_combined_context_chart(all_data):
     axes[-1, 0].set_xlabel("Context Length")
     fig.suptitle("All Models — Context Length vs Decode Speed (single user, TP=2)",
                  fontsize=13, fontweight="bold")
-    _fleet_style_key(fig, {m[1]["quant"] for m in members})
+    _fleet_style_key(fig, {m[1]["quant"] for m in members}, drafted=drafted)
     path = os.path.join(BENCH_DIR, "all_models_context.png")
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
