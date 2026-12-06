@@ -81,6 +81,8 @@ MODELS = {
     # An 11th MoE curve: no further hue clears the panel's normal-vision contrast floor, so it reuses
     # white (Qwen3.6, a far-away curve) with its own marker and the dotted vendor-FP4 line.
     "inkling2-mini":    _model("inkling2-mini",   "Inkling-2-Mini NVFP4/MXFP8 (looped MoE, hybrid SWA)", "moe", "white", "h", quant="fp4"),
+    # A 12th: green again (Coder-30B falls away from it past 16K) with its own marker; flat to 256K (sparse attention).
+    "qwen4-35b-a3b":    _model("qwen4",           "Qwen4-35B-A3B INT4 (MoE + DeltaNet + sparse attn)", "moe", "green", "8"),
 }
 
 
@@ -525,7 +527,7 @@ def make_specdec_comparison_chart():
 
 # Presets that ship a draft by default: the sweep bars are their plain arm (a random-prompt sweep is not a draft
 # instrument), so the decode chart extends them to the as-shipped speed from the natural-text receipts.
-DEFAULT_DRAFT = {"inkling2-mini": "DSpark", "gemma4-31b": "MTP", "flint": "DFlash2", "qwen36": "MTP-head",
+DEFAULT_DRAFT = {"inkling2-mini": "DSpark", "gemma4-31b": "MTP", "flint": "DFlash2", "qwen36": "MTP-head", "qwen4": "MTP-head",
                  "qwen36-dense": "MTP-head", "qwen36-ream": "MTP-head", "qwen38": "MTP-head", "qwopus38": "MTP-head"}
 
 
