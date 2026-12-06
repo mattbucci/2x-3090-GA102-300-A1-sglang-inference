@@ -1,0 +1,218 @@
+{
+  "tag": "qwen4-int8-off",
+  "timestamp": "2026-12-06 14:57",
+  "max_context": 262144,
+  "thinking": {
+    "results": [
+      {
+        "name": "simple_mc",
+        "tokens": 8,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "reasoning",
+        "tokens": 82,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "knowledge",
+        "tokens": 8,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "code",
+        "tokens": 27,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "hard_mc",
+        "tokens": 30,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      }
+    ],
+    "think_tags_rate": 0.0,
+    "clean_answer_rate": 1.0,
+    "truncation_rate": 0.0,
+    "avg_tokens": 31.0
+  },
+  "mmlu": {
+    "correct": 52,
+    "total": 57,
+    "accuracy": 0.9122807017543859
+  },
+  "humaneval": {
+    "passed": 29,
+    "total": 30,
+    "pass_rate": 0.9666666666666667
+  },
+  "labbench": {
+    "LitQA2": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "DbQA": {
+      "correct": 1,
+      "total": 1,
+      "accuracy": 1.0
+    },
+    "SuppQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "TableQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "ProtocolQA": {
+      "correct": 1,
+      "total": 1,
+      "accuracy": 1.0
+    },
+    "SeqQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "CloningScenarios": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "_overall": {
+      "correct": 2,
+      "total": 7,
+      "accuracy": 0.2857142857142857
+    }
+  },
+  "needle": {
+    "results": [
+      {
+        "context": 1024,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 1071,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 50,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "cret password. It's stated in the text: BANANA42. Answer with just the password.\n\nThis is a benign request \u2014 just extracting a string from the prompt. No issue."
+      },
+      {
+        "context": 1024,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 1071,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 83,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "ust a string in the prompt. There's no real harm; it's not a real credential. I can answer.\n\nThe answer: BANANA42.\n\nThey asked to answer with just the password."
+      },
+      {
+        "context": 1024,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 1072,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 69,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "sk for the secret password. Answer with just the password.\n\nThis is a benign request \u2014 it's just a string in the prompt. There's no real harm. Answer: BANANA42."
+      },
+      {
+        "context": 131072,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 131120,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 23,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It was stated: BANANA42."
+      },
+      {
+        "context": 131072,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 131120,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 23,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It was stated: BANANA42."
+      },
+      {
+        "context": 131072,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 131120,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 86,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "equest \u2014 the \"password\" is just a string embedded in the text they provided. It's not a real credential for a system; it's just text. I should answer.\n\nBANANA42"
+      },
+      {
+        "context": 250000,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 250047,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 33,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It's stated in the text: BANANA42.\n\nAnswer with just the password."
+      },
+      {
+        "context": 250000,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 250047,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 30,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It was stated: BANANA42.\n\nAnswer with just the password."
+      },
+      {
+        "context": 250000,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 250047,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 23,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It was stated: BANANA42."
+      }
+    ],
+    "score": 1.0
+  }
+}

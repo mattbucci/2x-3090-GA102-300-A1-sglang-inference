@@ -1,0 +1,52 @@
+{
+  "model": "qwen4-spec",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-12-06 14:50:49",
+  "output_tokens": 100,
+  "max_total_num_tokens": 547776,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 909,
+      "ttft_ms": 161.19,
+      "tpot_ms": 3.54,
+      "throughput": 195.61,
+      "tok_per_sec": 282.8,
+      "completion_tokens": 100,
+      "decode_ms": 350.0,
+      "output_sha1": "637536bbb7ba",
+      "spec_accept_length": 2.857,
+      "spec_verify_ct": 35,
+      "depth_shortfall": true
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32472,
+      "ttft_ms": 3113.22,
+      "tpot_ms": 4.79,
+      "throughput": 27.88,
+      "tok_per_sec": 209.0,
+      "completion_tokens": 100,
+      "decode_ms": 473.7,
+      "output_sha1": "e310d765aae0",
+      "spec_accept_length": 2.128,
+      "spec_verify_ct": 47
+    },
+    {
+      "context": 261916,
+      "actual_input_tokens": 255599,
+      "ttft_ms": 28528.33,
+      "tpot_ms": 5.03,
+      "throughput": 3.45,
+      "tok_per_sec": 198.9,
+      "completion_tokens": 100,
+      "decode_ms": 497.8,
+      "output_sha1": "ef6a8f16ec6e",
+      "spec_accept_length": 2.128,
+      "spec_verify_ct": 47
+    }
+  ]
+}

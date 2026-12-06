@@ -20,7 +20,7 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 
 ## Results
 
-- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**97** with its default draft), `qwen4` 131 (**180**), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
+- **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**97** with its default draft), `qwen4` 155 (**213**), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
 - **Cold prefill at 131K:** `qwen4` 12.4 s, `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
 - **SWE-bench Lite:** `qwen38` 65.3 %, `qwopus38` 63.3 %, `flint` 60.7 %; scaffolds tie within noise.
 
@@ -117,7 +117,7 @@ tool-use ladder and the 256K reasoning probe with footnotes: [`docs/quality-eval
 | `devstral` | 77.2 % | 80.0 % | ✓ 131K | 1.0 → 132K firm | ~80 % at 178K |
 | `coder-30b-eval` / `coder-reap-25b` | 91.2 / 77.2 % | **96.7 %** | 100 % | 0.4 (~64K agentic ceiling) | — |
 | `nemotron3-omni` | 90.0 % ⁂ | 100 % ⁂ | ✓ 250K | 0.6 → 131K at an 8K budget | — |
-| `qwen4` | 93.3 % ⁂ | 100 % ⁂ | ✓ 250K | 1.0 → 255,924 | **100 %** |
+| `qwen4` | 93.3 % ⁂ | 100 % ⁂ | ✓ 250K | band ([notes](docs/quality-evals.md)) | **100 %** |
 | `qwen3-ream` | 80.7 % | 27.5 % ◊ | ✓ 250K | 148K single-turn only | 100 % at 178K |
 | `inkling2-mini` | 93.0 % | 100 % | ✓ 229K | caps 4/4 (text + image) | 100 % to 255K |
 
@@ -157,7 +157,7 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL), MTP-head draft | 262K | 81 → **58** (draft 144 → **85**) | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |
-| `qwen4` | Qwen4-35B-A3B W4A16 (community INT4-RTN experts, Qwen's FP8 n-gram table) | DeltaNet + sparse attention MoE A3B (256 exp, VL + video), MTP draft | 262K | 133 → **131** (draft 151 → **180**) | [link](https://huggingface.co/Nicolassuez/Qwen4-35B-A3B-W4A16) |
+| `qwen4` | Qwen4-35B-A3B W4A16 (community INT4-RTN experts, Qwen's FP8 n-gram table) | DeltaNet + sparse attention MoE A3B (256 exp, VL + video), MTP draft | 262K | 158 → **155** (draft 228 → **213**) | [link](https://huggingface.co/Nicolassuez/Qwen4-35B-A3B-W4A16) |
 | `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, fp8 KV, DSpark, 32 slots, LoopCD | 262K | 118 → **85** (draft 315 → **112**; 1 slot) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
 
 Every `mattbucci/*-AWQ` is built from the linked upstream BF16 base (GPTQ → CT → native AWQ-Marlin,

@@ -1,0 +1,789 @@
+diff --git a/python/sglang/kernels/ops/gemm/hc_mix_int8.py b/python/sglang/kernels/ops/gemm/hc_mix_int8.py
+new file mode 100644
+index 0000000..6ab3eb5
+--- /dev/null
++++ b/python/sglang/kernels/ops/gemm/hc_mix_int8.py
+@@ -0,0 +1,217 @@
++"""[3090 qwen4-int8] The fused HC low-rank mix of ``hc_mix.py`` over int8 weights.
++
++Same persistent kernel (one CTA per SM, two software grid barriers, counters reset by the last CTA so a captured
++CUDA graph replays from their initial state); the two weight reads are int8 with fp32 scales instead of BF16.
++int8 values are exact in BF16, so the tensor-core dots run on the integers and each scale multiplies the fp32
++accumulator once: ``w_down`` has one scale per (output row, ``HC_DOWN_GROUP`` input columns) -- the kernel's own
++K tile, so a tile's partial sum is scaled before its atomic add -- and ``w_up`` one per output row, applied before
++the sigmoid. A decode step reads 81 of these pairs (8.4 MB each in BF16, 4.2 MB here).
++Opt-in: ``SGLANG_QWEN4_INT8_HC=1`` (models/qwen4_int8.py converts the weights after loading).
++"""
++
++from __future__ import annotations
++
++import torch
++import triton
++import triton.language as tl
++
++from sglang.kernels.arch import current_arch
++from sglang.kernels.ops.gemm.hc_mix import (
++    _FUSED_MIX_MAX_ROWS,
++    _deterministic_inference,
++    _get_counters,
++    _grid_barrier,
++)
++
++# Input columns per w_down scale: the down projection's K tile (BLOCK_K below).
++HC_DOWN_GROUP = 256
++
++
++@triton.jit
++def _hc_mix_persistent_int8_kernel(
++    x_ptr,
++    w_down_ptr,
++    s_down_ptr,
++    w_up_ptr,
++    s_up_ptr,
++    t_raw_ptr,
++    out_ptr,
++    counters_ptr,
++    K,
++    LOWRANK,
++    HS,
++    num_rows,
++    num_ctas,
++    inv_hc,
++    ROWS: tl.constexpr,
++    HC: tl.constexpr,
++    BLOCK_N: tl.constexpr,
++    BLOCK_K: tl.constexpr,
++    BLOCK_J: tl.constexpr,
++    BLOCK_R: tl.constexpr,
++):
++    pid = tl.program_id(0)
++    offs_m = tl.arange(0, ROWS)
++    mask_m = offs_m < num_rows
++
++    zero_span = ROWS * LOWRANK
++    offs_z = tl.arange(0, 256)
++    for z0 in range(pid * 256, zero_span, num_ctas * 256):
++        idx = z0 + offs_z
++        tl.store(t_raw_ptr + idx, 0.0, mask=idx < zero_span)
++    _grid_barrier(counters_ptr + 0, num_ctas)
++
++    offs_k = tl.arange(0, BLOCK_K)
++    offs_n = tl.arange(0, BLOCK_N)
++    n_blocks = tl.cdiv(LOWRANK, BLOCK_N)
++    k_chunks = tl.cdiv(K, BLOCK_K)
++    for tile in range(pid, n_blocks * k_chunks, num_ctas):
++        nb = tile % n_blocks
++        kc = tile // n_blocks
++        n = nb * BLOCK_N + offs_n
++        k = kc * BLOCK_K + offs_k
++        mask_n = n < LOWRANK
++        xt = tl.load(
++            x_ptr + offs_m[:, None] * K + k[None, :],
++            mask=mask_m[:, None],
++            other=0.0,
++        )
++        w = tl.load(
++            w_down_ptr + n[:, None] * K + k[None, :],
++            mask=mask_n[:, None],
++            other=0,
++        )
++        # int8 -> fp32 -> the activation dtype: exact, |q| <= 127
++        w = w.to(tl.float32).to(x_ptr.dtype.element_ty)
++        acc = tl.dot(xt, tl.trans(w))
++        scale = tl.load(s_down_ptr + n * k_chunks + kc, mask=mask_n, other=0.0)
++        acc = acc * scale[None, :]
++        tl.atomic_add(
++            t_raw_ptr + offs_m[:, None] * LOWRANK + n[None, :],
++            acc,
++            mask=mask_n[None, :],
++            sem="relaxed",
++            scope="gpu",
++        )
++    _grid_barrier(counters_ptr + 1, num_ctas)
++
++    offs_j = tl.arange(0, BLOCK_J)
++    offs_r = tl.arange(0, BLOCK_R)
++    offs_g = tl.arange(0, HC)
++    j_blocks = tl.cdiv(HS, BLOCK_J)
++    for jb in range(pid, j_blocks, num_ctas):
++        j = jb * BLOCK_J + offs_j
++        mask_j = j < HS
++        gj = offs_g[:, None] * HS + j[None, :]
++        gj_flat = tl.reshape(gj, (HC * BLOCK_J,))
++        mask_gj = tl.reshape(
++            tl.broadcast_to(mask_j[None, :], (HC, BLOCK_J)), (HC * BLOCK_J,)
++        )
++        acc = tl.zeros((ROWS, HC * BLOCK_J), dtype=tl.float32)
++        for r0 in range(0, LOWRANK, BLOCK_R):
++            r = r0 + offs_r
++            mask_r = r < LOWRANK
++            a = tl.load(
++                t_raw_ptr + offs_m[:, None] * LOWRANK + r[None, :],
++                mask=mask_r[None, :],
++                other=0.0,
++            )
++            a = a * inv_hc
++            t = (a * tl.sigmoid(a)).to(x_ptr.dtype.element_ty)
++            w = tl.load(
++                w_up_ptr + gj_flat[:, None] * LOWRANK + r[None, :],
++                mask=mask_gj[:, None] & mask_r[None, :],
++                other=0,
++            )
++            w = w.to(tl.float32).to(x_ptr.dtype.element_ty)
++            acc = tl.dot(t, tl.trans(w), acc)
++        scale = tl.load(s_up_ptr + gj_flat, mask=mask_gj, other=0.0)
++        acc = acc * scale[None, :]
++        gate = tl.sigmoid(tl.reshape(acc, (ROWS, HC, BLOCK_J)))
++        xg = tl.load(
++            x_ptr
++            + offs_m[:, None, None] * (HC * HS)
++            + offs_g[None, :, None] * HS
++            + j[None, None, :],
++            mask=mask_m[:, None, None] & mask_j[None, None, :],
++            other=0.0,
++        ).to(tl.float32)
++        out = tl.sum(gate * xg, axis=1) * inv_hc
++        tl.store(
++            out_ptr + offs_m[:, None] * HS + j[None, :],
++            out.to(out_ptr.dtype.element_ty),
++            mask=mask_m[:, None] & mask_j[None, :],
++        )
++
++    ticket = tl.atomic_add(counters_ptr + 2, 1, sem="acq_rel", scope="gpu")
++    if ticket == num_ctas - 1:
++        tl.store(counters_ptr + 0, 0)
++        tl.store(counters_ptr + 1, 0)
++        tl.store(counters_ptr + 2, 0)
++
++
++def dequant_hc_weight(q: torch.Tensor, scale: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
++    """The dense [n, k] matrix the kernel's int8 rows stand for; ``scale`` is [n] or [n, k // group]."""
++    n, k = q.shape
++    return (q.float().view(n, scale.numel() // n, -1) * scale.view(n, -1, 1)).view(n, k).to(dtype)
++
++
++def fused_hc_mix_int8_supported(hyper_input_normed: torch.Tensor) -> bool:
++    # Same limits as fused_hc_mix_supported: the down projection accumulates with device-scope atomics.
++    if _deterministic_inference():
++        return False
++    return (
++        hyper_input_normed.is_cuda
++        and hyper_input_normed.dtype in (torch.bfloat16, torch.float16)
++        and hyper_input_normed.dim() == 2
++        and hyper_input_normed.shape[0] <= _FUSED_MIX_MAX_ROWS
++        and hyper_input_normed.shape[1] % 2048 == 0
++        and hyper_input_normed.is_contiguous()
++    )
++
++
++def fused_hc_mix_int8(
++    hyper_input_normed: torch.Tensor,
++    w_down: torch.Tensor,
++    s_down: torch.Tensor,
++    w_up: torch.Tensor,
++    s_up: torch.Tensor,
++    hc: int,
++    hs: int,
++) -> torch.Tensor:
++    """``w_down`` int8 [lowrank, hc * hs] with ``s_down`` fp32 [lowrank, hc * hs // HC_DOWN_GROUP]; ``w_up`` int8
++    [hc * hs, lowrank] with ``s_up`` fp32 [hc * hs]."""
++    rows, k = hyper_input_normed.shape
++    lowrank = w_down.shape[0]
++    assert s_down.shape == (lowrank, k // HC_DOWN_GROUP) and s_up.numel() == k
++    rows_pad = 16
++    device = hyper_input_normed.device
++    num_ctas = current_arch().num_sms
++    t_raw = torch.empty((rows_pad, lowrank), dtype=torch.float32, device=device)
++    out = torch.empty((rows, hs), dtype=hyper_input_normed.dtype, device=device)
++    if rows == 0:
++        return out
++    _hc_mix_persistent_int8_kernel[(num_ctas,)](
++        hyper_input_normed,
++        w_down,
++        s_down,
++        w_up,
++        s_up,
++        t_raw,
++        out,
++        _get_counters(device),
++        k,
++        lowrank,
++        hs,
++        rows,
++        num_ctas,
++        1.0 / hc,
++        ROWS=rows_pad,
++        HC=hc,
++        BLOCK_N=32,
++        BLOCK_K=HC_DOWN_GROUP,
++        BLOCK_J=32,
++        BLOCK_R=64,
++        num_warps=8,
++    )
++    return out
+diff --git a/python/sglang/srt/layers/hyperconnection.py b/python/sglang/srt/layers/hyperconnection.py
+index 096f1fe..e51441c 100644
+--- a/python/sglang/srt/layers/hyperconnection.py
++++ b/python/sglang/srt/layers/hyperconnection.py
+@@ -94,6 +94,10 @@ class GroupedGemmaRMSNorm(nn.Module):
+ 
+ 
+ class GatedResidual(nn.Module):
++    # [3090 qwen4-int8] set by models/qwen4_int8.convert_hc (SGLANG_QWEN4_INT8_HC=1): the mix weights are int8
++    # + fp32 scales (int8_weight / int8_scale) on the two nn.Linear modules, and their dense .weight is empty.
++    _mix_int8 = False
++
+     def __init__(
+         self,
+         config: HyperConnectionConfig,
+@@ -235,6 +239,37 @@ class GatedResidual(nn.Module):
+             )
+         return self._mix_flydsl_ok
+ 
++    def _mix_from_int8(self, hyper_input_normed: torch.Tensor) -> torch.Tensor:
++        """[3090 qwen4-int8] The low-rank mix over int8 weights: the persistent kernel at decode-size batches,
++        the stock compiled chain over a per-call dequantized BF16 pair above them (same quantized weights)."""
++        from sglang.kernels.ops.gemm.hc_mix_int8 import (
++            dequant_hc_weight,
++            fused_hc_mix_int8,
++            fused_hc_mix_int8_supported,
++        )
++
++        down, up = self.input_mix_weight_down, self.input_mix_weight_up
++        if fused_hc_mix_int8_supported(hyper_input_normed):
++            mixed_input = fused_hc_mix_int8(
++                hyper_input_normed,
++                down.int8_weight,
++                down.int8_scale,
++                up.int8_weight,
++                up.int8_scale,
++                self.hc_count,
++                self.hidden_size,
++            )
++        else:
++            dtype = hyper_input_normed.dtype
++            mixed_input = self._mix_compute(
++                hyper_input_normed,
++                dequant_hc_weight(down.int8_weight, down.int8_scale, dtype),
++                dequant_hc_weight(up.int8_weight, up.int8_scale, dtype),
++                self.hc_count,
++                self.hidden_size,
++            )
++        return mixed_input.to(self.params_dtype)
++
+     def mix(
+         self,
+         hyper_input: torch.Tensor,
+@@ -257,7 +292,9 @@ class GatedResidual(nn.Module):
+             hyper_input_normed = self.hc_norm(
+                 hyper_input.unflatten(-1, (self.hc_count, self.hidden_size))
+             ).flatten(-2)
+-        if _is_npu:
++        if self._mix_int8:
++            mixed_input = self._mix_from_int8(hyper_input_normed)
++        elif _is_npu:
+             from sgl_kernel_npu.operators.hyper_conn import hc_mix
+ 
+             mixed_input = hc_mix(
+diff --git a/python/sglang/srt/models/qwen4_exp.py b/python/sglang/srt/models/qwen4_exp.py
+index ef37f7c..a89b716 100644
+--- a/python/sglang/srt/models/qwen4_exp.py
++++ b/python/sglang/srt/models/qwen4_exp.py
+@@ -74,7 +74,7 @@ from sglang.srt.layers.vocab_parallel_embedding import VocabParallelEmbedding
+ from sglang.srt.mem_cache.engram.embedding import HiCacheVocabParallelEmbedding
+ from sglang.srt.mem_cache.ple_state_pool import NGRAM_PART, SHORT_CONV_PART
+ from sglang.srt.model_executor.forward_batch_info import ForwardBatch, PPProxyTensors
+-from sglang.srt.models import qwen4_loop
++from sglang.srt.models import qwen4_int8, qwen4_loop
+ from sglang.srt.model_executor.forward_context import (
+     get_attn_backend,
+     get_req_to_token_pool,
+@@ -2694,6 +2694,9 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
+         self.deepstack_visual_indexes = (
+             self.visual.deepstack_visual_indexes if self.visual is not None else []
+         )
++        # [3090 qwen4-int8] opt-in load-time INT8 Marlin for the big BF16 linears (models/qwen4_int8.py); no-op
++        # unless SGLANG_QWEN4_INT8_LINEARS is set
++        qwen4_int8.install(self, config)
+ 
+     def get_embed_and_head(self):
+         embed = self.model.embed_tokens.weight if self.pp_group.is_first_rank else None
+@@ -2761,6 +2764,9 @@ class Qwen4ExpForConditionalGeneration(Qwen3VLForConditionalGeneration):
+     def after_quant_postprocess(self) -> None:
+         # [3090 qwen4-loop] the extra passes drop their copies of the core weights once the quantization methods
+         # are done with them, before the KV pool is sized
++        # [3090 qwen4-int8] first: the INT8 hyper-connection mixes and the per-rank summary, so the extra passes
++        # share the converted tensors below
++        qwen4_int8.finish(self)
+         loop = getattr(self.model, "loop", None)
+         if loop is not None and loop.extra > 0:
+             qwen4_loop.share_core_weights(self.model, loop.extra)
+diff --git a/python/sglang/srt/models/qwen4_exp_mtp.py b/python/sglang/srt/models/qwen4_exp_mtp.py
+index 42af14c..13765f1 100644
+--- a/python/sglang/srt/models/qwen4_exp_mtp.py
++++ b/python/sglang/srt/models/qwen4_exp_mtp.py
+@@ -17,6 +17,7 @@ from sglang.srt.layers.quantization.base_config import QuantizationConfig
+ from sglang.srt.layers.utils.common import add_prefix
+ from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
+ from sglang.srt.model_executor.forward_batch_info import ForwardBatch
++from sglang.srt.models import qwen4_int8
+ from sglang.srt.models.qwen3_5_mtp import Qwen3_5ForCausalLMMTP
+ from sglang.srt.models.qwen4_exp import Qwen4ExpModel
+ from sglang.srt.runtime_context import get_model, get_parallel
+@@ -70,6 +71,20 @@ class Qwen4ExpForCausalLMMTP(Qwen3_5ForCausalLMMTP):
+             use_attn_tp_group=get_parallel().enable_dp_lm_head,
+         )
+         self.logits_processor = LogitsProcessor(config)
++        # [3090 qwen4-int8] the draft layer's linears follow SGLANG_QWEN4_INT8_LINEARS too; its head stays dense
++        # (the worker points it at the target's head module)
++        qwen4_int8.install(self, config, draft=True)
++
++    def after_quant_postprocess(self) -> None:
++        # [3090 qwen4-int8] the loader's post-quantization hook: INT8 hyper-connection mixes + summary
++        qwen4_int8.finish(self, draft=True)
++
++    def set_embed_and_head(self, embed, head):
++        # [3090 qwen4-int8] an INT8 target head has no dense tensor to hand over (its .weight is empty): keep
++        # this draft's own head until the worker swaps in the target's head module
++        if head is not None and head.numel() == 0:
++            head = None
++        super().set_embed_and_head(embed, head)
+ 
+     def _init_pre_fc_norms(self, config: PretrainedConfig) -> None:
+         self.pre_fc_norm_embedding = GemmaRMSNorm(
+diff --git a/python/sglang/srt/models/qwen4_int8.py b/python/sglang/srt/models/qwen4_int8.py
+new file mode 100644
+index 0000000..d411ab4
+--- /dev/null
++++ b/python/sglang/srt/models/qwen4_int8.py
+@@ -0,0 +1,430 @@
++"""[3090 qwen4-int8] Load-time INT8 for the BF16 matrices that dominate a Qwen4 decode step on sm_8x.
++
++The W4A16 checkpoint quantizes the routed experts only; every other matrix is BF16 and a decode step reads all
++of them once (memory-bound: ~1.9 GB a step and rank at TP=2). Two opt-in levers, both OFF unless their
++environment variable is set, both applied after the checkpoint has loaded:
++
++``SGLANG_QWEN4_INT8_LINEARS=<csv>``  groups ``gdn`` (GDN ``in_proj_qkvz`` + ``out_proj``), ``attn`` (``qkv_proj``
++    + ``o_proj``), ``head`` (``lm_head``), or ``all``; any other token is a module-name suffix. The module's
++    unquantized method is wrapped by :class:`Int8MarlinLinearMethod`: symmetric int8 per output channel (or per
++    ``SGLANG_QWEN4_INT8_GROUP`` = 32 / 64 / 128 input columns), GPTQ pack, ``gptq_marlin_repack(num_bits=8)``,
++    forward through ``apply_gptq_marlin_linear`` (``uint8b128``). The dense tensor is dropped, so decode, verify
++    and prefill all read the same quantized weights. ``in_proj_ba`` (32 rows a rank) stays BF16 and is no longer
++    packed into one GEMM with ``in_proj_qkvz`` (``finalize_fused_in_proj`` only fuses unquantized pairs).
++    ``SGLANG_QWEN4_INT8_HEAD_EXACT`` (default 1) keeps the special-token rows of the head exact in BF16:
++    1 = every id from ``eos_token_id`` up, N > 1 = every id from N up, 0 = none.
++
++``SGLANG_QWEN4_INT8_HC=1``  the hyper-connection low-rank mixes (``input_mix_weight_down`` / ``_up``, replicated
++    on every rank): int8 with fp32 scales (down: per row and 256 input columns, up: per row), read by
++    ``kernels/ops/gemm/hc_mix_int8.py`` at decode-size batches and dequantized per call above them.
++"""
++
++from __future__ import annotations
++
++import logging
++import os
++import re
++from typing import Dict, Optional, Tuple
++
++import torch
++from torch.nn.parameter import Parameter
++
++from sglang.srt.layers.quantization.base_config import LinearMethodBase
++
++logger = logging.getLogger(__name__)
++
++ENV_LINEARS = "SGLANG_QWEN4_INT8_LINEARS"
++ENV_GROUP = "SGLANG_QWEN4_INT8_GROUP"
++ENV_HEAD_EXACT = "SGLANG_QWEN4_INT8_HEAD_EXACT"
++ENV_HC = "SGLANG_QWEN4_INT8_HC"
++
++# SGLang module names (the checkpoint's in_proj_qkv / in_proj_z and q / k / v_proj are loaded merged).
++GROUPS: Dict[str, Tuple[str, ...]] = {
++    "gdn": (r"layers\.\d+\.linear_attn\.in_proj_qkvz$", r"layers\.\d+\.linear_attn\.out_proj$"),
++    "attn": (r"layers\.\d+\.qkv_proj$", r"layers\.\d+\.o_proj$"),
++    "head": (r"^lm_head$",),
++}
++_ALIASES = {
++    "in_proj_qkv": "in_proj_qkvz", "in_proj_z": "in_proj_qkvz",
++    "q_proj": "qkv_proj", "k_proj": "qkv_proj", "v_proj": "qkv_proj",
++}
++_ROW_CHUNK = 16384  # rows quantized at a time: bounds the fp32 scratch of the 124K-row head shard
++_PACK_COLS = 8192
++_MAX_EXACT_ROWS = 4096
++
++
++def linear_spec() -> Dict[str, Tuple[str, ...]]:
++    """tag -> name patterns selected by SGLANG_QWEN4_INT8_LINEARS ({} when unset)."""
++    raw = os.environ.get(ENV_LINEARS, "").strip()
++    if raw.lower() in ("", "0", "none", "off", "false"):
++        return {}
++    spec: Dict[str, Tuple[str, ...]] = {}
++    for tok in (t.strip() for t in raw.split(",")):
++        if not tok:
++            continue
++        if tok.lower() in ("all", "1", "true"):
++            spec.update(GROUPS)
++        elif tok.lower() in GROUPS:
++            spec[tok.lower()] = GROUPS[tok.lower()]
++        else:
++            suffix = _ALIASES.get(tok.lstrip("."), tok.lstrip("."))
++            spec[suffix] = (r"(^|\.)" + re.escape(suffix) + "$",)
++    return spec
++
++
++def hc_enabled() -> bool:
++    return os.environ.get(ENV_HC, "").strip().lower() in ("1", "true", "on")
++
++
++def group_size() -> int:
++    try:
++        g = int(os.environ.get(ENV_GROUP, "-1") or -1)
++    except ValueError:
++        g = -1
++    if g not in (-1, 32, 64, 128):
++        logger.warning("[3090] qwen4 int8: %s=%s unsupported (32 / 64 / 128), using per-channel", ENV_GROUP, g)
++        g = -1
++    return g
++
++
++def _match(name: str, spec: Dict[str, Tuple[str, ...]]) -> Optional[str]:
++    for tag, patterns in spec.items():
++        if any(re.search(p, name) for p in patterns):
++            return tag
++    return None
++
++
++# ---------------------------------------------------------------------------------------------------------------
++# quantize / pack (device-agnostic: the CPU checks in patches/qwen4/tests/test_int8_linears.py run these)
++# ---------------------------------------------------------------------------------------------------------------
++@torch.no_grad()
++def quantize_rows_int8(
++    w: torch.Tensor, group: int = -1, scale_dtype: Optional[torch.dtype] = None
++) -> Tuple[torch.Tensor, torch.Tensor]:
++    """Symmetric int8 of a [n, k] matrix with one scale per output row (``group`` -1) or per ``group`` input
++    columns of each row. Returns (q int8 [n, k] in -127..127, scale [n, k // group or 1] in ``scale_dtype``).
++    The values are rounded against the scale as it is stored, so q * scale is the kernel's weight: the scale's
++    own rounding (bf16 keeps 8 significant bits) costs nothing beyond a clamp of the row maximum."""
++    n, k = w.shape
++    scale_dtype = scale_dtype or w.dtype
++    groups = 1 if group == -1 else k // group
++    q = torch.empty((n, k), dtype=torch.int8, device=w.device)
++    s = torch.empty((n, groups), dtype=scale_dtype, device=w.device)
++    for r0 in range(0, n, _ROW_CHUNK):
++        g = w[r0 : r0 + _ROW_CHUNK].float().reshape(-1, groups, k // groups)
++        sc = (g.abs().amax(dim=2, keepdim=True).clamp_(min=1e-8) / 127.0).to(scale_dtype)
++        q[r0 : r0 + _ROW_CHUNK] = (
++            torch.round(g / sc.float()).clamp_(-127, 127).reshape(-1, k).to(torch.int8)
++        )
++        s[r0 : r0 + _ROW_CHUNK] = sc.reshape(-1, groups)
++    return q, s
++
++
++def dequantize_rows(q: torch.Tensor, s: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
++    """q * scale as a dense [n, k] matrix (fp32 product, then ``dtype``)."""
++    n, k = q.shape
++    return (q.float().reshape(n, s.shape[1], -1) * s.float().unsqueeze(-1)).reshape(n, k).to(dtype)
++
++
++@torch.no_grad()
++def pack_gptq_u8(q: torch.Tensor) -> torch.Tensor:
++    """int8 [n, k] -> the GPTQ int32 layout ``gptq_marlin_repack`` reads: [k // 4, n], four consecutive input
++    columns of one output row per word, low byte first, stored unsigned with a +128 bias (``uint8b128``)."""
++    n, k = q.shape
++    assert k % 4 == 0
++    out = torch.empty((k // 4, n), dtype=torch.int32, device=q.device)
++    for c0 in range(0, n, _PACK_COLS):
++        blk = (q[c0 : c0 + _PACK_COLS].to(torch.int32) + 128).t()  # [k, cols], 0..255
++        acc = blk[0::4].clone()
++        for i in range(1, 4):
++            acc |= blk[i::4] << (8 * i)
++        out[:, c0 : c0 + _PACK_COLS] = acc
++    return out
++
++
++def unpack_gptq_u8(packed: torch.Tensor) -> torch.Tensor:
++    """Inverse of :func:`pack_gptq_u8` (tests)."""
++    k4, n = packed.shape
++    cols = [((packed >> (8 * i)) & 0xFF) - 128 for i in range(4)]
++    return torch.stack(cols, dim=1).reshape(k4 * 4, n).t().to(torch.int8).contiguous()
++
++
++# ---------------------------------------------------------------------------------------------------------------
++# the linear method
++# ---------------------------------------------------------------------------------------------------------------
++class Int8MarlinLinearMethod(LinearMethodBase):
++    """Wraps a layer's unquantized method: weight creation and loading are the base's; after loading the weight
++    is repacked for the GPTQ-Marlin W8A16 kernel and the dense tensor dropped. A layer Marlin cannot take (shape,
++    dtype, device) stays on the base method."""
++
++    def __init__(self, base, tag: str = "", name: str = "", group: int = -1, exact_from: Optional[int] = None):
++        self.base = base
++        self.tag = tag
++        self.name = name
++        self.group = group
++        self.exact_from = exact_from  # lm_head only: first global token id whose row stays exact
++        self.active = False
++        self.dense_bytes = 0
++        self.packed_bytes = 0
++
++    # -- loading: unchanged -------------------------------------------------------------------------------------
++    def create_weights(self, *args, **kwargs):
++        return self.base.create_weights(*args, **kwargs)
++
++    def embedding(self, layer: torch.nn.Module, input_: torch.Tensor) -> torch.Tensor:
++        return self.base.embedding(layer, input_)
++
++    # -- repack -------------------------------------------------------------------------------------------------
++    @torch.no_grad()
++    def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
++        base_process = getattr(self.base, "process_weights_after_loading", None)
++        if base_process is not None:
++            base_process(layer)
++        if self.active:
++            return
++        from sglang.srt.layers.quantization.marlin_utils import (
++            check_marlin_supports_shape,
++            marlin_make_empty_g_idx,
++            marlin_make_workspace,
++            marlin_permute_scales,
++        )
++
++        w = layer.weight
++        if w.dim() != 2 or w.dtype not in (torch.bfloat16, torch.float16) or not w.is_cuda:
++            logger.warning(
++                "[3090] qwen4 int8: %s left dense (%s %s on %s)", self.name, tuple(w.shape), w.dtype, w.device
++            )
++            return
++        n, k = w.shape
++        group = self.group if (self.group == -1 or k % self.group == 0) else -1
++        ok, why = check_marlin_supports_shape(n, k, k, group)
++        if not ok:
++            logger.warning("[3090] qwen4 int8: %s left dense, Marlin rejects [%d, %d]: %s", self.name, n, k, why)
++            return
++        from sglang.kernels.ops.quantization.gptq_marlin_repack import gptq_marlin_repack
++
++        device = w.device
++        q, scales = quantize_rows_int8(w.data, group)
++        packed = pack_gptq_u8(q)
++        del q
++        qweight = gptq_marlin_repack(
++            packed, perm=torch.empty(0, dtype=torch.int, device=device), size_k=k, size_n=n, num_bits=8
++        )
++        del packed
++        # [k // group or 1, n], the layout Marlin's scale permutation expects
++        marlin_s = marlin_permute_scales(scales.t().contiguous(), size_k=k, size_n=n, group_size=group)
++
++        # Parameters, so a looped Qwen4's extra passes share them with the stock layers (byte-checked).
++        layer.int8_qweight = Parameter(qweight, requires_grad=False)
++        layer.int8_scales = Parameter(marlin_s, requires_grad=False)
++        layer.int8_zp = marlin_make_empty_g_idx(device)
++        layer.int8_g_idx = marlin_make_empty_g_idx(device)
++        layer.int8_g_idx_sort = marlin_make_empty_g_idx(device)
++        layer.int8_workspace = marlin_make_workspace(device)
++        layer.int8_n, layer.int8_k = n, k
++        layer.int8_exact = None
++        if self.exact_from is not None:
++            shard = getattr(layer, "shard_indices", None)
++            start = int(shard.org_vocab_start_index) if shard is not None else 0
++            valid = int(shard.num_org_elements) if shard is not None else n
++            lo, hi = max(self.exact_from - start, 0), min(valid, n)
++            if 0 < hi - lo <= _MAX_EXACT_ROWS:
++                layer.int8_exact = (lo, hi)
++                layer.int8_exact_rows = Parameter(w.data[lo:hi].clone(), requires_grad=False)
++        self.dense_bytes = n * k * w.element_size()
++        self.packed_bytes = qweight.numel() * 4 + marlin_s.numel() * marlin_s.element_size()
++        # Zero rows of the same width: `hasattr(layer, "weight")` / `.weight.dtype` probes keep working, and
++        # nothing can read stale dense values.
++        layer.weight = Parameter(torch.empty((0, k), dtype=w.dtype, device=device), requires_grad=False)
++        self.active = True
++        logger.debug(
++            "[3090] qwen4 int8: %s [%d, %d] -> Marlin W8A16 (%s)%s", self.name, n, k,
++            "per-channel" if group == -1 else f"group {group}",
++            "" if layer.int8_exact is None else f", rows {layer.int8_exact[0]}..{layer.int8_exact[1] - 1} exact",
++        )
++
++    # -- forward ------------------------------------------------------------------------------------------------
++    def apply(self, layer: torch.nn.Module, x: torch.Tensor, bias: Optional[torch.Tensor] = None) -> torch.Tensor:
++        if not self.active:
++            return self.base.apply(layer, x, bias)
++        from sglang.srt.layers.quantization.marlin_utils import apply_gptq_marlin_linear, scalar_types
++
++        scales = layer.int8_scales
++        if x.dtype != scales.dtype:
++            x = x.to(scales.dtype)
++        if not x.is_contiguous():
++            x = x.contiguous()
++        out = apply_gptq_marlin_linear(
++            input=x,
++            weight=layer.int8_qweight,
++            weight_scale=scales,
++            weight_zp=layer.int8_zp,
++            g_idx=layer.int8_g_idx,
++            g_idx_sort_indices=layer.int8_g_idx_sort,
++            workspace=layer.int8_workspace,
++            wtype=scalar_types.uint8b128,
++            output_size_per_partition=layer.int8_n,
++            input_size_per_partition=layer.int8_k,
++            is_k_full=True,
++            bias=bias,
++        )
++        exact = layer.int8_exact
++        if exact is not None:
++            rows = torch.nn.functional.linear(x, layer.int8_exact_rows)
++            if bias is not None:
++                rows = rows + bias[exact[0] : exact[1]]
++            out[..., exact[0] : exact[1]] = rows
++        return out
++
++    def apply_into(
++        self, layer: torch.nn.Module, x: torch.Tensor, output: torch.Tensor, bias: Optional[torch.Tensor] = None
++    ) -> torch.Tensor:
++        if not self.active:
++            return self.base.apply_into(layer, x, output, bias)
++        return output.copy_(self.apply(layer, x, bias))
++
++    def apply_with_addend(
++        self, layer: torch.nn.Module, x: torch.Tensor, addend: torch.Tensor, bias: Optional[torch.Tensor] = None
++    ) -> torch.Tensor:
++        if not self.active:
++            return self.base.apply_with_addend(layer, x, addend, bias)
++        return self.apply(layer, x, bias).add_(addend)
++
++
++# ---------------------------------------------------------------------------------------------------------------
++# model hooks
++# ---------------------------------------------------------------------------------------------------------------
++def _head_exact_from(config) -> Optional[int]:
++    raw = os.environ.get(ENV_HEAD_EXACT, "1").strip()
++    try:
++        v = int(raw)
++    except ValueError:
++        v = 1
++    if v <= 0:
++        return None
++    if v > 1:
++        return v
++    text = getattr(config, "text_config", config)
++    eos = getattr(text, "eos_token_id", None)
++    if isinstance(eos, (list, tuple)):
++        eos = min(eos) if eos else None
++    vocab = getattr(text, "vocab_size", None)
++    if not isinstance(eos, int) or not isinstance(vocab, int) or not 0 < vocab - eos <= _MAX_EXACT_ROWS:
++        logger.warning("[3090] qwen4 int8: no special-token range from the config (eos %s); head rows all int8", eos)
++        return None
++    return eos
++
++
++def install(model: torch.nn.Module, config=None, *, draft: bool = False) -> None:
++    """Wrap the unquantized method of every selected linear. Call once the modules exist and before the weights
++    load. No-op unless SGLANG_QWEN4_INT8_LINEARS is set. ``draft``: an MTP draft keeps its own head dense (the
++    worker points it at the target's)."""
++    spec = linear_spec()
++    if not spec:
++        return
++    if not torch.cuda.is_available():
++        logger.warning("[3090] qwen4 int8: %s needs CUDA (Marlin); ignored", ENV_LINEARS)
++        return
++    from sglang.srt.layers.quantization.unquant import UnquantizedEmbeddingMethod, UnquantizedLinearMethod
++    from sglang.srt.layers.vocab_parallel_embedding import ParallelLMHead
++
++    text = getattr(config, "text_config", config)
++    group = group_size()
++    wrapped: Dict[str, int] = {}
++    for name, mod in model.named_modules():
++        if name.startswith("visual") or ".visual." in name or ".indexer." in name:
++            continue
++        tag = _match(name, spec)
++        if tag is None:
++            continue
++        method = getattr(mod, "quant_method", None)
++        exact_from = None
++        if isinstance(mod, ParallelLMHead):
++            if draft or getattr(text, "tie_word_embeddings", False) or type(method) is not UnquantizedEmbeddingMethod:
++                continue
++            exact_from = _head_exact_from(config)
++        elif type(method) is not UnquantizedLinearMethod:
++            continue
++        mod.quant_method = Int8MarlinLinearMethod(method, tag, name, group, exact_from)
++        wrapped[tag] = wrapped.get(tag, 0) + 1
++    logger.info(
++        "[3090] qwen4 int8: %s=%s -> %s (%s%s)", ENV_LINEARS, os.environ.get(ENV_LINEARS),
++        ", ".join(f"{t} x{c}" for t, c in wrapped.items()) or "nothing matched",
++        "per-channel" if group == -1 else f"group {group}", ", draft" if draft else "",
++    )
++
++
++@torch.no_grad()
++def quantize_hc_pair(down: torch.Tensor, up: torch.Tensor):
++    """(q_down int8 [r, K], s_down fp32 [r, K // HC_DOWN_GROUP], q_up int8 [K, r], s_up fp32 [K]) for
++    ``fused_hc_mix_int8``."""
++    from sglang.kernels.ops.gemm.hc_mix_int8 import HC_DOWN_GROUP
++
++    qd, sd = quantize_rows_int8(down, HC_DOWN_GROUP, torch.float32)
++    qu, su = quantize_rows_int8(up, -1, torch.float32)
++    return qd.contiguous(), sd.contiguous(), qu.contiguous(), su.reshape(-1).contiguous()
++
++
++@torch.no_grad()
++def convert_hc(model: torch.nn.Module) -> int:
++    """SGLANG_QWEN4_INT8_HC=1: every hyper-connection mix of ``model`` to int8 rows with fp32 scales. The dense
++    BF16 pair is dropped; ``GatedResidual.mix`` reads the int8 pair (fused kernel at decode-size batches, a
++    per-call dequantized copy above them)."""
++    if not hc_enabled():
++        return 0
++    from sglang.srt.layers.hyperconnection import GatedResidual
++
++    done = 0
++    for name, mod in model.named_modules():
++        if not isinstance(mod, GatedResidual) or mod._mix_int8:
++            continue
++        down, up = getattr(mod, "input_mix_weight_down", None), getattr(mod, "input_mix_weight_up", None)
++        if down is None or up is None:
++            continue
++        if not all(
++            lin.weight.is_cuda and lin.weight.dtype in (torch.bfloat16, torch.float16) and lin.weight.dim() == 2
++            for lin in (down, up)
++        ) or down.weight.shape[1] % 2048 or mod.hc_count & (mod.hc_count - 1):
++            logger.warning(
++                "[3090] qwen4 int8: %s mix left dense (%s %s on %s)",
++                name, tuple(down.weight.shape), down.weight.dtype, down.weight.device,
++            )
++            continue
++        qd, sd, qu, su = quantize_hc_pair(down.weight.data, up.weight.data)
++        for lin, q, s in ((down, qd, sd), (up, qu, su)):
++            w = lin.weight
++            lin.int8_weight = Parameter(q, requires_grad=False)
++            lin.int8_scale = Parameter(s, requires_grad=False)
++            lin.weight = Parameter(torch.empty((0, w.shape[1]), dtype=w.dtype, device=w.device), requires_grad=False)
++        mod._mix_int8 = True
++        done += 1
++    return done
++
++
++def finish(model: torch.nn.Module, *, draft: bool = False) -> None:
++    """After the quantization methods ran (the loader's ``after_quant_postprocess`` hook, ahead of the loop
++    adapter's weight sharing): convert the hyper-connection mixes and log what is active on this rank."""
++    if not (linear_spec() or hc_enabled()):
++        return
++    stats: Dict[str, list] = {}
++    for _, mod in model.named_modules():
++        method = getattr(mod, "quant_method", None)
++        if isinstance(method, Int8MarlinLinearMethod):
++            row = stats.setdefault(method.tag, [0, 0, 0, 0])
++            row[0] += 1
++            row[1] += int(method.active)
++            row[2] += method.dense_bytes
++            row[3] += method.packed_bytes
++    for tag, (total, active, dense, packed) in stats.items():
++        logger.info(
++            "[3090] qwen4 int8%s: %s %d/%d modules on Marlin W8A16, %.1f MB bf16 -> %.1f MB on this rank",
++            " (draft)" if draft else "", tag, active, total, dense / 2**20, packed / 2**20,
++        )
++    mixes = convert_hc(model)
++    if hc_enabled():
++        logger.info(
++            "[3090] qwen4 int8%s: hc %d hyper-connection mixes on int8 rows (fused kernel up to 16 rows)",
++            " (draft)" if draft else "", mixes,
++        )
++    if torch.cuda.is_available():
++        torch.cuda.empty_cache()

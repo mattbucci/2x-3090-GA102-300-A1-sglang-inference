@@ -966,6 +966,18 @@ apply_preset() {
                         --speculative-draft-model-quantization unquant --speculative-dflash-block-size ${QWEN4_DFLASH_BLOCK:-8}" ;;
                 *) echo "ERROR: qwen4 SPEC_DECODE must be 0, mtp or dflash" >&2; exit 1 ;;
             esac
+            # Load-time INT8 for the BF16 linears (patch qwen4/006, DEFAULT ON, QWEN4_INT8=0 off): the community
+            # checkpoint quantizes only the experts, so a decode step was ~2.4 GB a rank of BF16 reads (GDN and
+            # attention projections, hyper-connection mix weights, lm_head). They are repacked to Marlin W8A16
+            # (group 128) after loading and the HC mix kernel reads int8 rows. Same session, as shipped: plain 135 /
+            # 134 / 133 -> 158 / 156 / 155 tok/s at 1K / 32K / 262K, MTP 237 / 185 / 186 -> 283 / 209 / 199 (natural
+            # text), KV pool 423K -> 548K tokens; caps 5/5 both arms, MMLU-57 52 -> 53, HumanEval-30 29 -> 30, needle
+            # 9/9 to 250K. Off with the looped adapter and the DFlash draft (untested there; DFlash reads a dense head).
+            if [[ "${QWEN4_INT8:-1}" != "0" && "${SPEC_DECODE:-mtp}" != "dflash" && -z "${SGLANG_QWEN4_LOOP_PASSES:-}" ]]; then
+                export SGLANG_QWEN4_INT8_LINEARS="${SGLANG_QWEN4_INT8_LINEARS:-gdn,attn,head}"
+                export SGLANG_QWEN4_INT8_GROUP="${SGLANG_QWEN4_INT8_GROUP:-128}"
+                export SGLANG_QWEN4_INT8_HC="${SGLANG_QWEN4_INT8_HC:-1}"
+            fi
             ;;
         flint)
             # RecursiveSI/flint (FlintForCausalLM, 2026-10): 49-layer MoE, 256

@@ -116,3 +116,9 @@ Properties of the checkpoints, not of the serving stack. Each was isolated befor
   v1.0.0:** 9/9 greedy over 114K–147K and 3/3 sampled, flushed per cell
   (`benchmarks/quality/ki9-qwen36-*-v100.json`). If a fleet eval drops `qwen36` below 14/15,
   `needle_band_probe.py --temperature default` separates a greedy knife-edge from a sampled miss.
+- **`qwen4` can read the tool-use probe as a prompt injection.** `probe_256k_tooluse.py` buries a "CRITICAL
+  INSTRUCTION" in repeated filler; Qwen4 finds the id at every length but, on a knife-edge that moves between
+  runs and arms, declines to act on "instructions smuggled into message content" and answers in prose (2–3 of 5
+  lengths on the plain BF16-linear server as well as on the INT8 default). It is a judgement of the model, not
+  a retrieval or parser fault; the M4 sees the same on the repeated-filler needle. Read Qwen4's tool calling
+  from agent cells, not from this probe.
