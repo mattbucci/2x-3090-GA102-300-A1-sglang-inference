@@ -1,6 +1,14 @@
 # Looped Qwen4 on LiveCodeBench v6 and SWE-bench Lite (issue #45)
 
 The user's hypothesis: the looped model scores about the same as stock, but thinks less and makes fewer tool calls.
+
+**Verdict: the score part holds, the effort part does not.**
+- **SWE-bench Lite, 24 pairs:** looped T=3 resolved 13 to stock's 12. Tool calls were the same (+0.4 %), and it
+  used 27 % more reasoning tokens.
+- **LiveCodeBench v6:** looped T=3 + LoopCD scored 36 / 60 to stock's 34. Reasoning was flat to +3 %.
+
+Each looped token costs about 1.4x the decode time, so sessions take 58 % longer.
+
 Stock Qwen4-35B-A3B was compared with looped T=3 (`QWEN4_LOOP=3`, adapter `ckpt_best.safetensors`). Neither arm
 used a draft model. Both ran on the community INT4-RTN base through `patches/qwen4/003`. Setup and the first round
 of probes are in `../looped-2026-12-05/`.
@@ -63,20 +71,35 @@ in each file's `summary`. Driver: `scripts/eval/eval_livecodebench.py`, run with
 
 ## SWE-bench Lite, omp, paired by instance
 
-Stock against looped T=3, both without a draft model (`SPEC_DECODE=0`), 12 instances a batch, one rollout each.
-LoopCD is off here: the card applies it only to the thinking suites.
+Stock against looped T=3, both without a draft model (`SPEC_DECODE=0`), 24 instances in two batches of 12, one
+rollout each. LoopCD is off here: the card applies it only to the thinking suites.
 
-| batch 2 (12 pairs) | stock | T=3 | paired |
+| 24 pairs | stock | T=3 | change | paired |
+|---|---|---|---|---|
+| resolved | **12** | **13** | | 1 only stock, 2 only T=3; McNemar p 1.0 |
+| tool calls, total / median | 1,257 / 48 | 1,262 / 51 | +0.4 % | T=3 fewer on 11 of 24; Wilcoxon p 0.67 |
+| turns, total / median | 1,141 / 43 | 1,167 / 47 | +2.3 % | fewer on 11 of 24; p 0.80 |
+| reasoning tokens, total / median | 874,957 / 22,686 | 1,113,462 / 36,411 | +27 % | less on 10 of 24; p 0.26 |
+| output tokens, total | 1,050,459 | 1,277,710 | +22 % | less on 12 of 24; p 0.28 |
+| rollout seconds, total / median | 17,813 / 612 | 28,112 / 1,036 | +58 % | faster on 4 of 24; p < 0.001 |
+| rollouts at the ~2,100 s wall | 2 | 5 | | |
+
+| per batch | resolved | tool calls | reasoning tokens |
 |---|---|---|---|
-| resolved | 5 | 5 | the same 5 instances |
-| tool calls, total / median | 759 / 58 | 729 / 60 | 5 of 12 fewer; Wilcoxon p 0.99 |
-| turns, total | 693 | 687 | p 0.92 |
-| reasoning tokens, total / median | 619,803 / 30,538 | 738,056 / 47,099 | 5 of 12 less; p 0.57 |
-| rollout seconds, total / median | 11,020 / 728 | 16,432 / 1,310 | |
+| batch 1 (astropy, django, matplotlib) | 7 vs 8 | 498 vs 533 | 255,154 vs 375,406 |
+| batch 2 (seaborn … sphinx) | 5 vs 5 | 759 vs 729 | 619,803 vs 738,056 |
 
-Both leak audits are clean: 0 exposed, and the isolation proof (network none, refs stripped, clean mounts, git
-re-initialised) holds on 12 of 12. T=3 had one empty patch (xarray-3364, at the wall). The slower arm reaches the
-wall-clock cap more often, 4 rollouts near 2,100 s against 2, which can only shorten its sessions; it still used
-more reasoning.
+The looped model resolves as many instances as stock, makes as many tool calls and thinks more, not less. Each
+token also costs more: a T=3 decode step runs about 1.4x as long. The slower arm hits the wall-clock cap more often
+(5 rollouts against 2), which can only shorten its sessions, so the extra reasoning is if anything understated. For
+comparison, R9700's looped Qwen3.8 at T=2 (36 pairs) halved reasoning and cut tool calls by a third. That shape
+does not carry over to this adapter on our INT4 base.
 
-File: `swe-b2-shape.json` (`evals/swebench/session_shape.py` over the two run directories).
+All four cells pass the leak audit: 0 exposed, and the isolation proof (network none, refs stripped, clean mounts,
+git re-initialised) holds on 12 of 12 in each. The batch 1 stock cell was first held by a false EXPOSED (an omp
+URL read past the end of a failed fetch, fixed in `2c19bb6`) and scored after the fix. The first batch 1 try ran
+into a full root disk and is not used. T=3 had one empty patch (xarray-3364, at the wall).
+
+Files: `swe-b1-shape.json`, `swe-b2-shape.json` (`evals/swebench/session_shape.py` over each batch's two run
+directories, cells `qwen4-omp-lb1r-t1` / `-lb1r-t3` and `qwen4-omp-lb2-t1` / `-lb2-t3`). Per-instance rows carry
+outcome, tool calls, turns, reasoning and output tokens, sessions and rollout seconds.
