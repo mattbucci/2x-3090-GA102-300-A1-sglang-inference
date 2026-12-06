@@ -1,0 +1,218 @@
+{
+  "tag": "qwen36-ream-rssm-off",
+  "timestamp": "2026-12-06 11:58",
+  "max_context": 262144,
+  "thinking": {
+    "results": [
+      {
+        "name": "simple_mc",
+        "tokens": 188,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "reasoning",
+        "tokens": 1146,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "knowledge",
+        "tokens": 178,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "code",
+        "tokens": 135,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "hard_mc",
+        "tokens": 2560,
+        "finish": "length",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": true
+      }
+    ],
+    "think_tags_rate": 0.0,
+    "clean_answer_rate": 1.0,
+    "truncation_rate": 0.2,
+    "avg_tokens": 841.4
+  },
+  "mmlu": {
+    "correct": 47,
+    "total": 57,
+    "accuracy": 0.8245614035087719
+  },
+  "humaneval": {
+    "passed": 30,
+    "total": 30,
+    "pass_rate": 1.0
+  },
+  "labbench": {
+    "LitQA2": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "DbQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "SuppQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "TableQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "ProtocolQA": {
+      "correct": 1,
+      "total": 1,
+      "accuracy": 1.0
+    },
+    "SeqQA": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "CloningScenarios": {
+      "correct": 0,
+      "total": 1,
+      "accuracy": 0.0
+    },
+    "_overall": {
+      "correct": 1,
+      "total": 7,
+      "accuracy": 0.14285714285714285
+    }
+  },
+  "needle": {
+    "results": [
+      {
+        "context": 1024,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 1059,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 213,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": " let's verify if there's any hidden trick. The prompt is straightforward.\n\"The secret password is: BANANA42.\"\nAnswer: BANANA42.\nDone. \nOutput matches request.\u2705\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 1059,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 187,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "BANANA42. brown fox jumps...\"\nPassword: BANANA42.\nMatches exactly.\nOutput matches request.\nProceed. \nFinal Answer: BANANA42. \nDone. \nOutput Generation. \n[Done]\n"
+      },
+      {
+        "context": 1024,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 1060,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 201,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "xtra text.\nDone. \nWait, let's verify if there's any trick. The text is just filler. The instruction is clear.\nAnswer: BANANA42.\nDone. \nOutput matches request.\u2705\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 131108,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 149,
+        "content_tail": "\nBANANA42",
+        "reasoning_tail": "\nCheck if there are any other passwords mentioned. No, only one.\nConfirm the exact string: \"BANANA42\"\nOutput matches request.\nDone. \nProceed. \nOutput: BANANA42\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 131108,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 215,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "s over the lazy dog. The secret password is: BANANA42. ver the lazy dog...\"\nPassword: BANANA42.\nOutput matches constraint.\nReady. \nOutput Generation. \nBANANA42\n"
+      },
+      {
+        "context": 131072,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 131108,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 234,
+        "content_tail": "\nBANANA42",
+        "reasoning_tail": "ly stated.\nOutput: BANANA42.\nAll good. \nProceed. \nFinal answer: BANANA42. \nWait, let's verify the exact casing. \"BANANA42\". Yes.\nDone. \nOutput matches request.\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 250035,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 104,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "swer should be just the password.\nSo, \"BANANA42\".\nI will output exactly that.\nCheck if there are any other instructions. \"Answer with just the password.\"\nDone.\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 250035,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 203,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "wer should be \"BANANA42\".\nI will output just that.\nDouble check: \"Answer with just the password.\" -> BANANA42.\nDone. \nNo extra text.\nProceed. \nOutput: BANANA42\n"
+      },
+      {
+        "context": 250000,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 250035,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 180,
+        "content_tail": "\n\nBANANA42",
+        "reasoning_tail": "equest.\nProceed. \nSelf-Correction/Verification: \nThe prompt says \"Answer with just the password.\"\nSo I will write \"BANANA42\".\nDone. \nOutput Generation. \n[Done]\n"
+      }
+    ],
+    "score": 1.0
+  }
+}
