@@ -145,7 +145,7 @@ def solve(base, model, i, item, a):
     ok = grade(item, extract_code(content))
     return {"i": i, "question_id": item["question_id"], "difficulty": item["difficulty"], "passed": ok,
             "completion_tokens": u.get("completion_tokens"), "reasoning_tokens": rt, "finish": ch.get("finish_reason"),
-            "wall_s": round(time.time() - t0, 1)}
+            "wall_s": round(time.time() - t0, 1), "answer": content[-8000:]}  # the final answer only, for diagnosis
 
 
 def main():
