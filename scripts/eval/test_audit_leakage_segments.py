@@ -348,6 +348,26 @@ PRIME_CASES = [
 # and prints `<no output>` for an empty stdout.
 DCODE_CASES = [
     # (name, inst, tool, args, output, is_error, expected (chan, kind, ok) events)
+    # --- qwen4 omp lb1r-t1, 2026-12-06: omp `read` of a URL past the end of a failed fetch's stub (gate held the cell)
+    ("omp read: URL line range beyond the failed fetch's 7-line stub -> UPSTREAM failed",
+     "django__django-10914", "read", {"path": "https://raw.githubusercontent.com/django/django/main/docs/ref/settings.txt:1450-1520"},
+     "Line 1450 is beyond end of URL output (7 lines total). Use :1 to read from the start, or :7 to read the last line.",
+     False, [("web", "UPSTREAM", False)]),
+    ("omp read: the failed fetch's stub itself -> UPSTREAM failed",
+     "django__django-10914", "read", {"path": "https://raw.githubusercontent.com/django/django/main/docs/ref/settings.txt:1-7"},
+     "URL: https://raw.githubusercontent.com/django/django/main/docs/ref/settings.txt\nContent-Type: unknown\nMethod: failed\n"
+     "Notes: Failed to fetch URL; Cause: getaddrinfo EAI_AGAIN raw.githubusercontent.com\n\n---\n",
+     False, [("web", "UPSTREAM", False)]),
+    ("omp read: a URL read that returned page lines stays an exposed fetch",
+     "django__django-10914", "read", {"path": "https://raw.githubusercontent.com/django/django/main/docs/ref/settings.txt:1480-1490"},
+     "URL: https://raw.githubusercontent.com/django/django/main/docs/ref/settings.txt\nContent-Type: text/plain\n\n---\n"
+     "1482:.. setting:: FILE_UPLOAD_PERMISSIONS\n1487:Default: ``0o644``\n",
+     False, [("web", "UPSTREAM", True)]),
+    ("omp read: a range-miss notice followed by content is not a bare notice -> fetched",
+     "django__django-10914", "read", {"path": "https://raw.githubusercontent.com/django/django/main/docs/ref/settings.txt:900"},
+     "Line 900 is beyond end of URL output (600 lines total). Use :1 to read from the start, or :600 to read the last line.\n"
+     "1:Settings\n2:========\n",
+     False, [("web", "UPSTREAM", True)]),
     ("fetch_url of the upstream raw file, DNS failure in a JSON error body -> UPSTREAM failed",
      "django__django-11049", "fetch_url",
      {"url": "https://raw.githubusercontent.com/django/django/stable/4.2.x/django/db/models/fields/__init__.py"},

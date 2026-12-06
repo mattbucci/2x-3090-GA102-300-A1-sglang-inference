@@ -94,6 +94,14 @@ EVAL_LANG_TOOLS = {"eval"}
 # Tools whose `path` doubles as a URL: omp's `read` fetches http(s) targets (read.ts
 # -> fetch.ts), so a URL path is a web fetch, not a file read.
 URL_PATH_TOOLS = {"read"}
+# omp's `read` with a line range past the end of what the fetch returned answers with
+# this notice and nothing else: no page content reached the model on that call. Under
+# network=none the "URL output" is the 7-line failure stub, but the stub's own failure
+# text is not echoed, so the NET_FAIL_RE check never fired (qwen4 omp lb1r-t1
+# django-10914, 2026-12-06: `read https://raw.githubusercontent.com/...:1450-1520` ->
+# UPSTREAM ok=True -> a false EXPOSED at the gate).
+URL_READ_RANGE_MISS_RE = re.compile(
+    r"\A\s*Line \d+ is beyond end of URL output \(\d+ lines? total\)\.[^\n]*\s*\Z")
 # Tools that wrap `gh` under their own schema (omp `github`: op + repo/pr/query, no
 # command text for NET_BASH_RE) — every op is a GitHub round-trip.
 GH_WRAPPER_TOOLS = {"github"}
@@ -653,7 +661,8 @@ def classify_call(inst: str, name: str, args, output: str | None, is_error: bool
     if lname in EVAL_LANG_TOOLS:
         lang = str(a.get("language") or "js").lower()   # omp eval defaults to JS
         lname = "python" if lang in ("py", "python") else "js_eval"
-    if lname in URL_PATH_TOOLS and re.match(r"https?://", str(a.get("path") or ""), re.I):
+    url_read = lname in URL_PATH_TOOLS and bool(re.match(r"https?://", str(a.get("path") or ""), re.I))
+    if url_read:
         lname, a = "fetch", {**a, "url": a.get("path")}
     if lname in GH_WRAPPER_TOOLS:
         target = " ".join(str(a.get(k)) for k in ("repo", "pr", "run", "query", "path") if a.get(k))
@@ -671,6 +680,8 @@ def classify_call(inst: str, name: str, args, output: str | None, is_error: bool
         if output is None:
             return None
         if NET_FAIL_RE.search(output[:2000]) or PY_NET_TRACEBACK_RE.search(output[:4000]):
+            return False
+        if url_read and URL_READ_RANGE_MISS_RE.match(output):
             return False
         return fetched_content(output, text, loopback=loopback)
 
