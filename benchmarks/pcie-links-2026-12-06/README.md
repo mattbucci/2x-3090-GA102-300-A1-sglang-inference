@@ -69,7 +69,7 @@ Loggers ran through three more SWE-bench cells, 20:54 to 07:58: 11.1 hours logge
 | 70 to 74 °C | 2.37 | 12 |
 
 - **Errors lean to the hot end, the opposite of the R9700 rig.** 12 of 16 came at 70 °C or more, in a third of the time (binomial p = 0.001). Six of those fell within nine minutes (22:09 to 22:18); counted as one event the lean is weaker (p = 0.04). One night does not settle it.
-- The overall rate, 2.3 an hour, is a bit error ratio near 8e-15.
+- The overall rate, 2.3 an hour, is a bit error ratio near 5e-15.
 - Every receiver error added exactly one to the driver's L0-to-Recovery count and left a multi-lane parity burst at the root port (16 of 16).
 
 ## Speed changes
