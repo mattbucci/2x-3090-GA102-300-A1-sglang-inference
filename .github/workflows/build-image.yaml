@@ -71,7 +71,7 @@ jobs:
             test "$SGLANG_TRUST_REMOTE_CODE" = 0
             test "$SGLANG_USE_PICKLE_IPC" = 0
             grep -q "\[3090 060\]" \
-              /opt/3090-inference/components/sglang/python/sglang/srt/utils/hf_transformers/common.py
+              /opt/3090-inference/components/sglang/python/sglang/srt/hf_transformers/common.py
             ! grep -q "setuptools-rust.ext-modules" \
               /opt/3090-inference/components/sglang/python/pyproject.toml
           '
@@ -152,7 +152,7 @@ jobs:
             test "$SGLANG_TRUST_REMOTE_CODE" = 0
             test "$SGLANG_USE_PICKLE_IPC" = 0
             grep -q "\[3090 060\]" \
-              /opt/3090-inference/components/sglang/python/sglang/srt/utils/hf_transformers/common.py
+              /opt/3090-inference/components/sglang/python/sglang/srt/hf_transformers/common.py
             ! grep -q "setuptools-rust.ext-modules" \
               /opt/3090-inference/components/sglang/python/pyproject.toml
           '
