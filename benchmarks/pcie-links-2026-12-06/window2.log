@@ -1,0 +1,30 @@
+[2026-12-06 19:48:58] waiting for window.sh to finish
+[2026-12-06 20:49:41] state (adaptive, idle): 0, P8, 1, 44.39 W, 39, 210 MHz, 405 MHz, 166 MiB|1, P8, 1, 40.60 W, 45, 210 MHz, 405 MHz, 22 MiB|
+GPU 0: mode adaptive (requested field adaptive, supported mask 7)
+GPU 1: mode adaptive (requested field adaptive, supported mask 7)
+[2026-12-06 20:49:41] == set prefer-maximum-performance
+GPU 0: mode max (requested field max, supported mask 7)
+GPU 1: mode max (requested field max, supported mask 7)
+[2026-12-06 20:50:11] state (max performance, idle 30 s): 0, P8, 1, 43.79 W, 36, 210 MHz, 405 MHz, 166 MiB|1, P8, 1, 38.31 W, 42, 210 MHz, 405 MHz, 22 MiB|
+[2026-12-06 20:50:11] == idle and busy arms in max performance
+GPUs: 0 = 00000000:01:00.0 (NVLink to 0000:03:00.0); 1 = 00000000:03:00.0 (NVLink to 0000:01:00.0)
+idle              0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 2.5/2.5 GT/s  flags: 0000:00:01.1 training 2  driver counters: 0000:01:00.0 l0_to_recovery +2; 0000:03:00.0 l0_to_recovery +2
+busy              0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+idle              0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 2.5/2.5 GT/s  flags: 0000:00:01.1 training 1  driver counters: 0000:01:00.0 l0_to_recovery +2; 0000:03:00.0 l0_to_recovery +2
+busy              0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+[2026-12-06 20:51:43] stress rc=0
+[2026-12-06 20:51:43] == root ports for 60 s, cards idle, max performance
+0000:00:01.1: 0 changes up and 2 down in 60 s; training median/max up None/None ms, down 0.207/0.207 ms; 0 other training episodes (max None ms); share of time at each speed {'2.5': 0.9285, '5': 0.0312, '8': 0.0403}; now 2.5x8; 250659 polls/s
+0000:00:01.3: 0 changes up and 2 down in 60 s; training median/max up None/None ms, down 0.196/0.196 ms; 0 other training episodes (max None ms); share of time at each speed {'2.5': 0.9377, '5': 0.0313, '16': 0.031}; now 2.5x8; 250659 polls/s
+[2026-12-06 20:52:43] state (max performance, idle after the run): 0, P8, 1, 42.72 W, 35, 210 MHz, 405 MHz, 166 MiB|1, P8, 1, 36.74 W, 39, 210 MHz, 405 MHz, 22 MiB|
+[2026-12-06 20:52:43] == back to adaptive
+GPU 0: mode adaptive (requested field adaptive, supported mask 7)
+GPU 1: mode adaptive (requested field adaptive, supported mask 7)
+[2026-12-06 20:53:23] state (adaptive again, idle 40 s): 0, P8, 1, 41.93 W, 34, 210 MHz, 405 MHz, 166 MiB|1, P8, 1, 42.29 W, 37, 210 MHz, 405 MHz, 22 MiB|
+0000:00:01.1: 0 changes up and 0 down in 30 s; training median/max up None/None ms, down None/None ms; 0 other training episodes (max None ms); share of time at each speed {'2.5': 1.0}; now 2.5x8; 250076 polls/s
+0000:00:01.3: 0 changes up and 0 down in 30 s; training median/max up None/None ms, down None/None ms; 0 other training episodes (max None ms); share of time at each speed {'2.5': 1.0}; now 2.5x8; 250076 polls/s
+[2026-12-06 20:53:53] state (adaptive again, end): 0, P8, 1, 42.16 W, 33, 210 MHz, 405 MHz, 166 MiB|1, P8, 1, 37.63 W, 36, 210 MHz, 405 MHz, 22 MiB|
+[2026-12-06 20:53:53] DONE-window2
+GPU 0: mode adaptive (requested field adaptive, supported mask 7)
+GPU 1: mode adaptive (requested field adaptive, supported mask 7)
+[2026-12-06 20:53:55] released: pause file removed

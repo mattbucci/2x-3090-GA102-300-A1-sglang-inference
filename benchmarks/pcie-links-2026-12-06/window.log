@@ -1,0 +1,70 @@
+[2026-12-06 18:12:14] waiting for the chain's boundary pause
+[2026-12-06 18:17:08] waiting for the chain's boundary pause
+[2026-12-06 19:16:39] gap open: 0 containers, 166 MiB 22 MiB 
+[2026-12-06 19:16:41] == rate: idle, no server
+1829974 polls of 4 devices in 60.0 s
+chain 0000:00:01.1 > 0000:01:00.0
+  0000:00:01.1  no errors
+  0000:01:00.0  no errors
+chain 0000:00:01.3 > 0000:03:00.0
+  0000:00:01.3  no errors
+  0000:03:00.0  no errors
+[2026-12-06 19:17:41] == stress
+GPUs: 0 = 00000000:01:00.0; 1 = 00000000:03:00.0
+idle       0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 2.5/2.5 GT/s  no errors
+busy       0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+h2d:0      6.03 GiB/s   181.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+d2h:0      5.96 GiB/s   179.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+h2d:1     11.65 GiB/s   350.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+d2h:1     11.55 GiB/s   347.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+p2p:0>1   38.44 GiB/s  1155.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+p2p:1>0   38.41 GiB/s  1154.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+idle       0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 2.5/2.5 GT/s  no errors
+busy       0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+h2d:0      6.03 GiB/s   181.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+d2h:0      5.96 GiB/s   179.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+h2d:1     11.65 GiB/s   350.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+d2h:1     11.55 GiB/s   347.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+p2p:0>1   38.45 GiB/s  1155.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+p2p:1>0   38.41 GiB/s  1154.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  no errors
+[2026-12-06 19:26:30] stress 1 rc=0
+[2026-12-06 19:26:30] == boot qwen38 (stock, no draft), logger on during the weight load
+[2026-12-06 19:27:19] server up
+[2026-12-06 19:28:19] == rate: server up, idle
+1800161 polls of 4 devices in 60.0 s
+chain 0000:00:01.1 > 0000:01:00.0
+  0000:00:01.1  no errors
+  0000:01:00.0  no errors
+chain 0000:00:01.3 > 0000:03:00.0
+  0000:00:01.3  no errors
+  0000:03:00.0  no errors
+[2026-12-06 19:29:19] == wake test: one-token request every 40 s, 90 requests
+[2026-12-06 20:29:31] == rate: back-to-back long generations, 10 min
+16302172 polls of 4 devices in 600.0 s
+chain 0000:00:01.1 > 0000:01:00.0
+  0000:00:01.1  no errors
+  0000:01:00.0  no errors
+chain 0000:00:01.3 > 0000:03:00.0
+  0000:00:01.3  no errors
+  0000:03:00.0  no errors
+[2026-12-06 20:40:20] == stress, second run
+GPUs: 0 = 00000000:01:00.0 (NVLink to 0000:03:00.0); 1 = 00000000:03:00.0 (NVLink to 0000:01:00.0)
+idle              0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 2.5/2.5 GT/s  flags: 0000:00:01.1 training 2  driver counters: 0000:01:00.0 l0_to_recovery +2; 0000:03:00.0 l0_to_recovery +2
+busy              0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+h2d:0    pcie     6.02 GiB/s   181.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+d2h:0    pcie     5.96 GiB/s   179.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+h2d:1    pcie    11.65 GiB/s   350.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+d2h:1    pcie    11.55 GiB/s   347.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+p2p:0>1  nvlink  38.45 GiB/s  1155.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+p2p:1>0  nvlink  38.41 GiB/s  1154.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+idle              0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 2.5/2.5 GT/s  flags: 0000:00:01.1 training 1  driver counters: 0000:01:00.0 l0_to_recovery +2; 0000:03:00.0 l0_to_recovery +2
+busy              0.00 GiB/s     0.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+h2d:0    pcie     6.02 GiB/s   181.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+d2h:0    pcie     5.96 GiB/s   179.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+h2d:1    pcie    11.65 GiB/s   350.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+d2h:1    pcie    11.55 GiB/s   347.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+p2p:0>1  nvlink  38.51 GiB/s  1157.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+p2p:1>0  nvlink  38.41 GiB/s  1154.0 GiB  links 8.0/16.0 -> 8.0/16.0 GT/s  flags: none  driver counters: unchanged
+[2026-12-06 20:49:09] stress 2 rc=0
+rm: cannot remove '/var/tmp/qwen38-loop/NO-PAUSE': Operation not permitted
+[2026-12-06 20:49:11] DONE-window

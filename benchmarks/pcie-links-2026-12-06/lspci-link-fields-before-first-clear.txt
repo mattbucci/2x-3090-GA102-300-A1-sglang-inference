@@ -1,0 +1,104 @@
+# Link fields from `lspci -vvv` at 2026-12-06 18:00 PST, 20 days after boot, before any status bit was cleared.
+# Devices: root port 00:01.1 > GPU 0 01:00.0, root port 00:01.3 > GPU 1 03:00.0. The link was under a SWE-bench load.
+
+00:01.1 PCI bridge: Advanced Micro Devices, Inc. [AMD] Raphael/Granite Ridge GPP Bridge (prog-if 00 [Normal decode])
+00:01.1: DevSta: CorrErr- NonFatalErr- FatalErr- UnsupReq- AuxPwr- TransPend-
+00:01.1: LnkCap: Port #0, Speed 32GT/s, Width x8, ASPM L1, Exit Latency L1 <64us
+00:01.1: ClockPM- Surprise- LLActRep+ BwNot+ ASPMOptComp+
+00:01.1: LnkCtl: ASPM L1 Enabled; RCB 64 bytes, LnkDisable- CommClk+
+00:01.1: LnkSta: Speed 8GT/s, Width x8
+00:01.1: RootCtl: ErrCorrectable- ErrNon-Fatal- ErrFatal- PMEIntEna+ CRSVisible+
+00:01.1: LnkCap2: Supported Link Speeds: 2.5-32GT/s, Crosslink- Retimer+ 2Retimers+ DRS-
+00:01.1: LnkCtl2: Target Link Speed: 32GT/s, EnterCompliance- SpeedDis-
+00:01.1: Transmit Margin: Normal Operating Range, EnterModifiedCompliance- ComplianceSOS-
+00:01.1: LnkSta2: Current De-emphasis Level: -3.5dB, EqualizationComplete+ EqualizationPhase1-
+00:01.1: EqualizationPhase2- EqualizationPhase3- LinkEqualizationRequest-
+00:01.1: Retimer- 2Retimers- CrosslinkRes: unsupported, FltMode-
+00:01.1: Capabilities: [270 v1] Secondary PCI Express
+00:01.1: LnkCtl3: LnkEquIntrruptEn- PerformEqu-
+00:01.1: LaneErrStat: 0
+00:01.1: L1SubCap: PCI-PM_L1.2- PCI-PM_L1.1+ ASPM_L1.2- ASPM_L1.1- L1_PM_Substates+
+00:01.1: L1SubCtl1: PCI-PM_L1.2- PCI-PM_L1.1- ASPM_L1.2- ASPM_L1.1-
+00:01.1: Capabilities: [410 v1] Physical Layer 16.0 GT/s
+00:01.1: Phy16Sta: EquComplete- EquPhase1- EquPhase2- EquPhase3- LinkEquRequest-
+00:01.1: Capabilities: [440 v1] Lane Margining at the Receiver
+00:01.1: Capabilities: [500 v1] Physical Layer 32.0 GT/s
+00:01.1: Phy32Sta: EquComplete- EquPhase1- EquPhase2- EquPhase3- LinkEquRequest-
+00:01.1: Kernel driver in use: pcieport
+
+01:00.0 VGA compatible controller: NVIDIA Corporation GA102 [GeForce RTX 3090] (rev a1) (prog-if 00 [VGA controller])
+01:00.0: DevSta: CorrErr- NonFatalErr- FatalErr- UnsupReq- AuxPwr- TransPend-
+01:00.0: LnkCap: Port #0, Speed 8GT/s, Width x16, ASPM L0s L1, Exit Latency L0s <1us, L1 <4us
+01:00.0: ClockPM+ Surprise- LLActRep- BwNot- ASPMOptComp+
+01:00.0: LnkCtl: ASPM L1 Enabled; RCB 64 bytes, LnkDisable- CommClk+
+01:00.0: LnkSta: Speed 8GT/s, Width x8 (downgraded)
+01:00.0: LnkCap2: Supported Link Speeds: 2.5-16GT/s, Crosslink- Retimer+ 2Retimers+ DRS-
+01:00.0: LnkCtl2: Target Link Speed: 8GT/s, EnterCompliance- SpeedDis-
+01:00.0: Transmit Margin: Normal Operating Range, EnterModifiedCompliance- ComplianceSOS-
+01:00.0: LnkSta2: Current De-emphasis Level: -3.5dB, EqualizationComplete+ EqualizationPhase1-
+01:00.0: EqualizationPhase2- EqualizationPhase3- LinkEqualizationRequest-
+01:00.0: Retimer- 2Retimers- CrosslinkRes: unsupported, FltMode-
+01:00.0: L1SubCap: PCI-PM_L1.2+ PCI-PM_L1.1+ ASPM_L1.2+ ASPM_L1.1+ L1_PM_Substates+
+01:00.0: L1SubCtl1: PCI-PM_L1.2- PCI-PM_L1.1- ASPM_L1.2- ASPM_L1.1-
+01:00.0: Capabilities: [420 v2] Advanced Error Reporting
+01:00.0: UESta: DLP- SDES- TLP- FCP- CmpltTO- CmpltAbrt- UnxCmplt- RxOF- MalfTLP-
+01:00.0: CESta: RxErr- BadTLP- BadDLLP- Rollover- Timeout- AdvNonFatalErr- CorrIntErr- HeaderOF-
+01:00.0: Capabilities: [900 v1] Secondary PCI Express
+01:00.0: LnkCtl3: LnkEquIntrruptEn- PerformEqu-
+01:00.0: LaneErrStat: 0
+01:00.0: Capabilities: [c1c v1] Physical Layer 16.0 GT/s
+01:00.0: Phy16Sta: EquComplete- EquPhase1- EquPhase2- EquPhase3- LinkEquRequest+
+01:00.0: Capabilities: [d00 v1] Lane Margining at the Receiver
+01:00.0: Kernel driver in use: nvidia
+
+
+00:01.3 PCI bridge: Advanced Micro Devices, Inc. [AMD] Raphael/Granite Ridge GPP Bridge (prog-if 00 [Normal decode])
+00:01.3: DevSta: CorrErr+ NonFatalErr- FatalErr- UnsupReq- AuxPwr- TransPend-
+00:01.3: LnkCap: Port #1, Speed 32GT/s, Width x8, ASPM L1, Exit Latency L1 <64us
+00:01.3: ClockPM- Surprise- LLActRep+ BwNot+ ASPMOptComp+
+00:01.3: LnkCtl: ASPM L1 Enabled; RCB 64 bytes, LnkDisable- CommClk+
+00:01.3: LnkSta: Speed 16GT/s, Width x8
+00:01.3: RootCtl: ErrCorrectable- ErrNon-Fatal- ErrFatal- PMEIntEna+ CRSVisible+
+00:01.3: LnkCap2: Supported Link Speeds: 2.5-32GT/s, Crosslink- Retimer+ 2Retimers+ DRS-
+00:01.3: LnkCtl2: Target Link Speed: 32GT/s, EnterCompliance- SpeedDis-
+00:01.3: Transmit Margin: Normal Operating Range, EnterModifiedCompliance- ComplianceSOS-
+00:01.3: LnkSta2: Current De-emphasis Level: -3.5dB, EqualizationComplete+ EqualizationPhase1+
+00:01.3: EqualizationPhase2+ EqualizationPhase3+ LinkEqualizationRequest-
+00:01.3: Retimer- 2Retimers- CrosslinkRes: unsupported, FltMode-
+00:01.3: Capabilities: [270 v1] Secondary PCI Express
+00:01.3: LnkCtl3: LnkEquIntrruptEn- PerformEqu-
+00:01.3: LaneErrStat: 0
+00:01.3: L1SubCap: PCI-PM_L1.2- PCI-PM_L1.1+ ASPM_L1.2- ASPM_L1.1- L1_PM_Substates+
+00:01.3: L1SubCtl1: PCI-PM_L1.2- PCI-PM_L1.1- ASPM_L1.2- ASPM_L1.1-
+00:01.3: Capabilities: [410 v1] Physical Layer 16.0 GT/s
+00:01.3: Phy16Sta: EquComplete+ EquPhase1+ EquPhase2+ EquPhase3+ LinkEquRequest-
+00:01.3: Capabilities: [440 v1] Lane Margining at the Receiver
+00:01.3: Capabilities: [500 v1] Physical Layer 32.0 GT/s
+00:01.3: Phy32Sta: EquComplete- EquPhase1- EquPhase2- EquPhase3- LinkEquRequest-
+00:01.3: Kernel driver in use: pcieport
+
+03:00.0 VGA compatible controller: NVIDIA Corporation GA102 [GeForce RTX 3090] (rev a1) (prog-if 00 [VGA controller])
+03:00.0: DevSta: CorrErr+ NonFatalErr- FatalErr- UnsupReq- AuxPwr- TransPend-
+03:00.0: LnkCap: Port #0, Speed 16GT/s, Width x16, ASPM L0s L1, Exit Latency L0s <1us, L1 <4us
+03:00.0: ClockPM+ Surprise- LLActRep- BwNot- ASPMOptComp+
+03:00.0: LnkCtl: ASPM L1 Enabled; RCB 64 bytes, LnkDisable- CommClk+
+03:00.0: LnkSta: Speed 16GT/s, Width x8 (downgraded)
+03:00.0: LnkCap2: Supported Link Speeds: 2.5-16GT/s, Crosslink- Retimer+ 2Retimers+ DRS-
+03:00.0: LnkCtl2: Target Link Speed: 16GT/s, EnterCompliance- SpeedDis-
+03:00.0: Transmit Margin: Normal Operating Range, EnterModifiedCompliance- ComplianceSOS-
+03:00.0: LnkSta2: Current De-emphasis Level: -3.5dB, EqualizationComplete+ EqualizationPhase1+
+03:00.0: EqualizationPhase2+ EqualizationPhase3+ LinkEqualizationRequest-
+03:00.0: Retimer- 2Retimers- CrosslinkRes: unsupported, FltMode-
+03:00.0: L1SubCap: PCI-PM_L1.2+ PCI-PM_L1.1+ ASPM_L1.2+ ASPM_L1.1+ L1_PM_Substates+
+03:00.0: L1SubCtl1: PCI-PM_L1.2- PCI-PM_L1.1- ASPM_L1.2- ASPM_L1.1-
+03:00.0: Capabilities: [420 v2] Advanced Error Reporting
+03:00.0: UESta: DLP- SDES- TLP- FCP- CmpltTO- CmpltAbrt- UnxCmplt- RxOF- MalfTLP-
+03:00.0: CESta: RxErr+ BadTLP+ BadDLLP- Rollover- Timeout- AdvNonFatalErr- CorrIntErr- HeaderOF-
+03:00.0: Capabilities: [900 v1] Secondary PCI Express
+03:00.0: LnkCtl3: LnkEquIntrruptEn- PerformEqu-
+03:00.0: LaneErrStat: LaneErr at lane: 3 4
+03:00.0: Capabilities: [c1c v1] Physical Layer 16.0 GT/s
+03:00.0: Phy16Sta: EquComplete+ EquPhase1+ EquPhase2+ EquPhase3+ LinkEquRequest-
+03:00.0: Capabilities: [d00 v1] Lane Margining at the Receiver
+03:00.0: Kernel driver in use: nvidia
+

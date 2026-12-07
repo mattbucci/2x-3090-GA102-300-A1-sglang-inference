@@ -15,8 +15,9 @@ Tested hardware (current rig):
 | OS / Kernel | Arch (EndeavourOS) / `linux-zen-p2p` 6.18.zen1-1 (locally-built linux-zen + cosmetic `CONFIG_HSA_AMD_P2P=y`; pinned to 6.18 for stability) |
 | NVIDIA driver / CUDA | `nvidia-open-dkms` 595.71.05 / CUDA 13.2 |
 | NVLink | physical 4-link bridge installed between the two 3090s — `nvidia-smi nvlink --status` shows all 4 links at 14.06 GB/s (~56 GB/s aggregate) |
+| PCIe riser | JMT ADT-F36B-F37B-D8S: the single x16 slot split x8/x8 (PCIe 4.0, MCIO cables, no retimer). Root port `00:01.1` → GPU 0, root port `00:01.3` → GPU 1 |
 
-Both 3090s sit at PCIe Gen4 with the NVLink bridge; NCCL selects `P2P/IPC` transport (NVLink + peer-to-peer CUDA IPC) once everything below is in place.
+Both 3090s train at PCIe Gen4 x8 on a good boot (see [PCIe links through the riser](#pcie-links-through-the-riser)); NCCL selects `P2P/IPC` transport (NVLink + peer-to-peer CUDA IPC) once everything below is in place.
 
 ### Why `NV4` reports — the load-bearing pieces
 
@@ -30,6 +31,16 @@ Both 3090s sit at PCIe Gen4 with the NVLink bridge; NCCL selects `P2P/IPC` trans
 
    Backup of the pre-NVIDIA cmdline lives at `/etc/kernel/cmdline.bak.preNvidia`. Verify both args are live: `grep -oE "iommu=pt|pcie_acs_override=\S+" /proc/cmdline`.
 3. **`nvidia-open-dkms`** (not `nvidia-open`) — DKMS rebuilds against installed headers every kernel bump. Modern open driver defaults `NVreg_DmaRemapPeerMmio=1`, which is what we want; nothing extra to set.
+
+### PCIe links through the riser
+
+GPU-to-GPU traffic rides the NVLink bridge, so the two riser links carry host traffic only (tens of MB/s while serving). Measurements and method: [`benchmarks/pcie-links-2026-12-06/`](../benchmarks/pcie-links-2026-12-06/README.md).
+
+- **The kernel cannot see link errors on this board.** The root ports have no AER capability, so `dmesg` and the `aer_dev_*` counters stay at zero whatever the links do. The NVIDIA driver counts at the card's end: `nvidia-smi pci -gErrCnt`, or `scripts/pcie_nvml_counters.py` (one reading, `check`, or `watch` as a logger). `sudo python3 scripts/pcie_link_errors.py scan` reads the status flags of both ends.
+- **Check the trained speed after every boot:** `scripts/pcie_nvml_counters.py check` exits 1 when a link is below the card's generation. A link trains once, in firmware, and keeps that speed until the next boot. One boot after a hard reset left GPU 0 at 8 GT/s with failed equalization; that link then needed a second, third or fourth attempt on a third of its idle-to-busy speed changes (24 ms each). Serving speed does not suffer, a reboot retrains.
+- **What is normal:** GPU 1's link logs an occasional receiver error at 16 GT/s (one in 8 minutes under a SWE-bench lane, none in the next 53 minutes at that speed), with lanes 3 and 4 as the weak ones. All are corrected: no replay, no rollover, far inside the specification's error budget. The R9700 rig has the same adapter and the same weak lanes with an error rate four to seven orders of magnitude higher (their issue 63). A replay rollover, a NAK received or a card that stops answering is not normal.
+- **Idle links park at 2.5 GT/s.** The driver raises a link when the card gets work (0.2 ms) and lowers it again after about 17 idle seconds; polling NVML does not wake it, and the links never enter L1. The driver's "prefer maximum performance" power mode does not change this on these headless cards. A boot-time lock is staged, untested, in [`systemd/modprobe-nvidia-pcie-link-lock.conf`](../systemd/modprobe-nvidia-pcie-link-lock.conf).
+- **Loggers at boot:** `sudo scripts/install_link_loggers.sh` writes three systemd units (driver counters, status flags with a config dump on a card loss, link speed changes). Never run two readers that clear the status flags at once (`rate`, `watch`, the stress tool); `scan`, `speed` and the driver counters only read.
 
 ### Kernel choice
 

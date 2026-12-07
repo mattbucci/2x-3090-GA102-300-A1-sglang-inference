@@ -1,0 +1,630 @@
+{
+ "wake_test": {
+  "requests": 90,
+  "http_200": 90,
+  "latency_s_median": 0.084,
+  "latency_s_max": 0.167,
+  "start": "2026-12-06T19:29:21",
+  "end": "2026-12-06T20:28:49",
+  "driver_counter_increments": {
+   "0000:01:00.0": {
+    "l0_to_recovery": 320
+   },
+   "0000:03:00.0": {
+    "l0_to_recovery": 270
+   }
+  },
+  "flags": {
+   "0000:01:00.0": {
+    "rows": 1804,
+    "min_at": {
+     "8x8": 25.9,
+     "2.5x8": 33.3,
+     "5x8": 0.9
+    },
+    "rows_with_flags": 0,
+    "flags": {},
+    "events": []
+   },
+   "0000:03:00.0": {
+    "rows": 1804,
+    "min_at": {
+     "16x8": 25.2,
+     "2.5x8": 33.3,
+     "5x8": 1.6
+    },
+    "rows_with_flags": 0,
+    "flags": {},
+    "events": []
+   }
+  },
+  "speed_log_200us": {
+   "0000:00:01.1": {
+    "up": 88,
+    "down": 178,
+    "other_training": 1,
+    "slow": [
+     24.5,
+     24.9,
+     25.0,
+     25.0,
+     25.0,
+     25.0,
+     25.0,
+     25.0,
+     25.1,
+     25.1,
+     25.2,
+     25.2,
+     25.3,
+     25.3,
+     25.3,
+     25.3,
+     25.3,
+     25.3,
+     25.3,
+     25.3,
+     25.3,
+     25.3,
+     25.3,
+     49.5,
+     49.6,
+     49.7,
+     49.8,
+     50.0,
+     73.5,
+     74.0,
+     74.0,
+     74.3
+    ],
+    "up_ms_minute_medians_min_max": [
+     0.0,
+     74.262
+    ],
+    "wakeups_needing_a_retry": 32,
+    "attempts_needed": {
+     "2": 23,
+     "3": 5,
+     "4": 4
+    },
+    "slow_ms_max": 74.3
+   },
+   "0000:00:01.3": {
+    "up": 88,
+    "down": 178,
+    "other_training": 0,
+    "slow": [],
+    "up_ms_minute_medians_min_max": [
+     0.0,
+     0.352
+    ],
+    "wakeups_needing_a_retry": 0,
+    "attempts_needed": {},
+    "slow_ms_max": null
+   }
+  },
+  "latency_s_median_with_retry": 0.087,
+  "latency_s_median_without_retry": 0.084,
+  "n_with_retry": 32,
+  "n_without_retry": 57,
+  "speed_full_rate_text": [
+   "0000:00:01.1: 90 changes up and 180 down in 3630 s; training median/max up 0.214/49.695 ms, down 0.199/0.226 ms; 29 other training episodes (max 73.431 ms); 0 % of the time at full speed; now 8x8; 252039 polls/s",
+   "    UNUSUAL link at 5x8: [(1e-06, '8x8'), (15.931877, '8x8+training'), (15.931883, '5x8+training'), (15.93208, '5x8')]",
+   "    UNUSUAL link at 8x8: [(16.594337, '2.5x8'), (38.929512, '2.5x8+training'), (38.929527, '8x8+training'), (38.953702, '2.5x8+training'), (38.954089, '8x8+training'), (38.954094, '8x8')]",
+   "    UNUSUAL training took 24.6 ms, link then 8x8: [(16.594337, '2.5x8'), (38.929512, '2.5x8+training'), (38.929527, '8x8+training'), (38.953702, '2.5x8+training'), (38.954089, '8x8+training'), (38.954094, '8x8')]",
+   "    UNUSUAL link at 5x8: [(38.953702, '2.5x8+training'), (38.954089, '8x8+training'), (38.954094, '8x8'), (55.961354, '8x8+training'), (55.961361, '5x8+training'), (55.961549, '5x8')]",
+   "    UNUSUAL link at 8x8: [(56.781211, '2.5x8'), (79.001201, '2.5x8+training'), (79.001215, '8x8+training'), (79.025386, '2.5x8+training'), (79.025674, '8x8+training'), (79.026313, '8x8')]",
+   "0000:00:01.3: 90 changes up and 180 down in 3630 s; training median/max up 0.235/0.244 ms, down 0.192/0.207 ms; 0 other training episodes (max None ms); 0 % of the time at full speed; now 16x8; 252039 polls/s",
+   "    UNUSUAL link at 5x8: [(1e-06, '16x8'), (15.597535, '16x8+training'), (15.597551, '5x8+training'), (15.597724, '5x8')]",
+   "    UNUSUAL link at 16x8: [(15.597535, '16x8+training'), (15.597551, '5x8+training'), (15.597724, '5x8'), (16.638387, '2.5x8+training'), (16.638591, '2.5x8'), (38.941017, '16x8')]",
+   "    UNUSUAL link at 5x8: [(16.638387, '2.5x8+training'), (16.638591, '2.5x8'), (38.941017, '16x8'), (55.59922, '16x8+training'), (55.599236, '5x8+training'), (55.59942, '5x8')]",
+   "    UNUSUAL link at 16x8: [(56.2258, '5x8+training'), (56.225805, '2.5x8+training'), (56.225996, '2.5x8'), (79.013248, '2.5x8+training'), (79.013253, '16x8+training'), (79.013487, '16x8')]",
+   "    UNUSUAL link at 5x8: [(56.225996, '2.5x8'), (79.013248, '2.5x8+training'), (79.013253, '16x8+training'), (79.013487, '16x8'), (95.601621, '5x8+training'), (95.601805, '5x8')]"
+  ]
+ },
+ "rate": {
+  "idle_no_server": {
+   "seconds": 60.0,
+   "polls": 1829974,
+   "events": {},
+   "latched_before_start": {}
+  },
+  "idle_server_up": {
+   "seconds": 60.0,
+   "polls": 1800161,
+   "events": {},
+   "latched_before_start": {}
+  },
+  "decode_10min": {
+   "seconds": 600.0,
+   "polls": 16302172,
+   "events": {},
+   "latched_before_start": {}
+  },
+  "swe_lane_10s": {
+   "seconds": 10.0,
+   "polls": 528525,
+   "events": {
+    "0000:03:00.0": {
+     "rx_err": 1,
+     "bad_tlp": 1,
+     "lane3": 1,
+     "lane4": 1
+    }
+   },
+   "latched_before_start": {}
+  },
+  "swe_lane_60s": {
+   "seconds": 60.0,
+   "polls": 3187910,
+   "events": {
+    "0000:03:00.0": {
+     "rx_err": 1,
+     "bad_tlp": 1
+    }
+   },
+   "latched_before_start": {}
+  },
+  "swe_lane_30s": {
+   "seconds": 30.0,
+   "polls": 1200348,
+   "events": {},
+   "latched_before_start": {
+    "0000:00:01.3": [
+     "dev_corr"
+    ]
+   }
+  }
+ },
+ "decode": {
+  "requests": 9,
+  "errors": 0,
+  "completion_tokens": 54000,
+  "seconds": 633.9,
+  "start": "2026-12-06T20:29:31",
+  "driver_counter_increments": {
+   "0000:01:00.0": {
+    "l0_to_recovery": 2
+   },
+   "0000:03:00.0": {
+    "l0_to_recovery": 1
+   }
+  },
+  "temp_c_first_last": [
+   {
+    "0000:01:00.0": 35,
+    "0000:03:00.0": 42
+   },
+   {
+    "0000:01:00.0": 58,
+    "0000:03:00.0": 70
+   }
+  ]
+ },
+ "stress_1": {
+  "date": "2026-12-06T19:26:29",
+  "gpus": [
+   {
+    "index": 0,
+    "name": "NVIDIA GeForce RTX 3090",
+    "bdf": "00000000:01:00.0"
+   },
+   {
+    "index": 1,
+    "name": "NVIDIA GeForce RTX 3090",
+    "bdf": "00000000:03:00.0"
+   }
+  ],
+  "arms": {
+   "idle": {
+    "path": null,
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 0.0,
+    "gib_per_s": [
+     0.0,
+     0.0
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "busy": {
+    "path": null,
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 0.0,
+    "gib_per_s": [
+     0.0,
+     0.0
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "h2d:0": {
+    "path": null,
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 362.0,
+    "gib_per_s": [
+     6.03,
+     6.03
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "d2h:0": {
+    "path": null,
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 358.0,
+    "gib_per_s": [
+     5.96,
+     5.96
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "h2d:1": {
+    "path": null,
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 700.0,
+    "gib_per_s": [
+     11.65,
+     11.65
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "d2h:1": {
+    "path": null,
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 694.0,
+    "gib_per_s": [
+     11.55,
+     11.55
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "p2p:0>1": {
+    "path": null,
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 2310.0,
+    "gib_per_s": [
+     38.44,
+     38.45
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "p2p:1>0": {
+    "path": null,
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 2308.0,
+    "gib_per_s": [
+     38.41,
+     38.41
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   }
+  }
+ },
+ "stress_2": {
+  "date": "2026-12-06T20:49:08",
+  "gpus": [
+   {
+    "index": 0,
+    "name": "NVIDIA GeForce RTX 3090",
+    "bdf": "00000000:01:00.0",
+    "nvlink_peers": [
+     "0000:03:00.0"
+    ]
+   },
+   {
+    "index": 1,
+    "name": "NVIDIA GeForce RTX 3090",
+    "bdf": "00000000:03:00.0",
+    "nvlink_peers": [
+     "0000:01:00.0"
+    ]
+   }
+  ],
+  "arms": {
+   "idle": {
+    "path": "",
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 0.0,
+    "gib_per_s": [
+     0.0,
+     0.0
+    ],
+    "flag_events": {
+     "00:01.1 training": 3
+    },
+    "driver_counters": {
+     "01:00.0 l0_to_recovery": 4,
+     "03:00.0 l0_to_recovery": 4
+    }
+   },
+   "busy": {
+    "path": "",
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 0.0,
+    "gib_per_s": [
+     0.0,
+     0.0
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "h2d:0": {
+    "path": "pcie",
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 362.0,
+    "gib_per_s": [
+     6.02,
+     6.02
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "d2h:0": {
+    "path": "pcie",
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 358.0,
+    "gib_per_s": [
+     5.96,
+     5.96
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "h2d:1": {
+    "path": "pcie",
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 700.0,
+    "gib_per_s": [
+     11.65,
+     11.65
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "d2h:1": {
+    "path": "pcie",
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 694.0,
+    "gib_per_s": [
+     11.55,
+     11.55
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "p2p:0>1": {
+    "path": "nvlink",
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 2312.0,
+    "gib_per_s": [
+     38.45,
+     38.51
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   },
+   "p2p:1>0": {
+    "path": "nvlink",
+    "passes": 2,
+    "seconds": 60.1,
+    "gib_moved": 2308.0,
+    "gib_per_s": [
+     38.41,
+     38.41
+    ],
+    "flag_events": {},
+    "driver_counters": {}
+   }
+  }
+ },
+ "watch": {
+  "swe_lane_before_window": {
+   "0000:01:00.0": {
+    "rows": 1822,
+    "min_at": {
+     "2.5x8": 21.6,
+     "8x8": 39.0,
+     "5x8": 0.1
+    },
+    "rows_with_flags": 0,
+    "flags": {},
+    "events": []
+   },
+   "0000:03:00.0": {
+    "rows": 1822,
+    "min_at": {
+     "2.5x8": 21.6,
+     "16x8": 39.0,
+     "5x8": 0.1
+    },
+    "rows_with_flags": 5,
+    "flags": {
+     "00:01.3 parity0": 3,
+     "00:01.3 parity1": 3,
+     "00:01.3 parity2": 4,
+     "00:01.3 parity6": 4,
+     "00:01.3 parity7": 2,
+     "03:00.0 rx_err": 5,
+     "00:01.3 parity4": 4,
+     "03:00.0 bad_tlp": 2,
+     "00:01.3 parity5": 1,
+     "00:01.3 parity3": 1
+    },
+    "events": [
+     {
+      "ts": "2026-12-06T18:28:48",
+      "link": "16x8",
+      "flags": [
+       "00:01.3 parity0",
+       "00:01.3 parity1",
+       "00:01.3 parity2",
+       "00:01.3 parity6",
+       "00:01.3 parity7",
+       "03:00.0 rx_err"
+      ]
+     },
+     {
+      "ts": "2026-12-06T18:33:16",
+      "link": "16x8",
+      "flags": [
+       "00:01.3 parity0",
+       "00:01.3 parity2",
+       "00:01.3 parity4",
+       "00:01.3 parity6",
+       "03:00.0 bad_tlp",
+       "03:00.0 rx_err"
+      ]
+     },
+     {
+      "ts": "2026-12-06T18:38:04",
+      "link": "16x8",
+      "flags": [
+       "00:01.3 parity1",
+       "00:01.3 parity2",
+       "00:01.3 parity4",
+       "00:01.3 parity5",
+       "00:01.3 parity6",
+       "00:01.3 parity7",
+       "03:00.0 rx_err"
+      ]
+     },
+     {
+      "ts": "2026-12-06T18:40:56",
+      "link": "16x8",
+      "flags": [
+       "00:01.3 parity2",
+       "00:01.3 parity3",
+       "00:01.3 parity4",
+       "03:00.0 rx_err"
+      ]
+     },
+     {
+      "ts": "2026-12-06T18:53:42",
+      "link": "16x8",
+      "flags": [
+       "00:01.3 parity0",
+       "00:01.3 parity1",
+       "00:01.3 parity4",
+       "00:01.3 parity6",
+       "03:00.0 bad_tlp",
+       "03:00.0 rx_err"
+      ]
+     }
+    ]
+   }
+  },
+  "swe_lane_after_window": {
+   "0000:01:00.0": {
+    "rows": 31,
+    "min_at": {
+     "8x8": 0.0,
+     "2.5x8": 1.0
+    },
+    "rows_with_flags": 0,
+    "flags": {},
+    "events": []
+   },
+   "0000:03:00.0": {
+    "rows": 31,
+    "min_at": {
+     "16x8": 0.0,
+     "2.5x8": 1.0
+    },
+    "rows_with_flags": 0,
+    "flags": {},
+    "events": []
+   }
+  },
+  "boot": {
+   "0000:01:00.0": {
+    "rows": 23,
+    "min_at": {
+     "8x8": 0.4,
+     "5x8": 0.1,
+     "2.5x8": 0.3
+    },
+    "rows_with_flags": 0,
+    "flags": {},
+    "events": []
+   },
+   "0000:03:00.0": {
+    "rows": 23,
+    "min_at": {
+     "5x8": 0.0,
+     "2.5x8": 0.3,
+     "16x8": 0.4
+    },
+    "rows_with_flags": 0,
+    "flags": {},
+    "events": []
+   }
+  }
+ },
+ "driver_counters": {
+  "first_reading": "2026-12-06T19:20:17",
+  "at_first_reading": {
+   "0000:01:00.0": {
+    "receiver_error": 0,
+    "bad_tlp": 0,
+    "bad_dllp": 0,
+    "lcrc_error": 0,
+    "naks_sent": 0,
+    "naks_received": 0,
+    "replay": 0,
+    "replay_rollover": 0,
+    "l0_to_recovery": 6203,
+    "lane_error": 0,
+    "correctable": 0,
+    "non_fatal": 0,
+    "fatal": 0,
+    "unsupported_req": 0
+   },
+   "0000:03:00.0": {
+    "receiver_error": 727,
+    "bad_tlp": 82,
+    "bad_dllp": 0,
+    "lcrc_error": 3,
+    "naks_sent": 82,
+    "naks_received": 0,
+    "replay": 0,
+    "replay_rollover": 0,
+    "l0_to_recovery": 6024,
+    "lane_error": 0,
+    "correctable": 0,
+    "non_fatal": 0,
+    "fatal": 0,
+    "unsupported_req": 0
+   }
+  },
+  "last_row": "2026-12-06T20:53:49",
+  "increments_since": {
+   "0000:01:00.0": {
+    "l0_to_recovery": 358
+   },
+   "0000:03:00.0": {
+    "l0_to_recovery": 302
+   }
+  }
+ }
+}
