@@ -56,5 +56,30 @@ head (194 / 113 / 80 tok/s); the loop serves without a draft.
 | stock, no draft | 54 | 29 | 9/9 |
 | T=2 | 52 | 29 | 9/9 |
 
-Receipts: `validate.log`, `bench-*.json`, `benchmarks/quality/qwen38-loop-{stock,t2}.json`. The SWE-bench
-pairs (stock vs T=2, the Qwen4 pairs' accounting) are the test of the adapter's claim.
+Receipts: `validate.log`, `bench-*.json`, `benchmarks/quality/qwen38-loop-{stock,t2}.json`.
+
+## SWE-bench Lite pairs (omp, 24 instances, stock vs T=2, no draft on either arm)
+
+The 24 instances of the Qwen4 pairs in two batches of 12, stock re-run in each batch, all four cells through
+the leak audit (`ok`), no rollout error.
+
+| | stock | T=2 | paired test |
+|---|---|---|---|
+| resolved | 12/24 | 12/24 | 11 by both, 1 only stock, 1 only T=2 (McNemar p = 1.0) |
+| tool calls, total (median) | 1,364 (57) | 1,017 (38) | fewer in 14, more in 9; Wilcoxon p = 0.07 |
+| turns, total | 1,293 | 956 | fewer in 15, more in 8; p = 0.04 |
+| reasoning tokens, total (median) | 949K (28.6K) | 622K (20.2K) | fewer in 18, more in 6; p = 0.003 |
+| output tokens, total | 1,145K | 749K | fewer in 19, more in 5; p = 0.002 |
+| rollout time, total (median) | 25,790 s (913 s) | 24,425 s (896 s) | shorter in 11, longer in 13; p = 0.88 |
+
+- **Same score.** The loop resolves the same instances as stock.
+- **Fewer tokens, same time.** T=2 writes 0.65x the reasoning tokens and makes 0.75x the tool calls, and it
+  decodes at 0.71x, so an instance takes as long as on stock.
+- **Against the shipped preset it loses time.** Both arms ran without a draft. The shipped `qwen38` decodes at
+  1.4 to 2.2x the no-draft speed with its MTP head, which the loop cannot use.
+- **Not measured:** how far two stock runs differ in tokens on these 24 instances. Each batch has one stock
+  run, so the token difference is a paired result on one draw per arm.
+
+Verdict: `QWEN38_LOOP` stays opt-in. No resolution gain, no time gain, a quarter less KV pool (549K to 397K
+tokens). Receipts: `swe-b1-shape.json`, `swe-b2-shape.json`, `swe-pooled.json`; cells
+`evals/swebench/runs/qwen38-omp-lb{1,2}-t{1,2}`.
