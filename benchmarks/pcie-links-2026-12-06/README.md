@@ -50,6 +50,28 @@ GPU-to-GPU traffic rides the NVLink bridge (38.4 GiB/s measured), so the riser l
 - **Load does not provoke them.** Saturating the link changes what a bit error turns into, not how many there are: 2,800 GiB over branch 2 produced no error.
 - **Root-port parity flags are not lane errors.** Each of the 5 receiver errors came with a parity mismatch on 3 to 6 of the root port's 8 lanes in the same 2-second row. None of the speed changes left one. The R9700 rig reads these bursts as the trace of a pass through Recovery; here they mark only the Recovery that follows a receiver error at the card.
 
+## Overnight under load (added 2026-12-07)
+
+Loggers ran through three more SWE-bench cells, 20:54 to 07:58: 11.1 hours logged, 6.9 hours with the links at full speed (`overnight-swe-lane.json`).
+
+| | Branch 1 (GPU 0, 8 GT/s) | Branch 2 (GPU 1, 16 GT/s) |
+|---|---|---|
+| Receiver errors | 0 | 16, one every 26 minutes at full speed |
+| Bad TLPs | 0 | 2 |
+| Lane errors, NAKs received, replays, rollovers | 0 | 0 |
+| Changes up, slow ones | 73, 16 slow (longest 99 ms) | 73, none slow |
+
+| Card temperature (GPU 1) | Hours at 16 GT/s | Receiver errors |
+|---|---|---|
+| under 55 °C | 0.65 | 1 |
+| 55 to 64 °C | 2.07 | 1 |
+| 65 to 69 °C | 1.84 | 2 |
+| 70 to 74 °C | 2.37 | 12 |
+
+- **Errors lean to the hot end, the opposite of the R9700 rig.** 12 of 16 came at 70 °C or more, in a third of the time (binomial p = 0.001). Six of those fell within nine minutes (22:09 to 22:18); counted as one event the lean is weaker (p = 0.04). One night does not settle it.
+- The overall rate, 2.3 an hour, is a bit error ratio near 8e-15.
+- Every receiver error added exactly one to the driver's L0-to-Recovery count and left a multi-lane parity burst at the root port (16 of 16).
+
 ## Speed changes
 
 The NVIDIA driver parks an idle card's link at 2.5 GT/s (through 5 GT/s) and raises it when the card gets work. A one-token request holds the link up for about 17 seconds.
@@ -103,6 +125,7 @@ From the kernel's `available PCIe bandwidth` line (`boot-trained-speed.txt`). Th
 | `wake-requests.json`, `wake-speed-full-rate.txt`, `wake-speed-log-200us.json` | the wake test: requests, the root ports polled 252,000 times a second, and every slow training with its last eight link states |
 | `decode-load.json` | the decode run's requests |
 | `power-mode-*.json` | idle and busy arms and 60 s of root-port polling in "prefer maximum performance", and 30 s after the return to adaptive |
+| `overnight-swe-lane.json` | the overnight lane: every error with card temperature, time at full speed per temperature band |
 | `window.log`, `window2.log` | the two scripts' own logs |
 | `run/` | the scripts as they ran: the two gap scripts, the request generators, the power-mode helper and the summary script (paths point at the host's work directory) |
 
