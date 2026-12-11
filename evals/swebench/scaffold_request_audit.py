@@ -99,7 +99,31 @@ class H(BaseHTTPRequestHandler):
             if len(users) >= 8: break
         if users:
             slim["user0"] = users[0]; slim["users"] = users
-        LOG.write(json.dumps({"scaffold": open("/cap/current").read().strip(), "path": self.path,
+        # the rest of what the model is shown, as digests here and in full beside
+        # the receipt (<scaffold>.system.txt / .tools.json in the work dir): the
+        # system prompt and the tool list are where a changed container shows up
+        # first — a stack mode, a new image layer, another scaffold's config
+        # home the scaffold discovers. Compare two audits to compare two setups.
+        sysm = [body["system"]] if isinstance(body.get("system"), str) else []
+        if isinstance(body.get("instructions"), str): sysm.append(body["instructions"])
+        for m in msgs or []:
+            if not (isinstance(m, dict) and m.get("role") in ("system", "developer")): continue
+            c = m.get("content")
+            if isinstance(c, list):
+                c = "".join(x.get("text") or x.get("input_text") or "" for x in c if isinstance(x, dict))
+            if isinstance(c, str): sysm.append(c)
+        st = "\n\x1e\n".join(sysm)
+        tools = body.get("tools") if isinstance(body.get("tools"), list) else []
+        names = sorted(str((t.get("function") if isinstance(t.get("function"), dict) else t).get("name"))
+                       for t in tools if isinstance(t, dict))
+        slim["_shown"] = {"system_len": len(st), "system_sha256": hashlib.sha256(st.encode()).hexdigest()[:16],
+                          "tools_sha256": hashlib.sha256(json.dumps(tools, sort_keys=True).encode()).hexdigest()[:16],
+                          "tool_names": names}
+        cur = open("/cap/current").read().strip()
+        if (st or tools) and not os.path.exists("/cap/" + cur + ".system.txt"):
+            open("/cap/" + cur + ".system.txt", "w").write(st)
+            open("/cap/" + cur + ".tools.json", "w").write(json.dumps(tools, indent=1, sort_keys=True))
+        LOG.write(json.dumps({"scaffold": cur, "path": self.path,
                               "user_agent": self.headers.get("User-Agent"), "auth": self._auth(),
                               "body": slim}) + "\n"); LOG.flush()
         text = "I cannot make changes; the task is complete as-is."
@@ -287,17 +311,40 @@ def main() -> int:
     ap.add_argument("--per-scaffold-timeout", type=int, default=180)
     ap.add_argument("--receipt", help="write the audited bodies + verdicts as JSON here")
     ap.add_argument("--workdir", help="host dir mounted at /cap (default: a temp dir)")
+    ap.add_argument("--stack-mode", default=dr.default_stack_mode(), choices=dr.STACK_MODES,
+                    help="audit the scaffold as the lane will run it: `image` = inside a per-instance rollout "
+                         "image, `bind` = the official eval image with the bind stack mounted "
+                         f"(default from ${dr.STACK_MODE_ENV}, else image)")
     args = ap.parse_args()
 
     scaffolds = args.scaffolds.split()
     allow = {e for e in args.allow_effort.split(",") if e}
+    bind = args.stack_mode == "bind"
+    stack_args: list[str] = []
+    stack_manifest = None
     image = args.image
-    if not image:
-        rc, out, _ = dr.sh("docker", "images", "--format", "{{.Repository}}:{{.Tag}}", check=False, capture=True)
-        cands = [l for l in (out or "").splitlines() if l.startswith("swebench-rollout/")]
-        image = cands[0] if cands else dr.ensure_rollout_image(args.instance_id)
-    # the janitor deletes swebench-rollout/* once their prediction lands; pin our copy
-    pinned = "swebench-rollout-audit:latest"
+    if bind:
+        no_stack = [sc for sc in scaffolds if sc not in dr.BIND_SCAFFOLDS]
+        if no_stack:
+            print(f"[audit] FAIL: --stack-mode bind has no bind stack for {no_stack} "
+                  f"(bind stacks exist for: {', '.join(dr.BIND_SCAFFOLDS)})", flush=True)
+            return 2
+        for sc in scaffolds:
+            stack_dir, stack_manifest = dr.ensure_bind_stack(sc)
+            stack_args += dr.bind_stack_mount_args(stack_dir, sc)
+        if not image:
+            rc, out, _ = dr.sh("docker", "images", "--format", "{{.Repository}}:{{.Tag}}", check=False, capture=True)
+            cands = [l for l in (out or "").splitlines() if l.startswith("swebench/sweb.eval.x86_64.")]
+            image = cands[0] if cands else dr.ensure_base_image(args.instance_id)
+        # the janitor may drop eval images when the disk runs low; pin our copy
+        pinned = "swebench-base-audit:latest"
+    else:
+        if not image:
+            rc, out, _ = dr.sh("docker", "images", "--format", "{{.Repository}}:{{.Tag}}", check=False, capture=True)
+            cands = [l for l in (out or "").splitlines() if l.startswith("swebench-rollout/")]
+            image = cands[0] if cands else dr.ensure_rollout_image(args.instance_id)
+        # the janitor deletes swebench-rollout/* once their prediction lands; pin our copy
+        pinned = "swebench-rollout-audit:latest"
     dr.sh("docker", "tag", image, pinned, check=True)
 
     work = Path(args.workdir) if args.workdir else Path(tempfile.mkdtemp(prefix="scaffold-audit-"))
@@ -307,10 +354,10 @@ def main() -> int:
                                                  args.per_scaffold_timeout))
     (work / "requests.jsonl").write_text("")
     (work / "current").write_text("")
-    print(f"[audit] image={image} (pinned {pinned}) work={work} scaffolds={scaffolds}", flush=True)
+    print(f"[audit] stack={args.stack_mode} image={image} (pinned {pinned}) work={work} scaffolds={scaffolds}", flush=True)
     t0 = time.time()
     cmd = ["docker", "run", "--rm", "--name", f"scaffold-audit-{int(t0)}",
-           "-v", f"{work}:/cap", "--env", "HOME=/root", "--workdir", "/testbed",
+           "-v", f"{work}:/cap", *stack_args, "--env", "HOME=/root", "--workdir", "/testbed",
            "--env", f"SWEBENCH_API_KEY_EXPECT={dr.api_key()}",
            pinned, "bash", "-lc", "bash /cap/run_all.sh"]
     proc = subprocess.run(cmd, text=True, capture_output=True,
@@ -370,6 +417,7 @@ def main() -> int:
     if args.receipt:
         Path(args.receipt).write_text(json.dumps({
             "date": time.strftime("%Y-%m-%d %H:%M"), "served_name": args.served_name, "image": image,
+            "stack_mode": args.stack_mode, "stack": stack_manifest,
             "context_window": args.context_window, "output_budget": dr.OUTPUT_BUDGET,
             "output_cap_floor": dr.OUTPUT_CAP_FLOOR, "api_auth": dr.api_auth_enabled(),
             "allow_effort": sorted(allow), "verdicts": verdicts,

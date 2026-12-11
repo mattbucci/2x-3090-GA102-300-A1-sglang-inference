@@ -28,6 +28,8 @@
 #                             once at a stack flip: triton/flashinfer caches
 #                             from the previous torch/cu are dead weight)
 #        SERVER_TIMEOUT   (default 1800 s — a fresh cache volume recompiles)
+#        SWEBENCH_STACK_MODE  image | bind — the mini rollout and the request
+#                             audit run in this stack mode (docker_rollout.py)
 #        SERVE_* / SERVE_ALLOW_STALE_IMAGE as in serve_backend.sh
 # Exit:  0 all presets PASS; 1 otherwise. Receipt: $SMOKE_DIR/<preset>/smoke-receipt.json
 #
@@ -138,7 +140,11 @@ smoke_preset() {
 
   # 1. scaffold request audit (no GPU) — auth column must pass with the bakeoff key
   local audit_scaffolds="$SMOKE_SCAFFOLD"
-  [[ " $audit_scaffolds " == *" dcode "* ]] || audit_scaffolds="$audit_scaffolds dcode"
+  # dcode rides along as a second auth witness — it exists only in the
+  # per-instance rollout image, so not under SWEBENCH_STACK_MODE=bind
+  if [ "${SWEBENCH_STACK_MODE:-image}" != "bind" ]; then
+    [[ " $audit_scaffolds " == *" dcode "* ]] || audit_scaffolds="$audit_scaffolds dcode"
+  fi
   python "$SWEBENCH_DIR/scaffold_request_audit.py" --served-name "$served" --scaffolds "$audit_scaffolds" \
     --receipt "$d/scaffold-audit.json" > "$d/scaffold-audit.log" 2>&1
   rc=$?
@@ -207,12 +213,16 @@ smoke_preset() {
     # meta.json = {"runs": [per-run entries...], "scaffold", "model"}; the isolation
     # facts live on the latest run entry, not at the top level.
     meta_ok=$(python3 -c "import json; m=json.load(open('$out/meta.json'))['runs'][-1]; print('ok' if m.get('serve_mode')=='docker' and m.get('network_mode')=='none' and m.get('context_window',0)>=262144 and m.get('prompt_delivery')=='stdin-file' and m.get('mount_staging')=='neutral' and m.get('git_history')=='reinit-1-commit' else f\"serve_mode={m.get('serve_mode')} network_mode={m.get('network_mode')} context_window={m.get('context_window')} prompt_delivery={m.get('prompt_delivery')} mount_staging={m.get('mount_staging')} git_history={m.get('git_history')}\")" 2>/dev/null || echo "no meta.json")
+    # the rollout must have run in the stack mode this smoke was asked for
+    local want_stack="${SWEBENCH_STACK_MODE:-image}" got_stack
+    got_stack=$(python3 -c "import json; print(json.load(open('$out/meta.json'))['runs'][-1].get('stack_mode') or 'image')" 2>/dev/null || echo "?")
+    [ "$meta_ok" = "ok" ] && [ "$got_stack" != "$want_stack" ] && meta_ok="stack_mode=$got_stack (asked for $want_stack)"
     local budget trip
     # the `context budget:` line is in each instance's stderr section (logs/<iid>.log), not the lane log
     budget="$(cat "$out"/logs/*.log 2>/dev/null | grep -c 'context budget:')"; budget="${budget:-0}"
     trip="$(grep -c 'CONTEXT-BUDGET TRIPWIRE\|BRIDGE CHECK FAILED' "$d/rollout-$SMOKE_SCAFFOLD.log" 2>/dev/null)"; trip="${trip:-0}"
     if [ "$preds" -ge "$SMOKE_INSTANCES" ] && [ "$nonempty" -ge 1 ] && [ "$meta_ok" = "ok" ] && [ "$trip" = "0" ]; then
-      mark rollout PASS "rc=$rc preds=$preds nonempty=$nonempty meta=$meta_ok budget_lines=$budget"
+      mark rollout PASS "rc=$rc preds=$preds nonempty=$nonempty meta=$meta_ok stack=$got_stack budget_lines=$budget"
     else
       mark rollout FAIL "rc=$rc preds=$preds nonempty=$nonempty meta=$meta_ok tripwires=$trip ($d/rollout-$SMOKE_SCAFFOLD.log)"; fail=1
     fi

@@ -48,6 +48,14 @@
 #   PAUSE_FILE      while this path exists the cycle waits before touching the
 #                   GPU (default /tmp/run-model-cycle-logs/PAUSE) — the hook for
 #                   stack flips / image rebuilds at a cycle boundary
+#   SWEBENCH_STACK_MODE  image | bind — how the scaffold gets into the rollout
+#                   container (read by docker_rollout.py and
+#                   scaffold_request_audit.py; default image). bind = the
+#                   official eval image as pulled + the omp binary and ripgrep
+#                   bind-mounted read-only: no per-instance image build
+#   INFLIGHT_AUDIT_INTERVAL  seconds between leak audits of the lane while it
+#                   rolls (default 1800; 0 = off). Read-only; a failure is a
+#                   WARNING line here, days before the Phase-4.5 gate
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -180,6 +188,45 @@ relaunch_dead_server() {   # <lane label> <rollout log path>
   wait_ready || { stop_server; exit 1; }
 }
 
+# --- in-flight leak audit -----------------------------------------------------
+# The Phase-4.5 gate stops a cell unscored on any EXPOSED instance, and every
+# one of the five times it fired (2026-10-21 .. 2026-12-06) it was a new
+# false-positive shape in the classifier, found only after the lane closed
+# and the cycle had exited. Run the same audit on the lane WHILE it rolls:
+# read-only, a few seconds of CPU, report next to the cycle's logs (not in
+# the cell). A failure is a WARNING here — the row that trips the gate is
+# known within INFLIGHT_AUDIT_INTERVAL of landing, with the rest of the lane
+# still to roll, instead of at the gate.
+INFLIGHT_AUDIT_INTERVAL="${INFLIGHT_AUDIT_INTERVAL:-1800}"
+INFLIGHT_PID=""
+start_inflight_audit() {   # <scaffold> <cell dir>
+  [ "$INFLIGHT_AUDIT_INTERVAL" -gt 0 ] 2>/dev/null || return 0
+  (
+    SLEEP_PID=""
+    trap '[ -n "$SLEEP_PID" ] && kill "$SLEEP_PID" 2>/dev/null; exit 0' TERM INT
+    last=-1
+    while :; do
+      sleep "$INFLIGHT_AUDIT_INTERVAL" & SLEEP_PID=$!
+      wait "$SLEEP_PID" || exit 0
+      rows=$(wc -l < "$2/predictions.jsonl" 2>/dev/null || echo 0)
+      { [ "$rows" -gt 0 ] && [ "$rows" != "$last" ]; } || continue
+      last=$rows
+      if python "$REPO_DIR/evals/swebench/audit_leakage.py" --run "$2" --require-isolation \
+           --json "$LOG_DIR/leak-audit-inflight-$1.json" > "$LOG_DIR/leak-audit-inflight-$1.log" 2>&1; then
+        log "in-flight leak audit $1: ok at $rows rows"
+      else
+        log "WARNING: in-flight leak audit FAILS at $rows rows ($1) — the Phase-4.5 gate will leave this cell unscored unless the cause is fixed before the lane closes; see $LOG_DIR/leak-audit-inflight-$1.log"
+      fi
+    done
+  ) &
+  INFLIGHT_PID=$!
+}
+stop_inflight_audit() {
+  [ -n "$INFLIGHT_PID" ] && kill "$INFLIGHT_PID" 2>/dev/null
+  INFLIGHT_PID=""
+}
+trap stop_inflight_audit EXIT
+
 # --- Phase 0: per-preset kernel smoke (only for presets that need it) ---
 if needs_kernel_smoke "$PRESET"; then
   run_kernel_smoke
@@ -241,8 +288,9 @@ for SCAFFOLD in $SCAFFOLDS; do
   [ -n "${INSTANCE_IDS:-}" ] && N_FLAG=(--instance-ids $INSTANCE_IDS)
 
   RELAUNCHES=0
+  start_inflight_audit "$SCAFFOLD" "$OUT"
   while :; do
-    log "rollout $SCAFFOLD (out=$OUT instances=${INSTANCES:-300} timeout=$TIMEOUT)"
+    log "rollout $SCAFFOLD (out=$OUT instances=${INSTANCES:-300} timeout=$TIMEOUT stack=${SWEBENCH_STACK_MODE:-image})"
     cp -f "$LOG_DIR/serve-backend.json" "$OUT/serve-backend.json" 2>/dev/null || true
     python "$REPO_DIR/evals/swebench/docker_rollout.py" \
       --model "sglang/$PRESET" \
@@ -260,6 +308,7 @@ for SCAFFOLD in $SCAFFOLDS; do
     [ "$rc" -eq 77 ] || break
     relaunch_dead_server "$SCAFFOLD" "$LOG_DIR/rollout-$SCAFFOLD.log"
   done
+  stop_inflight_audit
   NEED_RESCORE+=("$SCAFFOLD")
 done
 

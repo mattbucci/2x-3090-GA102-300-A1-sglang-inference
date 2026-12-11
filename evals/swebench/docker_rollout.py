@@ -8,10 +8,12 @@ its fix will be graded in.
 Per-instance flow:
   1. Pull the upstream eval image  swebench/sweb.eval.x86_64.<normalized>:latest
      (instance_id with __ -> _1776_ per the swebench tag convention).
-  2. Build a rollout image  swebench-rollout/<instance_id>:latest  by adding
-     Node + opencode + little-coder + ripgrep on top of the eval image
-     (Dockerfile.rollout). claw-code lives in Dockerfile.rollout-claw
-     because of its Rust build + Anthropic-proxy requirement.
+  2. `--stack-mode image`: build a rollout image
+     swebench-rollout/<instance_id>:latest  by adding Node + the scaffold
+     roster + ripgrep on top of the eval image (Dockerfile.rollout).
+     `--stack-mode bind` (omp lane): no build — the eval image runs as
+     pulled and the scaffold binary + ripgrep are bind-mounted read-only
+     from a host-staged stack (see the "stack mode" section below).
   3. Run a container with --network none (default) — the only reachable
      address is the SGLang server at 127.0.0.1:<port>, forwarded through
      net_bridge.py over a bind-mounted unix socket; /testbed's git history is re-initialised to
@@ -43,6 +45,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -50,6 +53,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -113,14 +117,20 @@ def scaffold_pin(scaffold: str) -> str:
     }[scaffold]
 
 
-def check_cell_pin(predictions_path: Path, scaffold: str) -> tuple[bool, str]:
+def check_cell_pin(predictions_path: Path, scaffold: str,
+                   stack_mode: str | None = None) -> tuple[bool, str]:
     """(ok, message) — ok when every existing row of the cell ran under the pin
     this code rolls for `scaffold` (rows without the field count as the legacy
     pin). Called before any resume touches the file (docker_rollout.py
-    --skip-existing; reroll_infra_failures.py BEFORE it strips)."""
+    --skip-existing; reroll_infra_failures.py BEFORE it strips).
+
+    With `stack_mode` given, the rows must also have run under that stack mode
+    (rows without `stack_mode` are `image`, the only mode before 2026-12): a
+    cell is one harness configuration end to end, the same rule as the pin."""
     want = scaffold_pin(scaffold)
     legacy = LEGACY_SCAFFOLD_PINS.get(scaffold, want)
     seen: dict[str, int] = {}
+    modes: dict[str, int] = {}
     crashed = 0
     for line in predictions_path.read_text().splitlines():
         try:
@@ -140,13 +150,22 @@ def check_cell_pin(predictions_path: Path, scaffold: str) -> tuple[bool, str]:
             continue
         pin = d.get("scaffold_pin") or legacy
         seen[pin] = seen.get(pin, 0) + 1
+        mode = d.get("stack_mode") or "image"
+        modes[mode] = modes.get(mode, 0) + 1
     bad = {pin: n for pin, n in seen.items() if pin != want}
     if bad:
         return False, (f"SCAFFOLD PIN MISMATCH: {predictions_path} holds {bad} rows but this code rolls "
                        f"{want!r} — a changed pin is a new cell: rename the old dir with a quarantine "
                        f"suffix and roll fresh (never mix pins inside one predictions.jsonl)")
+    if stack_mode is not None:
+        bad_modes = {m: n for m, n in modes.items() if m != stack_mode}
+        if bad_modes:
+            return False, (f"STACK MODE MISMATCH: {predictions_path} holds {bad_modes} rows but this run is "
+                           f"--stack-mode {stack_mode} — a changed stack mode is a new cell: roll it under "
+                           f"a new run tag (never mix stack modes inside one predictions.jsonl)")
     tail = f", {crashed} crash rows (no scaffold ran) not counted" if crashed else ""
-    return True, f"scaffold pin {want!r} ({sum(seen.values())} existing rows match{tail})"
+    mode_note = f", stack mode {stack_mode}" if stack_mode is not None else ""
+    return True, f"scaffold pin {want!r}{mode_note} ({sum(seen.values())} existing rows match{tail})"
 
 
 def parse_args():
@@ -207,6 +226,13 @@ def parse_args():
                    help="Force `docker build` even when the rollout image already "
                         "exists. Use after Dockerfile.rollout changes (e.g. adding "
                         "a new scaffold) so the layered binaries are present.")
+    p.add_argument("--stack-mode", default=default_stack_mode(), choices=STACK_MODES,
+                   help="How the scaffold gets into the container. `image` = build "
+                        "swebench-rollout/<iid> per instance (Dockerfile.rollout, the whole "
+                        "roster). `bind` = run the official eval image as pulled and "
+                        "bind-mount the lane's scaffold binary + ripgrep read-only from a "
+                        f"host-staged stack; scaffolds with a bind stack: {', '.join(BIND_SCAFFOLDS)}. "
+                        f"Default from ${STACK_MODE_ENV}, else image.")
     return p.parse_args()
 
 
@@ -1253,6 +1279,160 @@ def rollout_image_tag(instance_id: str) -> str:
     return f"swebench-rollout/{instance_id}:latest"
 
 
+# --- stack mode (issue #17) ---------------------------------------------------
+# How the scaffold gets into the container.
+#
+# `image` (the only mode until 2026-12): build swebench-rollout/<iid> = the
+# official eval image + Node + the WHOLE scaffold roster, once per instance.
+# No layer is shared across instances, so every instance pays the full build:
+# measured 2026-12-10 from session timestamps, wall minus the agent's own
+# session is 323 s median on the qwen38 omp v6 lane (30.4 h of its 78.0 h) and
+# 318 s on qwen36-ream omp v6, where the agent itself needs 66 s — 82 % of
+# that lane's wall clock. Each build also leaves ~8 GB of unshared layers for
+# the janitor and a live dependency on npm / PyPI / apt (85 crash rows lost to
+# registry outages, see BUILD_RETRY_DELAYS below).
+#
+# `bind`: run the official swebench/sweb.eval.x86_64.<iid> image AS PULLED and
+# bind-mount, read-only, the files the lane's scaffold needs from a
+# host-staged stack directory. Only omp — the default lane — has a bind stack:
+# it is one static binary plus ripgrep, which is everything Dockerfile.rollout
+# adds that the omp lane can reach (ripgrep is the one NEW apt package of that
+# build; curl / xz-utils / ca-certificates are already in the eval image).
+# The node-based legacy scaffolds keep the per-instance image so their
+# historical cells still reproduce.
+#
+# What the agent can tell apart between the modes: `bind` has no /opt/node,
+# no other scaffolds' binaries or config homes, no `dcode` conda env, and the
+# two tool paths are bind mounts (their sources sit under a neutral,
+# content-addressed /var/tmp/rk-<hash>/t<i> — nothing in mountinfo names the
+# benchmark, the instance, the model or the scaffold). PATH is the eval
+# image's own (the image mode only prepended /opt/node/bin).
+#
+# The mode is part of the cell's identity: rows and meta.json carry
+# `stack_mode`, and check_cell_pin refuses a resume that would mix modes.
+STACK_MODES = ("image", "bind")
+STACK_MODE_ENV = "SWEBENCH_STACK_MODE"
+BIND_SCAFFOLDS = ("omp",)
+RG_VERSION = "13.0.0-2ubuntu0.1"   # jammy's ripgrep: the build Dockerfile.rollout's apt-get installs (vendor_rg.sh)
+
+
+def default_stack_mode() -> str:
+    """$SWEBENCH_STACK_MODE if set (run_model_cycle.sh / the smoke script pass
+    the environment through), else `image`. An unknown value is an error, not a
+    silent fallback: a typo must not roll a three-day cell in the other mode."""
+    mode = os.environ.get(STACK_MODE_ENV, "").strip() or "image"
+    if mode not in STACK_MODES:
+        raise SystemExit(f"{STACK_MODE_ENV}={mode!r}: expected one of {', '.join(STACK_MODES)}")
+    return mode
+
+
+def _vendor_pin(script: str, version: str) -> str | None:
+    """The sha256 pinned for `version` in a vendor_*.sh `declare -A SHA=( [ver]=sha )` table."""
+    txt = (THIS_DIR / script).read_text()
+    m = re.search(r"^declare -A SHA=\(\n((?:.*\n)*?)\)", txt, re.M)
+    if not m:
+        return None
+    row = re.search(r"^\s*\[" + re.escape(version) + r"\]=([0-9a-f]{64})\s*$", m.group(1), re.M)
+    return row.group(1) if row else None
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def bind_stack_spec(scaffold: str) -> list[dict]:
+    """The files the bind stack mounts for `scaffold`: where the vendored copy
+    lives in the repo, the path it is mounted at, and its pinned sha256."""
+    if scaffold not in BIND_SCAFFOLDS:
+        raise ValueError(f"no bind stack for scaffold {scaffold!r} (bind stacks exist for: {', '.join(BIND_SCAFFOLDS)}); "
+                         f"use --stack-mode image")
+    a = dockerfile_args()
+    return [
+        {"dst": "/usr/local/bin/omp", "src": DOCKER_CTX / f"omp-{a['OMP_VERSION']}-linux-x64",
+         "version": a["OMP_VERSION"], "vendor": "vendor_omp.sh",
+         "sha256": _vendor_pin("vendor_omp.sh", a["OMP_VERSION"])},
+        {"dst": "/usr/bin/rg", "src": DOCKER_CTX / f"rg-{RG_VERSION}-linux-x64",
+         "version": RG_VERSION, "vendor": "vendor_rg.sh",
+         "sha256": _vendor_pin("vendor_rg.sh", RG_VERSION)},
+    ]
+
+
+def ensure_bind_stack(scaffold: str, root: Path | None = None) -> tuple[Path, dict]:
+    """Stage the bind stack and return (dir, manifest).
+
+    Every vendored file is checked against its pinned sha256, then copied to
+    root/rk-<hash>/t<i> (mode 0555), where <hash> covers the mount paths and
+    the file hashes — so a re-pinned tool gets a new directory instead of
+    changing files under a container that has them mounted. An existing
+    directory is reused only if its files still hash to the pins (a mismatch
+    is replaced, never trusted). The names are neutral on purpose: bind-source
+    paths are readable inside the sandbox through /proc/self/mountinfo."""
+    root = root or STAGE_ROOT
+    spec = bind_stack_spec(scaffold)
+    for f in spec:
+        if not f["sha256"]:
+            raise RuntimeError(f"bind stack: no sha256 pinned for {f['src'].name} in evals/swebench/{f['vendor']}")
+        if not f["src"].is_file():
+            raise RuntimeError(f"bind stack: {f['src']} is missing — run evals/swebench/{f['vendor']}")
+        got = _sha256_file(f["src"])
+        if got != f["sha256"]:
+            raise RuntimeError(f"bind stack: {f['src']} sha256 {got} != pinned {f['sha256']} — "
+                               f"re-run evals/swebench/{f['vendor']}")
+    key = hashlib.sha256("\n".join(f"{f['dst']}={f['sha256']}" for f in spec).encode()).hexdigest()[:12]
+    stack = root / f"rk-{key}"
+    names = [f"t{i}" for i in range(len(spec))]
+
+    def _intact() -> bool:
+        return stack.is_dir() and all(
+            (stack / n).is_file() and os.access(stack / n, os.X_OK) and _sha256_file(stack / n) == f["sha256"]
+            for n, f in zip(names, spec))
+
+    reused = _intact()
+    if not reused:
+        tmp = Path(tempfile.mkdtemp(prefix="rk-tmp-", dir=root))
+        for n, f in zip(names, spec):
+            shutil.copyfile(f["src"], tmp / n)
+            os.chmod(tmp / n, 0o555)
+        os.chmod(tmp, 0o755)
+        if stack.exists():
+            # A stale copy: move it aside before the swap (a container that has
+            # its files mounted keeps the inodes; nothing is modified in place).
+            os.replace(stack, root / f"rk-stale-{key}-{os.getpid()}")
+        os.replace(tmp, stack)
+        if not _intact():
+            raise RuntimeError(f"bind stack: staging {stack} failed verification")
+    manifest = {
+        "scaffold": scaffold,
+        "dir": str(stack),
+        "reused": reused,
+        "files": [{"mount": f["dst"], "source": f"{stack.name}/{n}", "vendored": f["src"].name,
+                   "version": f["version"], "sha256": f["sha256"]} for n, f in zip(names, spec)],
+    }
+    return stack, manifest
+
+
+def bind_stack_mount_args(stack: Path, scaffold: str) -> list[str]:
+    """docker-run arguments that mount the staged stack read-only."""
+    return [tok for i, f in enumerate(bind_stack_spec(scaffold))
+            for tok in ("--mount", f"type=bind,src={stack / f't{i}'},dst={f['dst']},readonly")]
+
+
+# `docker run` pulls a missing image on its own. In image mode that cannot
+# succeed (swebench-rollout/* exists only locally: rc=125, an infra row). In
+# bind mode it WOULD succeed — inside the timed run, and with docker's
+# "Unable to find image ... locally" on stderr, which audit_predictions.py
+# reads as an infra failure: an instance whose eval image vanished between
+# ensure_base_image() and the run (the janitor reclaiming disk) and whose
+# model then returned no patch would be re-rolled, a free second attempt.
+# `--pull never` makes the vanished image what it is in image mode: rc=125,
+# no scaffold ran, re-rolled through ensure_base_image().
+BIND_RUN_ARGS = ["--pull", "never"]
+
+
 # Every per-instance build re-runs the Dockerfile from its own base image
 # (no layer is shared across instances), so each one fetches the npm / PyPI
 # payloads live. A registry blip therefore lands as a crash-row STREAK, not
@@ -1308,6 +1488,60 @@ def ensure_rollout_image(instance_id: str, *, no_pull: bool = False,
                   f"— retrying in {delay}s", flush=True)
             time.sleep(delay)
     raise AssertionError("unreachable")
+
+
+def ensure_base_image(instance_id: str, *, no_pull: bool = False) -> str:
+    """`--stack-mode bind`: the official eval image for the instance, pulled if
+    it is not present. Nothing is built. The pull gets the same bounded retry
+    as the image-mode build (a registry blip otherwise lands as a streak of
+    crash rows); retries are recorded on the row as `image_build_retries`."""
+    base_tag = _swebench_image_tag(instance_id)
+    rc, _, _ = sh("docker", "image", "inspect", base_tag, check=False, capture=True)
+    if rc == 0:
+        return base_tag
+    if no_pull:
+        raise RuntimeError(f"{base_tag} is not present locally and --no-pull was given")
+    attempts = len(BUILD_RETRY_DELAYS) + 1
+    for attempt in range(1, attempts + 1):
+        rc_pull = sh("docker", "pull", base_tag, check=False)
+        if rc_pull == 0:
+            BUILD_RETRIES[instance_id] = attempt - 1
+            return base_tag
+        if attempt == attempts:
+            raise RuntimeError(f"docker pull {base_tag} failed (rc={rc_pull}) after {attempts} attempts")
+        delay = BUILD_RETRY_DELAYS[attempt - 1]
+        print(f"  eval image pull failed (attempt {attempt}/{attempts}, rc={rc_pull}) "
+              f"— retrying in {delay}s", flush=True)
+        time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
+def image_id(image_tag: str) -> str:
+    """The local image id for a tag ('' if it cannot be read) — provenance for the per-instance log."""
+    rc, out, _ = sh("docker", "image", "inspect", "-f", "{{.Id}}", image_tag, check=False, capture=True)
+    return (out or "").strip() if rc == 0 else ""
+
+
+def build_run_cmd(*, container_name: str, image_tag: str, inner: str, network_mode: str,
+                  bridge_sock: Path | None, stage: Path, scaffold_envs: list[str],
+                  stack_args: list[str] | None = None, keep_containers: bool = False) -> list[str]:
+    """The `docker run` command for one instance. `stack_args` are the bind
+    stack's read-only mounts (`--stack-mode bind`); empty in image mode, where
+    the scaffold is already in the image."""
+    return [
+        "docker", "run",
+        *([] if keep_containers else ["--rm"]),
+        "--name", container_name,
+        *network_docker_args(network_mode, bridge_sock, stage),
+        "-v", f"{stage / 'prompt.md'}:{PROMPT_FILE}:ro",
+        *(stack_args or []),
+        "--env", f"CLEANUP_PROMPT={CLEANUP_PROMPT}",
+        "--env", "HOME=/root",
+        *scaffold_envs,
+        "--workdir", "/testbed",
+        image_tag,
+        "bash", "-lc", inner,
+    ]
 
 
 PROMPT_TEMPLATE = """\
@@ -1580,8 +1814,17 @@ def main():
 
     served = args.served_name or args.model.split("/", 1)[-1]
     pin = scaffold_pin(args.scaffold)
+    bind = args.stack_mode == "bind"
+    if bind and args.scaffold not in BIND_SCAFFOLDS:
+        print(f"  --stack-mode bind: no bind stack for scaffold {args.scaffold!r} "
+              f"(bind stacks exist for: {', '.join(BIND_SCAFFOLDS)}) — roll it with --stack-mode image", flush=True)
+        return 2
+    if bind and args.rebuild_image:
+        print("  --rebuild-image has no meaning with --stack-mode bind (nothing is built)", flush=True)
+        return 2
     if args.skip_existing and (Path(args.out) / "predictions.jsonl").exists():
-        ok, msg = check_cell_pin(Path(args.out) / "predictions.jsonl", args.scaffold)
+        ok, msg = check_cell_pin(Path(args.out) / "predictions.jsonl", args.scaffold,
+                                 stack_mode=args.stack_mode)
         print(f"  resume: {msg}", flush=True)
         if not ok:
             return 2
@@ -1616,6 +1859,22 @@ def main():
     else:
         print("Isolation: OFF (--network-mode host) — scaffolds can reach the internet; "
               "cells rolled this way are exposure-confounded", flush=True)
+
+    # Stack mode (see the "stack mode" section): staged ONCE per run — the
+    # 255 MB scaffold binary is hashed against its pin here, not per instance.
+    stack_dir, stack_manifest, stack_args = None, None, []
+    if bind:
+        try:
+            stack_dir, stack_manifest = ensure_bind_stack(args.scaffold)
+        except RuntimeError as e:
+            print(f"  STACK NOT STAGED: {e}", flush=True)
+            return 2
+        stack_args = [*BIND_RUN_ARGS, *bind_stack_mount_args(stack_dir, args.scaffold)]
+        print(f"Stack: bind — official eval images as pulled, no per-instance build; "
+              f"{', '.join(f['mount'] for f in stack_manifest['files'])} mounted read-only from {stack_dir} "
+              f"({'reused' if stack_manifest['reused'] else 'staged'})", flush=True)
+    else:
+        print("Stack: image — per-instance swebench-rollout/<iid> build (Dockerfile.rollout)", flush=True)
 
     # meta.json declares scaffold + model + run dates so future tooling can
     # group predictions.jsonl files by scaffold without inferring from the
@@ -1659,7 +1918,10 @@ def main():
         "git_refs_stripped": True,
         "git_history": "reinit-1-commit",  # official image HEAD (`SWE-bench <setup@swebench.com>`) replaced by one eval@local commit
         "session_snapshot": True,
-        "mount_staging": "neutral",   # bind sources under /var/tmp/rs-*: no benchmark/instance/model/scaffold in mountinfo
+        "mount_staging": "neutral",   # bind sources under /var/tmp/rs-* (and rk-* for the bind stack): no benchmark/instance/model/scaffold in mountinfo
+        # how the scaffold got into the container (absent on pre-2026-12 records = image)
+        "stack_mode": args.stack_mode,
+        "stack": stack_manifest,
     })
     meta["scaffold"] = args.scaffold
     meta["model"] = args.model
@@ -1704,9 +1966,13 @@ def main():
             print(f"[{i+1}/{len(ds)}] {iid}  repo={row['repo']}  base={row['base_commit'][:8]}", flush=True)
             t0 = time.time()
             try:
-                image_tag = ensure_rollout_image(
-                    iid, no_pull=args.no_pull, rebuild=args.rebuild_image,
-                )
+                if bind:
+                    image_tag = ensure_base_image(iid, no_pull=args.no_pull)
+                else:
+                    image_tag = ensure_rollout_image(
+                        iid, no_pull=args.no_pull, rebuild=args.rebuild_image,
+                    )
+                setup_s = round(time.time() - t0, 1)   # pull (bind) or pull + build (image), before the container starts
                 prompt = PROMPT_TEMPLATE.format(
                     problem_statement=row["problem_statement"],
                     hints=row.get("hints_text", "") or "(none)",
@@ -1728,20 +1994,14 @@ def main():
                     + inner_with_diff.replace("echo === DIFF ===",
                                               SESSION_SNAPSHOT + "echo === DIFF ===", 1)
                 )
-                cmd = [
-                    "docker", "run",
-                    *([] if args.keep_containers else ["--rm"]),
-                    "--name", container_name,
-                    *network_docker_args(args.network_mode, bridge_sock, stage),
-                    "-v", f"{stage / 'prompt.md'}:{PROMPT_FILE}:ro",
-                    "--env", f"CLEANUP_PROMPT={CLEANUP_PROMPT}",
-                    "--env", "HOME=/root",
-                    *scaffold_envs,
-                    "--workdir", "/testbed",
-                    image_tag,
-                    "bash", "-lc", inner,
-                ]
+                cmd = build_run_cmd(
+                    container_name=container_name, image_tag=image_tag, inner=inner,
+                    network_mode=args.network_mode, bridge_sock=bridge_sock, stage=stage,
+                    scaffold_envs=scaffold_envs, stack_args=stack_args,
+                    keep_containers=args.keep_containers,
+                )
                 assert_no_harness_cues(cmd, iid)
+                img_id = image_id(image_tag) if bind else ""
                 log_path = out / "logs" / f"{iid}.log"
                 try:
                     proc = subprocess.Popen(
@@ -1774,7 +2034,8 @@ def main():
                 log_path.write_text(
                     f"# command (prompt on stdin: logs/{iid}.prompt.md -> {PROMPT_FILE} via {stage.name}/, never argv; "
                     f"mounts staged under {STAGE_ROOT})\n"
-                    f"# elapsed {elapsed}s   rc={rc}\n"
+                    + (f"# stack bind  base={img_id or '?'}  tools={stack_dir.name}/  setup={setup_s}s\n" if bind else "")
+                    + f"# elapsed {elapsed}s   rc={rc}\n"
                     f"# stdout\n{stdout}\n# stderr\n{stderr}\n"
                 )
 
@@ -1809,6 +2070,10 @@ def main():
                     "model_timeout": rc == 124,
                     "patch_source": patch_source,
                 }
+                if bind:
+                    # absent = image (every row before 2026-12); see check_cell_pin
+                    entry["stack_mode"] = "bind"
+                    entry["setup_seconds"] = setup_s   # the part of rollout_seconds spent before the container started
                 if BUILD_RETRIES.get(iid):
                     entry["image_build_retries"] = BUILD_RETRIES[iid]   # rollout_seconds includes the waits
                 fp.write(json.dumps(entry) + "\n")
@@ -1834,7 +2099,8 @@ def main():
                                      "rollout_error": f"{type(e).__name__}: {e}",
                                      "rollout_seconds": round(time.time() - t0, 1),
                                      "rollout_scaffold": args.scaffold,
-                                     "scaffold_pin": pin}) + "\n")
+                                     "scaffold_pin": pin,
+                                     **({"stack_mode": "bind"} if bind else {})}) + "\n")
                 fp.flush()
                 continue
 

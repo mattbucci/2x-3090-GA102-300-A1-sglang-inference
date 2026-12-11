@@ -35,7 +35,7 @@ from pathlib import Path
 # Import the audit classifier + the rollout's scaffold roster / pin guard
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_predictions import classify_log, INFRA_PATTERNS  # noqa: E402
-from docker_rollout import SUPPORTED_SCAFFOLDS, check_cell_pin  # noqa: E402
+from docker_rollout import SUPPORTED_SCAFFOLDS, check_cell_pin, default_stack_mode  # noqa: E402
 
 
 def main():
@@ -71,7 +71,10 @@ def main():
     # 0. Pin guard BEFORE the strip: a cell rolled under another scaffold pin
     # (the pre-2026-10-09 little-coder control, pi 0.68) must not be re-rolled
     # by this code's pin — rename it with a quarantine suffix instead.
-    ok, msg = check_cell_pin(pred_path, args.scaffold)
+    # ... and under the stack mode the re-roll will use (the docker_rollout.py
+    # child reads the same $SWEBENCH_STACK_MODE): refuse here, before any row
+    # is stripped, rather than in the child after the strip.
+    ok, msg = check_cell_pin(pred_path, args.scaffold, stack_mode=default_stack_mode())
     print(f"  {msg}")
     if not ok:
         return 2
