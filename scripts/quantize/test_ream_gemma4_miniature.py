@@ -21,6 +21,7 @@ Exit 0 = all checks pass.
 
 import argparse
 import copy
+import filecmp
 import json
 import os
 import resource
@@ -388,12 +389,12 @@ def main():
           f"{rows['pairs']} merged pairs, max |diff| {rows['max_err']:.3g}")
 
     present = sorted(os.listdir(merged_dir))
-    needed = ['chat_template.jinja', 'config.json', 'generation_config.json', 'processor_config.json',
-              'ream_merge_report.json', 'tokenizer.json', 'tokenizer_config.json']
-    same_template = open(os.path.join(merged_dir, 'chat_template.jinja'), 'rb').read() == \
-        open(os.path.join(src_dir, 'chat_template.jinja'), 'rb').read() if 'chat_template.jinja' in present else False
-    check('tokenizer, chat template and processor config are in the output', set(needed) <= set(present) and same_template,
-          f'{[n for n in needed if n not in present] or "all present"}, chat template identical: {same_template}')
+    needed = ['config.json', 'generation_config.json', 'ream_merge_report.json']
+    carried = ['tokenizer.json', 'tokenizer_config.json', 'chat_template.jinja', 'processor_config.json']
+    identical = [n for n in carried if n in present
+                 and filecmp.cmp(os.path.join(merged_dir, n), os.path.join(src_dir, n), shallow=False)]
+    check("tokenizer, chat template and processor config in the output are the source model's files, byte for byte",
+          set(needed) <= set(present) and identical == carried, f'{identical}')
 
     # ---- the adapter against the stock forward pass ---------------------------------------------
     sys.path.insert(0, clone)

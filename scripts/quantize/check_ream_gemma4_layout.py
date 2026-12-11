@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Header-only check: does a Gemma 4 MoE checkpoint have the layout the REAM port assumes?
 
-Reads config.json and the JSON header of every *.safetensors file (first 8 bytes: little-endian
-u64 header length, then that many bytes of JSON). No tensor data is read, so it is safe on a host
-that is serving: a few MB of RAM, no GPU.
+Reads config.json, the tokenizer files and the JSON header of every *.safetensors file (first 8
+bytes: little-endian u64 header length, then that many bytes of JSON). No tensor data is read, so it
+is safe on a host that is serving: about 1.2 GB of RAM (torch + transformers + the tokenizer), no GPU.
 
 Checks, against ream-patches/002-gemma4-arch.patch (ream/gemma4.py):
   - the config fields the adapter reads, and the configurations it refuses;
@@ -12,7 +12,10 @@ Checks, against ream-patches/002-gemma4-arch.patch (ream/gemma4.py):
   - nothing else is per-expert, one dtype throughout, no MTP head, vision tower present;
   - with transformers (Gemma 4) + accelerate importable: the stock class that
     AutoModelForCausalLM picks, built on the meta device from the real config (no memory), expects
-    exactly the keys and shapes in the files, and the adapter taken from the patch accepts it.
+    exactly the keys and shapes in the files, and the adapter taken from the patch accepts it;
+  - config.json and generation_config.json come back from a load + save in this env with nothing
+    changed but transformers_version (the env that merges may be older than the one that wrote the
+    checkpoint), and every tokenizer / template / processor file is one the adapter carries over.
 
 Also prints what a merge needs to plan for: the size of the merged checkpoint and an estimate of the
 memory the Merger allocates on its device and in CPU RAM (--merge-size, --calibration-rows,
@@ -25,6 +28,7 @@ Exit 0 = all checks pass.
 """
 
 import argparse
+import filecmp
 import importlib.util
 import json
 import os
@@ -36,6 +40,7 @@ import sys
 import tempfile
 
 os.environ['CUDA_VISIBLE_DEVICES'] = ''
+os.environ.setdefault('HF_HUB_OFFLINE', '1')  # everything read here is a local directory
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PATCH = os.path.join(REPO, 'ream-patches', '002-gemma4-arch.patch')
@@ -83,6 +88,17 @@ def nbytes(tensors, pred):
 
 def gib(n):
     return f'{n / 2 ** 30:.2f} GiB'
+
+
+def json_diff(a, b, path=''):
+    """Paths at which two parsed JSON documents differ."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = []
+        for key in sorted(set(a) | set(b)):
+            sub = f'{path}.{key}' if path else key
+            out += json_diff(a[key], b[key], sub) if key in a and key in b else [sub]
+        return out
+    return [] if a == b else [path]
 
 
 def main():
@@ -208,6 +224,33 @@ def main():
               f'{tuple(views[0].experts.gate_up_proj.shape)}, down_proj {tuple(views[0].experts.down_proj.shape)}, '
               f'act_fn {type(views[0].experts.act_fn).__name__}, {len(resume_keys)} names under {layers_name}')
 
+        # ---- the files next to the weights: what this env's transformers writes back ---------------
+        import transformers
+        from transformers import AutoTokenizer, GenerationConfig
+        rewritten = ('config.json', 'generation_config.json')
+        with tempfile.TemporaryDirectory() as tmp:
+            AutoConfig.from_pretrained(args.model).save_pretrained(tmp)
+            if os.path.isfile(os.path.join(args.model, 'generation_config.json')):
+                GenerationConfig.from_pretrained(args.model).save_pretrained(tmp)
+            changed = {}
+            for name in rewritten:
+                if os.path.isfile(os.path.join(tmp, name)):
+                    with open(os.path.join(args.model, name)) as f1, open(os.path.join(tmp, name)) as f2:
+                        changed[name] = json_diff(json.load(f1), json.load(f2))
+            AutoTokenizer.from_pretrained(args.model).save_pretrained(tmp)
+            carried = [n for n in ream_gemma4.SIDECAR_FILES if os.path.isfile(os.path.join(args.model, n))]
+            reserialised = [n for n in carried if os.path.isfile(os.path.join(tmp, n))
+                            and not filecmp.cmp(os.path.join(args.model, n), os.path.join(tmp, n), shallow=False)]
+        handled = set(ream_gemma4.SIDECAR_FILES) | set(rewritten) | {'model.safetensors.index.json'}
+        left_behind = sorted(n for n in os.listdir(args.model) if os.path.isfile(os.path.join(args.model, n))
+                             and n.rsplit('.', 1)[-1] in ('json', 'jinja', 'model', 'txt') and n not in handled)
+        check(f'config.json and generation_config.json: a load + save with transformers {transformers.__version__} '
+              'changes nothing but transformers_version; no tokenizer / template / processor file is left behind',
+              all(set(paths) <= {'transformers_version'} for paths in changed.values()) and not left_behind,
+              f'changed {changed}; the adapter takes from the source: {carried}'
+              + (f' LEFT BEHIND: {left_behind}' if left_behind else ''))
+        print(f'    tokenizer.save_pretrained alone would have changed: {reserialised or "nothing"}')
+
     # ---- sizes ------------------------------------------------------------------------------------
     total = nbytes(tensors, lambda k: True)
     experts = nbytes(tensors, lambda k: k in expected_per_expert)
@@ -258,7 +301,7 @@ def main():
     print(f'    source checkpoint              {gib(total)}  file-mapped by the loader (page cache, can be evicted)')
 
     print(f'\n{counter[0]} checks, {len(failures)} failed; peak RSS '
-          f'{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.0f} MB (headers and config only)')
+          f'{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.0f} MB (headers, config and tokenizer only)')
     if failures:
         print('FAILED: ' + '; '.join(failures))
         sys.exit(1)

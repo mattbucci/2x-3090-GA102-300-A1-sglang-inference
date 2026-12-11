@@ -36,9 +36,10 @@ REAM is **not vendored under `components/`** — the wrappers expect a clone in
 - **Router**: as for Qwen, the rows of the kept experts stay and the rows of merged-away experts
   are dropped; `per_expert_scale` is cut the same way. `router.scale` and everything outside
   router/experts is untouched.
-- **Output**: `text_config.num_experts` is updated, processor and chat-template files are copied
-  from a local source model, and `ream_merge_report.json` records kept experts, groups and
-  saliency per layer.
+- **Output**: `text_config.num_experts` is updated; the tokenizer, chat-template and processor
+  files are the source model's files byte for byte (local source model; upstream's
+  `tokenizer.save_pretrained` rewrites `tokenizer_config.json` and writes no processor config);
+  `ream_merge_report.json` records kept experts, groups and saliency per layer.
 - **Checkpoints**: `--checkpoint_dir` works as in 001. `--resume_from` restores the merged layers
   from the checkpoint tensors (the stock loader would re-initialise them, since a mid-merge
   checkpoint has two expert counts under one `num_experts`).
@@ -48,8 +49,9 @@ REAM is **not vendored under `components/`** — the wrappers expect a clone in
 
 Tests, both CPU-only: `scripts/quantize/test_ream_gemma4_miniature.py` (tiny Gemma 4 model
 through the wrapper, plus the Qwen regression) and
-`scripts/quantize/check_ream_gemma4_layout.py` (safetensors headers of the real checkpoint
-against the layout above).
+`scripts/quantize/check_ream_gemma4_layout.py` (safetensors headers, config and tokenizer files
+of the real checkpoint against the layout above, no tensor data; also prints the merged size and
+an estimate of the memory a merge needs).
 
 ## Apply
 

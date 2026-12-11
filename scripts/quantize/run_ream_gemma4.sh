@@ -42,7 +42,10 @@
 # Env:
 #   REAM_REPO   clone of https://github.com/SamsungSAILMontreal/ream at 84a3030 (default /tmp/ream_repo)
 #   REAM_ENV    conda env with torch, transformers >= 5.5 (Gemma 4), scipy, datasets, psutil
-#               (default ream-gemma4)
+#               (default ream-gemma4). The env the tests ran in:
+#                 conda create -n ream-gemma4 python=3.12
+#                 pip install torch==2.11.0 transformers==5.5.4 scipy==1.17.1 numpy==2.2.6 \
+#                     datasets==4.6.0 safetensors==0.7.0 accelerate==1.13.0 psutil==7.2.2 tqdm==4.67.3
 #   REAM_GEMMA4_FOLD_SCALE=0   average raw down_proj instead of per_expert_scale * down_proj
 #   REAM_SKIP_DISK_CHECK=1     do not check free space at --save_path / --checkpoint_dir
 #

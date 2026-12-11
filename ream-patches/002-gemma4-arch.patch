@@ -55,10 +55,10 @@ index b688ce1..c4b043d 100644
      print('done at:', time.strftime('%Y%m%d-%H%M%S'), flush=True)
 diff --git a/ream/gemma4.py b/ream/gemma4.py
 new file mode 100644
-index 0000000..09588a5
+index 0000000..70da9d2
 --- /dev/null
 +++ b/ream/gemma4.py
-@@ -0,0 +1,474 @@
+@@ -0,0 +1,478 @@
 +# Gemma 4 MoE support for the REAM merger.
 +#
 +# Not part of upstream REAM: added by the 2x-3090 inference repo as
@@ -107,6 +107,7 @@ index 0000000..09588a5
 +
 +"""
 +
++import filecmp
 +import json
 +import os
 +import shutil
@@ -119,9 +120,11 @@ index 0000000..09588a5
 +GEMMA4_MODEL_TYPES = ('gemma4', 'gemma4_text')
 +TOKENIZER_NAME = 'gemma4'  # calibration batches: data/{dataset}_b{N}_seq512_gemma4_seed42.pt
 +REPORT_FILE = 'ream_merge_report.json'
-+# processor / template files that neither tokenizer.save_pretrained nor model.save_pretrained writes
-+SIDECAR_FILES = ('chat_template.jinja', 'chat_template.json', 'processor_config.json',
-+                 'preprocessor_config.json', 'video_preprocessor_config.json',
++# Tokenizer, chat template and processor files: the merged model keeps the source model's files byte
++# for byte. merge.py's tokenizer.save_pretrained re-serialises tokenizer_config.json, and nothing
++# writes the processor config.
++SIDECAR_FILES = ('tokenizer.json', 'tokenizer_config.json', 'chat_template.jinja', 'chat_template.json',
++                 'processor_config.json', 'preprocessor_config.json', 'video_preprocessor_config.json',
 +                 'special_tokens_map.json', 'added_tokens.json', 'tokenizer.model')
 +# the four tensors of a layer whose first dimension is the number of experts
 +EXPERT_TENSORS = (('experts', 'gate_up_proj'), ('experts', 'down_proj'),
@@ -520,7 +523,7 @@ index 0000000..09588a5
 +        return self.wrapped
 +
 +    def save_extras(self, source, save_path):
-+        """Writes the merge report and copies the processor / template files of a local source model."""
++        """Writes the merge report and puts the source model's tokenizer / template / processor files in place."""
 +        self.save_report(save_path)
 +        if not os.path.isdir(source):
 +            print(f'[gemma4] {source} is not a local directory: copy processor_config.json and the chat '
@@ -529,10 +532,11 @@ index 0000000..09588a5
 +        copied = []
 +        for name in SIDECAR_FILES:
 +            src, dst = os.path.join(source, name), os.path.join(save_path, name)
-+            if os.path.isfile(src) and not os.path.exists(dst):
++            if os.path.isfile(src) and not (os.path.isfile(dst) and filecmp.cmp(src, dst, shallow=False)):
 +                shutil.copy2(src, dst)
 +                copied.append(name)
-+        print(f'[gemma4] wrote {REPORT_FILE}; copied from the source model: {copied}', flush=True)
++        print(f'[gemma4] wrote {REPORT_FILE}; missing or re-serialised files taken from the source model: {copied}',
++              flush=True)
 diff --git a/ream/merger.py b/ream/merger.py
 index aa7de4c..79d0044 100644
 --- a/ream/merger.py
