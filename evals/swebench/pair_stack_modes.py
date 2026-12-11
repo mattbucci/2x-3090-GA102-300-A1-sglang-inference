@@ -11,7 +11,9 @@ shell call's output looks like a missing tool, module or path. Read-only.
 
 Run names are directories under evals/swebench/runs. The answer to "does bind
 mode change the result" is the scored cell; this is the rollout-side check
-that can be read before scoring.
+that can be read before scoring. When both runs have a
+scores-docker-summary.json the verdicts are paired too (resolved in both, in
+one only, in neither; exact McNemar test on the discordant pairs).
 """
 import json, re, sys, statistics as st
 from collections import Counter
@@ -129,5 +131,32 @@ try:
             print(f"  Wilcoxon signed-rank on {k} (bind - image): p = {pv:.3f}; bind lower in {sum(x < 0 for x in d)}, higher in {sum(x > 0 for x in d)} of {n}")
 except Exception as e:
     print("  (no scipy:", type(e).__name__, ")")
+def verdicts(run):
+    f = run / "scores-docker-summary.json"
+    return json.loads(f.read_text()).get("per_instance", {}) if f.exists() else None
+
+va, vb = verdicts(run_a), verdicts(run_b)
+if va is None or vb is None:
+    print("  scores: not there for both runs yet (" + ", ".join(nm for nm, v in ((sys.argv[1], va), (sys.argv[2], vb)) if v is None) + " unscored)")
+else:
+    from math import comb
+    cells = Counter()
+    for r in rows:
+        a, b = va.get(r["iid"]), vb.get(r["iid"])
+        r["verdict"] = (a, b)
+        if a is None or b is None:
+            cells["unscored"] += 1
+        else:
+            cells[(a == "resolved", b == "resolved")] += 1
+    both, only_a, only_b, neither = cells[(True, True)], cells[(True, False)], cells[(False, True)], cells[(False, False)]
+    nd = only_a + only_b
+    pv = min(1.0, 2 * sum(comb(nd, k) for k in range(min(only_a, only_b) + 1)) / 2 ** nd) if nd else 1.0
+    summary["resolved"] = [both + only_a, both + only_b]
+    summary["verdict_pairs"] = {"both": both, "image_only": only_a, "bind_only": only_b, "neither": neither, "unscored": cells["unscored"]}
+    summary["mcnemar_exact_p"] = round(pv, 4)
+    print(f"  resolved:                 image {both + only_a}  bind {both + only_b}  of {both + only_a + only_b + neither} scored pairs"
+          f"  (both {both}, image only {only_a}, bind only {only_b}, neither {neither}; exact McNemar p = {pv:.3f})")
+    print("  resolved in image only:", [r["iid"] for r in rows if r.get("verdict") and r["verdict"][0] == "resolved" and r["verdict"][1] not in (None, "resolved")],
+          "| in bind only:", [r["iid"] for r in rows if r.get("verdict") and r["verdict"][1] == "resolved" and r["verdict"][0] not in (None, "resolved")])
 if len(sys.argv) > 3:
     Path(sys.argv[3]).write_text(json.dumps({"image_run": sys.argv[1], "bind_run": sys.argv[2], "pairs": n, "summary": summary, "rows": rows}, indent=1) + "\n")
