@@ -21,6 +21,7 @@ the model must learn to terminate.
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import random
@@ -120,6 +121,16 @@ def _code_instruct(row: dict) -> list[dict]:
     ]
 
 
+def _codefeedback(row: dict) -> list[dict]:
+    """m-a-p/CodeFeedback-Filtered-Instruction: `query` -> `answer` (prose + code,
+    several languages). Rows render to about 590 tokens at the median, against
+    about 220 for `code_instruct`, half of which is the template's preamble."""
+    q, a = (row.get("query") or "").strip(), (row.get("answer") or "").strip()
+    if not q or not a:
+        return []
+    return [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+
+
 def _common_voice_audio(row: dict) -> list[dict]:
     """Mozilla Common Voice: short transcribed speech samples (Gemma 4 audio).
 
@@ -196,8 +207,11 @@ def _covost2_audio(row: dict) -> list[dict]:
     ]
 
 
-_HERMES_TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
-_HERMES_TOOL_RESP_RE = re.compile(r"<tool_response>\s*(.*?)\s*</tool_response>", re.DOTALL)
+# `(?:\s|\\n)*`: about 45 % of the rows (the ExpertQAExtractor family) separate
+# the tag from the payload with a LITERAL backslash-n, not a newline. With a
+# plain `\s*` those rows never matched and kept their call as raw text.
+_HERMES_TOOL_CALL_RE = re.compile(r"<tool_call>(?:\s|\\n)*(\{.*?\})(?:\s|\\n)*</tool_call>", re.DOTALL)
+_HERMES_TOOL_RESP_RE = re.compile(r"<tool_response>(?:\s|\\n)*(.*?)(?:\s|\\n)*</tool_response>", re.DOTALL)
 
 
 def _hermes_tools(row: dict) -> list[dict]:
@@ -234,6 +248,15 @@ def _hermes_tools(row: dict) -> list[dict]:
                     try:
                         d = json.loads(tc)
                     except Exception:
+                        # A share of the dataset writes the call as a Python
+                        # literal (single-quoted strings): not JSON, but the
+                        # same structure. Without this the row kept its raw
+                        # `<tool_call>` text and rendered as plain content.
+                        try:
+                            d = ast.literal_eval(tc)
+                        except Exception:
+                            continue
+                    if not isinstance(d, dict):
                         continue
                     args = d.get("arguments")
                     if not isinstance(args, (str, dict)):
@@ -252,9 +275,10 @@ def _hermes_tools(row: dict) -> list[dict]:
             else:
                 msgs.append({"role": "assistant", "content": val})
         elif frm == "tool":
-            m = _HERMES_TOOL_RESP_RE.search(val)
-            content = m.group(1) if m else val
-            msgs.append({"role": "tool", "content": content})
+            # one tool message per response block: a turn that answers two
+            # calls holds two blocks
+            for content in (_HERMES_TOOL_RESP_RE.findall(val) or [val]):
+                msgs.append({"role": "tool", "content": content})
     return msgs
 
 
@@ -312,6 +336,13 @@ MIXES: dict[str, Mix] = {
         "code_instruct", "iamtarun/python_code_instructions_18k_alpaca",
         split="train", weight=0.0, format_fn=_code_instruct,
     ),
+    # Longer code rows than `code_instruct`. GPTQ statistics are weighted by
+    # TOKENS, not rows: at 40 % of the rows `code_instruct` was about 6 % of
+    # the tokens of a thinking + tools mix.
+    "codefeedback": Mix(
+        "codefeedback", "m-a-p/CodeFeedback-Filtered-Instruction",
+        split="train", weight=0.0, format_fn=_codefeedback, streaming=True,
+    ),
     "vatex_video": Mix(
         "vatex_video", "Multimodal-Fatima/VATEX",
         split="train", weight=0.0, format_fn=_vatex_video, streaming=True,
@@ -342,6 +373,16 @@ MIXES: dict[str, Mix] = {
         "hermes_tools", "NousResearch/hermes-function-calling-v1",
         split="train", weight=0.0, format_fn=_hermes_tools, streaming=True,
         config="func_calling_singleturn",
+        tools_fn=_hermes_tools_extract,
+    ),
+    # Same source, the multi-turn config: user -> assistant tool call -> tool
+    # result -> assistant answer. The single-turn config above ends at the
+    # call, so a set built from it holds no tool RESULT turn at all — the turn
+    # an agentic model reads most.
+    "hermes_tools_multiturn": Mix(
+        "hermes_tools_multiturn", "NousResearch/hermes-function-calling-v1",
+        split="train", weight=0.0, format_fn=_hermes_tools, streaming=True,
+        config="func_calling",
         tools_fn=_hermes_tools_extract,
     ),
 }
@@ -654,6 +695,61 @@ def rows_to_text(
         if text:
             out.append({"text": text})
     return Dataset.from_list(out)
+
+
+_THINK_SPLIT_RE = re.compile(r"^\s*<think>\s*(.*?)\s*(?:</think>\s*(.*))?$", re.DOTALL)
+
+
+def rows_with_structured_reasoning(rows: list[dict]) -> list[dict]:
+    """Rows for chat templates that take reasoning and tool calls as message
+    FIELDS instead of inline text. Returns new rows; the input is not changed.
+
+    The thinking mixes carry their trace as `<think>…</think>` at the start of
+    the assistant content. Qwen-family templates read exactly that. A template
+    that renders reasoning from `reasoning_content` (Cohere2's
+    `<|START_THINKING|>…<|END_THINKING|>`) prints the tags as ordinary response
+    text instead, and the calibration set then holds no native thinking tokens
+    at all — while `verify_thinking_preserved` still passes, because the
+    literal `<think>` is there. This moves the trace into `reasoning_content`
+    and leaves the answer in `content`.
+
+    Tool rows: every assistant tool call gets an `id`, every tool message the
+    `tool_call_id` of the call it answers (in order), and string arguments
+    become objects — what templates that pair results with calls by id need
+    (Cohere2 drops a tool message whose id it has already seen).
+    """
+    out = []
+    for row in rows:
+        msgs, pending, n = [], [], 0
+        for m in row["messages"]:
+            m = dict(m)
+            if m.get("role") == "assistant":
+                c = m.get("content")
+                if isinstance(c, str):
+                    mt = _THINK_SPLIT_RE.match(c)
+                    if mt:
+                        m["reasoning_content"] = mt.group(1)
+                        m["content"] = mt.group(2) or ""
+                if m.get("tool_calls"):
+                    tcs = []
+                    for tc in m["tool_calls"]:
+                        fn = dict(tc.get("function") or {})
+                        if isinstance(fn.get("arguments"), str):
+                            try:
+                                fn["arguments"] = json.loads(fn["arguments"])
+                            except Exception:
+                                fn["arguments"] = {"input": fn["arguments"]}
+                        tc = {**tc, "function": fn, "id": tc.get("id") or f"call_{n}"}
+                        n += 1
+                        tcs.append(tc)
+                        pending.append(tc["id"])
+                    m["tool_calls"] = tcs
+            elif m.get("role") == "tool" and not m.get("tool_call_id"):
+                m["tool_call_id"] = pending.pop(0) if pending else f"call_{n}"
+                n += 1
+            msgs.append(m)
+        out.append({**row, "messages": msgs})
+    return out
 
 
 def tokenize_text_dataset(

@@ -1,98 +1,144 @@
-"""Post-load unfuse of `Cohere2MoeExperts` → per-expert ModuleList for GPTQ.
+"""Cohere2 MoE experts → per-expert Linears for GPTQ, as an llmcompressor MoE
+calibration module.
 
-Companion to `qwen3moe_unfused_experts.py` and `qwen3_5moe_unfused_experts.py`,
-this version targets the **Cohere2 MoE family** (`Cohere2MoeForCausalLM`, e.g.
-`CohereLabs/North-Mini-Code-1.0`).
+For the **Cohere2 MoE family** (`Cohere2MoeForCausalLM`, e.g.
+`CohereLabs/North-Mini-Code-1.0`). Importing this file registers
+`SequentialCohere2MoeExperts` for the class name `Cohere2MoeExperts`;
+`oneshot(...)` then swaps every experts module itself, inside its MoE
+calibration context:
 
-The defect this fixes
----------------------
-`Cohere2MoeExperts` stores expert weights as fused 3-D `nn.Parameter`:
+    import cohere2_moe_unfused_experts          # registers; nothing to call
+    model = AutoModelForCausalLM.from_pretrained(...)
+    oneshot(model=model, ..., moe_calibrate_all_experts=True)
+
+Same mechanism llmcompressor uses for `Qwen3MoeExperts` and
+`Gemma4TextExperts`. No model surgery in the recipe.
+
+Why it is needed
+----------------
+In memory, transformers stores the expert weights of a `Cohere2MoeExperts` as
+two fused 3-D `nn.Parameter`s:
 
     gate_up_proj : [num_experts, 2*intermediate_size, hidden_size]
     down_proj    : [num_experts, hidden_size, intermediate_size]
 
-These are RAW PARAMETERS, not `nn.Linear` modules — so
-`llmcompressor.GPTQModifier(targets="Linear")` walks past them and quantizes
-ZERO experts. Caught 2026-06-17 on the North-Mini-Code-1.0 run: only the
-3 L0-dense + 49×4 attention Linears got INT4-quantized (≈ 199 of 12491
-intended Linears, i.e. 1.6% of the model bulk). The 30B MoE bulk would have
-shipped at BF16.
+These are raw parameters, not `nn.Linear` modules, so
+`GPTQModifier(targets="Linear")` walks past them and quantizes zero experts.
+Caught 2026-06-17 on the North-Mini-Code-1.0 run: only the 3 dense-prefix +
+49×4 attention Linears were quantized (199 of 18,631) and the MoE bulk would
+have shipped at BF16.
 
-Why post-load (not the qwen3.5-style load-state-dict pre-hook)
--------------------------------------------------------------
-Transformers 5.10's new `convert_and_load_state_dict_in_model` path in
-`core_model_loading.py` does `getattr(module, "down_proj")` directly before
-populating a param, bypassing the `_register_load_state_dict_pre_hook` the
-qwen3.5 patch relied on. If we delete the fused attributes pre-load, the new
-loader AttributeErrors. So instead we:
+What it produces
+----------------
+The checkpoint on disk is NOT fused. Upstream ships, and SGLang's
+`cohere2_moe.py` loads, one tensor per expert and projection:
 
-  1. let `from_pretrained` populate the standard fused 3-D tensors;
-  2. immediately after, walk the model and convert every `Cohere2MoeExperts`
-     instance in-place into an `nn.ModuleList` of per-expert
-     `Cohere2MoeMLPUnfused` — each backed by real `nn.Linear` modules that
-     `GPTQModifier(targets="Linear")` discovers and quantizes.
+    model.layers.N.mlp.experts.E.gate_proj.weight   [intermediate, hidden]
+    model.layers.N.mlp.experts.E.up_proj.weight     [intermediate, hidden]
+    model.layers.N.mlp.experts.E.down_proj.weight   [hidden, intermediate]
 
-On `save_pretrained` the per-expert Linears get re-stacked back into the fused
-3-D shape (via the state_dict post-hook), so the saved CT/AWQ checkpoint is a
-standard `Cohere2Moe` shape that reloads WITHOUT this patch — both for
-SGLang's loader and for round-trip identity with upstream-style ships.
+(transformers fuses them at load through its `qwen2_moe` conversion mapping
+and splits them again at save.) The replacement mirrors the disk layout: child
+modules `0`…`E-1`, each with `gate_proj`, `up_proj`, `down_proj` Linears, no
+state-dict hooks, and it is permanent. So GPTQ sees three Linears per expert
+under the checkpoint's own names, and a compressed save writes
+`…experts.E.gate_proj.weight_packed` etc. — the per-expert layout
+`convert_moe_ct_to_awq.py` and the serving loader expect.
 
-Usage
------
-    from cohere2_moe_unfused_experts import unfuse_cohere2_moe_experts
-    from transformers import AutoModelForCausalLM
-    m = AutoModelForCausalLM.from_pretrained(...)
-    unfuse_cohere2_moe_experts(m)   # walk + replace; mutates m in place
-    # m's MoE experts are now per-expert nn.Linear instances, ready for GPTQ
+Three things the first version of this helper got wrong
+-------------------------------------------------------
+It was a function the recipe called after `from_pretrained`, which kept
+`gate_up_proj` as one Linear per expert and re-stacked everything into the
+fused 3-D names in a state-dict hook.
+
+1. The compressed save crashed. Compression renames `weight` to
+   `weight_packed` before the hook runs, and the hook raised `KeyError` —
+   after the whole calibration.
+2. Rare experts were starved. `moe_calibrate_all_experts=True` only does
+   something for registered classes, and nothing was registered for Cohere2:
+   each expert was calibrated on the tokens routed to it alone, and an expert
+   with no tokens gets a zero Hessian.
+3. It could not run on a dispatched model. The 57 GiB base does not fit two
+   24 GiB cards, so part of it is offloaded, and an offloaded parameter has no
+   data for a plain copy. The calibration context replaces modules after the
+   offload is set up and re-applies it to the replacement.
+
+All three were found 2026-12-10 by the miniature run in
+`scripts/quantize/test_cohere2_moe_unfuse.py`, before any real run reached
+the save.
 """
 from __future__ import annotations
 
 import torch
 import torch.nn as nn
 
-from transformers.activations import ACT2FN
-from transformers.models.cohere2_moe import modeling_cohere2_moe as _M
+from llmcompressor.modeling.moe_context import MoECalibrationModule
+from llmcompressor.utils.dev import skip_weights_initialize
+
+__all__ = ["Cohere2MoeExpertMLP", "SequentialCohere2MoeExperts"]
 
 
-class Cohere2MoeMLPUnfused(nn.Module):
-    """Single expert. `gate_up_proj` stays fused as one `nn.Linear` (a clean 1:1
-    slice of the upstream 3-D param); `down_proj` is a separate `nn.Linear`.
-    Both are visible to `targets="Linear"` for GPTQ quantize."""
+class Cohere2MoeExpertMLP(nn.Module):
+    """One expert, laid out like the checkpoint: `gate_proj`, `up_proj`, `down_proj`."""
 
-    def __init__(self, config):
+    def __init__(self, hidden: int, inter: int, act_fn, device=None, dtype=None):
         super().__init__()
-        hidden = config.hidden_size
-        inter = config.intermediate_size  # Cohere2Moe uses intermediate_size for MoE experts
-        self.gate_up_proj = nn.Linear(hidden, 2 * inter, bias=False)
-        self.down_proj = nn.Linear(inter, hidden, bias=False)
-        self.act_fn = ACT2FN[config.hidden_act]
+        kw = {"bias": False, "device": device, "dtype": dtype}
+        self.gate_proj = nn.Linear(hidden, inter, **kw)
+        self.up_proj = nn.Linear(hidden, inter, **kw)
+        self.down_proj = nn.Linear(inter, hidden, **kw)
+        self.act_fn = act_fn
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        gate, up = self.gate_up_proj(x).chunk(2, dim=-1)
-        return self.down_proj(self.act_fn(gate) * up)
+        return self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))
 
 
-class Cohere2MoeExpertsUnfused(nn.ModuleList):
-    """`nn.ModuleList` of per-expert `Cohere2MoeMLPUnfused`, with a
-    state_dict post-hook that re-stacks the per-expert Linears back into
-    the fused 3-D names on save."""
+@MoECalibrationModule.register("Cohere2MoeExperts")
+class SequentialCohere2MoeExperts(MoECalibrationModule):
+    """Per-expert replacement for `Cohere2MoeExperts`, same call signature.
 
-    def __init__(self, config):
-        super().__init__([Cohere2MoeMLPUnfused(config) for _ in range(config.num_experts)])
-        self.num_experts = config.num_experts
-        self._register_state_dict_hook(self._fuse_state_dict_hook)
+    `calibrate_all_experts=True`: every expert runs on ALL tokens, so its
+    Linears collect calibration statistics from every sample whatever the
+    router chose; only the routed rows enter the result, so the block's output
+    — and everything downstream — is what the fused module would have
+    produced.
+    """
 
-    def _fuse_state_dict_hook(self, module, state_dict, prefix, local_metadata):
-        """save: per-expert Linears -> fused 3-D checkpoint."""
-        n = len(self)
-        gate_ups, downs = [], []
-        for e in range(n):
-            gate_ups.append(state_dict.pop(f"{prefix}{e}.gate_up_proj.weight"))
-            downs.append(state_dict.pop(f"{prefix}{e}.down_proj.weight"))
-        if gate_ups:
-            state_dict[f"{prefix}gate_up_proj"] = torch.stack(gate_ups, dim=0)
-            state_dict[f"{prefix}down_proj"] = torch.stack(downs, dim=0)
-        return state_dict
+    is_permanent = True
+
+    def __init__(self, original: nn.Module, config=None, calibrate_all_experts: bool = True):
+        super().__init__()
+        self.num_experts = original.num_experts
+        self.hidden_dim = original.hidden_dim
+        self.intermediate_dim = original.intermediate_dim
+        self.calibrate_all_experts = calibrate_all_experts
+
+        inter = self.intermediate_dim
+        gate_up = original.gate_up_proj.data   # [E, 2I, H]: gate rows first, then up
+        down = original.down_proj.data         # [E, H, I]
+        want = (self.num_experts, 2 * inter, self.hidden_dim)
+        if tuple(gate_up.shape) != want or tuple(down.shape) != (self.num_experts, self.hidden_dim, inter):
+            raise ValueError(f"unexpected expert shapes {tuple(gate_up.shape)} / {tuple(down.shape)}, "
+                             f"want {want} / {(self.num_experts, self.hidden_dim, inter)}")
+
+        with skip_weights_initialize():
+            for e in range(self.num_experts):
+                # built where the fused tensor lives (a GPU, the CPU, or the
+                # meta device of a weightless skeleton), in its dtype
+                mlp = Cohere2MoeExpertMLP(self.hidden_dim, inter, original.act_fn,
+                                          device=gate_up.device, dtype=gate_up.dtype)
+                mlp.gate_proj.weight.data = gate_up[e, :inter].clone().contiguous()
+                mlp.up_proj.weight.data = gate_up[e, inter:].clone().contiguous()
+                mlp.down_proj.weight.data = down[e].clone().contiguous()
+                self.add_module(str(e), mlp)
+
+        # Drop the fused tensors: otherwise source and copy are both alive
+        # (about 1.2 GiB a layer on North-Mini). Removing the entries, rather
+        # than leaving empty parameters, also keeps them out of any state dict.
+        del gate_up, down
+        for name in ("gate_up_proj", "down_proj"):
+            if name in original._parameters:
+                del original._parameters[name]
 
     def forward(
         self,
@@ -100,53 +146,23 @@ class Cohere2MoeExpertsUnfused(nn.ModuleList):
         top_k_index: torch.Tensor,
         top_k_weights: torch.Tensor,
     ) -> torch.Tensor:
-        """Mirror of fused `Cohere2MoeExperts.forward`, dispatching per expert."""
         final_hidden_states = torch.zeros_like(hidden_states)
-        n_experts = len(self)
         with torch.no_grad():
-            expert_mask = nn.functional.one_hot(top_k_index, num_classes=n_experts)
+            # num_experts + 1 classes: upstream reserves index num_experts as
+            # "no expert"; the loop below never visits it
+            expert_mask = nn.functional.one_hot(top_k_index, num_classes=self.num_experts + 1)
             expert_mask = expert_mask.permute(2, 1, 0)
-            expert_hit = torch.greater(expert_mask.sum(dim=(-1, -2)), 0).nonzero()
 
-        for expert_idx in expert_hit:
-            expert_idx = int(expert_idx[0]) if expert_idx.dim() else int(expert_idx)
-            if expert_idx == n_experts:
-                continue
+        for expert_idx in range(self.num_experts):
             top_k_pos, token_idx = torch.where(expert_mask[expert_idx])
-            current_state = hidden_states[token_idx]
-            current_hidden_states = self[expert_idx](current_state)
-            current_hidden_states = current_hidden_states * top_k_weights[token_idx, top_k_pos, None]
-            final_hidden_states.index_add_(
-                0, token_idx, current_hidden_states.to(final_hidden_states.dtype)
-            )
+            expert = getattr(self, str(expert_idx))
+            if self.calibrate_all_experts:
+                expert_out = expert(hidden_states)[token_idx]
+            elif len(token_idx) == 0:
+                continue
+            else:
+                expert_out = expert(hidden_states[token_idx])
+            if len(token_idx) > 0:
+                expert_out = expert_out * top_k_weights[token_idx, top_k_pos, None]
+                final_hidden_states.index_add_(0, token_idx, expert_out.to(final_hidden_states.dtype))
         return final_hidden_states
-
-
-def unfuse_cohere2_moe_experts(model: nn.Module) -> int:
-    """Walk `model`, replace every `Cohere2MoeExperts` instance with a
-    `Cohere2MoeExpertsUnfused` populated from the fused tensors.
-
-    Returns the number of MoE layers converted (helpful for sanity-print).
-    """
-    count = 0
-    # Each Cohere2MoeSparseMoeBlock has `.experts` as its child name.
-    # Walk parent modules so we can replace .experts with the new module.
-    for parent_name, parent in list(model.named_modules()):
-        experts = getattr(parent, "experts", None)
-        if experts is None or not isinstance(experts, _M.Cohere2MoeExperts):
-            continue
-        config = model.config.get_text_config() if hasattr(model.config, "get_text_config") else model.config
-        unfused = Cohere2MoeExpertsUnfused(config)
-        # Copy fused -> per-expert
-        gate_up_fused = experts.gate_up_proj.detach()  # [E, 2I, H]
-        down_fused = experts.down_proj.detach()        # [E, H, I]
-        for e in range(unfused.num_experts):
-            with torch.no_grad():
-                unfused[e].gate_up_proj.weight.copy_(gate_up_fused[e])
-                unfused[e].down_proj.weight.copy_(down_fused[e])
-        # Preserve dtype/device
-        unfused = unfused.to(dtype=gate_up_fused.dtype, device=gate_up_fused.device)
-        # Replace the child in place
-        setattr(parent, "experts", unfused)
-        count += 1
-    return count

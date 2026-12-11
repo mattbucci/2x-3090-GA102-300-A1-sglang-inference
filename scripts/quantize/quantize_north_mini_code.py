@@ -1,197 +1,321 @@
 #!/usr/bin/env python3
 """CohereLabs North-Mini-Code-1.0 (Cohere2MoeForCausalLM) GPTQ W4A16.
 
-30B/3B-A MoE — 49 layers (1 dense prefix + 48 MoE), 128 experts top-8, sigmoid
-router, sliding+full attention 3:1, no shared experts. text-only code/agentic.
+30B / 3B-active MoE: 49 layers (1 dense prefix + 48 MoE), 128 experts top-8,
+sigmoid router, sliding + full attention, no shared experts. Text only, a
+thinking + tool-calling code model. hidden 2048, expert intermediate 768
+(768 / 128 = 6 groups, so the standard AWQ group size 128 fits).
 
-Architecture: Cohere2MoeForCausalLM (native in transformers ≥5.10). No on-disk
-patches needed (unlike NemotronH). hidden_size=2048, MoE expert intermediate=768
-(clean 768/128=6 groups → standard AWQ group_size=128, no override needed).
+What this recipe guards against (each cost or would have cost a full run)
+-------------------------------------------------------------------------
+* Experts invisible to GPTQ. transformers keeps the experts as two fused 3-D
+  parameters; `targets="Linear"` then quantizes 199 of 18,631 modules.
+  `patches/cohere2_moe_unfused_experts.py` registers a per-expert replacement
+  that llmcompressor swaps in by itself. Before any weight is loaded, step 2
+  builds the real architecture without weights, applies the same swap, runs
+  llmcompressor's own module matcher and refuses to go on unless the count
+  and the parameter coverage are right.
+* A save that crashes after the calibration, and offloaded layers the swap
+  cannot read: step 0 runs `test_cohere2_moe_unfuse.py` — a tiny model through
+  the whole path, dispatched the way this run is — and stops on any failure.
+* Calibration text without the model's own control tokens. This template
+  renders reasoning from the message field `reasoning_content` as
+  `<|START_THINKING|>…<|END_THINKING|>` and tool calls from `tool_calls` as
+  `<|START_ACTION|>…`; a `<think>` inside the content is printed as plain
+  text. `rows_with_structured_reasoning` moves the traces into the field, and
+  step 1 counts the native token ids AFTER truncation and refuses a set that
+  lacks them. (The generic `verify_thinking_preserved` looks for the literal
+  `<think>` and passes exactly when the native tokens are missing.)
+* Tool calls cut off. Tool rows carry their tool list and a long document in
+  front of the call; at 2048 tokens 28 of 60 lost the call. Hence 4096, which
+  costs 14 % more tokens.
 
-License: Apache 2.0 (upstream); ships under same to mattbucci/North-Mini-Code-1.0-AWQ.
+Calibration mix, 1024 rows. GPTQ statistics are weighted by tokens, not rows,
+so the mix is set by token share (step 1 prints the measured one): about a
+quarter code, a third thinking traces, a quarter tool calls with results, the
+rest math and chat.
 
-Calibration: code_thinking recipe (40% the-stack + 25% AM-Thinking + 20%
-NuminaMath + 15% ultrachat) at 1024 samples × 2048 tokens to match the
-high-quality Nemotron Phase 2 budget — Cohere2MoE is structurally simpler than
-NemotronH (no Mamba2, no multimodal towers) so wall-clock should be much faster
-(~1-2 d expected vs Nemotron's 9 d).
+Memory layout on two 24 GiB cards + 62 GiB RAM (the 57 GiB base fits neither
+the cards nor a CPU-only run):
 
-Usage:
-    conda activate quant
-    CUDA_VISIBLE_DEVICES="" python scripts/quantize/quantize_north_mini_code.py
+    CALIB_GPUS=0,1 CALIB_DEVICE_MAP=auto CALIB_MAX_GPU_GIB=8,20
+
+Everything executes on GPU 0, one decoder layer at a time; GPU 1 and CPU RAM
+only store weights. GPU 0 needs room for one layer's Hessians: 128 experts ×
+(2 × 2048² + 768²) × 4 bytes = 4.6 GiB. They stay on the card
+(`OFFLOAD_HESSIANS=0`): offloading moves each one to the CPU and back for
+every sample, 19 million round trips over the run.
+
+Usage (GPU work: never while a server or an eval is running — Rule 1):
+
+    conda activate quant-cohere2
+    CALIB_GPUS=0,1 CALIB_DEVICE_MAP=auto \\
+        BASE_MODEL=<bf16 dir> OUTPUT_DIR=<ct dir> \\
+        python scripts/quantize/quantize_north_mini_code.py
+
+`DRY_DATA=1` stops after steps 0-2 (no weights loaded; CPU only, minutes).
+A healthy run logs 384 `mlp.experts` lines for layer 1 within the first hour.
+
+Then: `convert_moe_ct_to_awq.py <ct> <awq> --group-size 128`, and ALWAYS
+`scripts/eval/check_awq_scales.py <awq> --base <bf16>` before shipping.
 """
 from __future__ import annotations
 
+import collections
+import filecmp
 import os
+import shutil
+import subprocess
 import sys
 import time
 
-os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["CUDA_VISIBLE_DEVICES"] = os.environ.get("CALIB_GPUS", "")
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "patches"))
 
-# `Cohere2MoeExperts` stores its expert weights as fused 3-D `nn.Parameter`
-# tensors (gate_up_proj [E, 2*inter, hidden], down_proj [E, hidden, inter])
-# rather than `nn.Linear` modules. GPTQModifier targets Linear, so without an
-# unfuse step it skips all 48 MoE layers × 128 experts × 2 projections =
-# 12,288 quantize ops, leaving ~99% of the model bulk at BF16. Caught
-# 2026-06-17 mid-v3-run: only attention + L0 dense (199 Linears) were being
-# quantized. The unfuse helper (numerically validated: max abs diff 0.0 vs
-# fused forward) walks the model after from_pretrained and replaces each
-# Cohere2MoeExperts with a Cohere2MoeExpertsUnfused (nn.ModuleList of
-# per-expert nn.Linear). state_dict round-trips back to the standard fused
-# 3-D layout on save_pretrained, so the saved CT/AWQ checkpoint reloads
-# WITHOUT this patch.
-_REPO_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-_PATCH_DIR = os.path.join(_REPO_DIR, "patches")
-sys.path.insert(0, _PATCH_DIR)
-from cohere2_moe_unfused_experts import unfuse_cohere2_moe_experts
-
-from calibration_datasets import (
+import cohere2_moe_unfused_experts  # noqa: E402,F401  (import registers the per-expert calibration module)
+from calibration_datasets import (  # noqa: E402
     build_calibration_dataset,
     rows_to_text,
+    rows_with_structured_reasoning,
     tokenize_text_dataset,
-    verify_thinking_preserved,
 )
-from expert_utilization import ExpertUtilizationTracker
-from transformers import AutoModelForCausalLM, AutoTokenizer
-from llmcompressor.modifiers.quantization import GPTQModifier
-from llmcompressor import oneshot
+from datasets import Dataset  # noqa: E402
+from expert_utilization import ExpertUtilizationTracker  # noqa: E402
+from llmcompressor import oneshot  # noqa: E402
+from llmcompressor.modifiers.quantization import GPTQModifier  # noqa: E402
+from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer  # noqa: E402
 
-# Inline recipe — same shape as RECIPE_CODE_THINKING but swaps `thestack_code`
-# for `code_instruct`. Two reasons:
-#   (1) bigcode/the-stack-smol's config layout collapsed from per-language
-#       ("data/python", "data/javascript", …) to a single "default" config
-#       that concatenates ALL 88 languages alphabetically — the first ~30K
-#       rows are asm/bat/cpp, no Python until much deeper. The recipe wanted
-#       Python code, not assembly. Filtering would work but adds fragility.
-#   (2) `code_instruct` (iamtarun/python_code_instructions_18k_alpaca) is
-#       already wired up in calibration_datasets.py with a comment marking
-#       it as "Non-gated replacement for bigcode/the-stack-smol." It's
-#       instruction-formatted, which better matches North-Mini-Code's actual
-#       agentic-coding use case than raw code dumps would.
+# Row shares. Token shares differ a lot (rows of `code_instruct` are a fifth
+# the length of a thinking trace), and step 1 prints them.
 RECIPE = {
-    "code_instruct":  0.40,  # Python instruction -> code (agentic match)
-    "am_thinking":    0.25,  # reasoning traces with <think> tags
-    "numina_math":    0.20,  # math + CoT (boosts GPTQ accuracy ~10% per recipe doc)
-    "ultrachat":      0.15,  # general multi-turn dialogue
+    "codefeedback":           0.38,  # instruction -> prose + code, several languages
+    "code_instruct":          0.10,  # short Python instruction -> code
+    "am_thinking":            0.22,  # reasoning traces -> <|START_THINKING|>
+    "hermes_tools_multiturn": 0.12,  # tool call -> tool result -> answer
+    "numina_math":            0.08,
+    "ultrachat":              0.10,  # multi-turn chat
 }
+# Native control tokens and the least share of rows that must still hold each
+# one after truncation.
+MARKERS = {
+    "<|START_THINKING|>": 0.15,
+    "<|END_THINKING|>": 0.15,
+    "<|START_ACTION|>": 0.08,
+    "<|END_ACTION|>": 0.08,
+    "<|START_TOOL_RESULT|>": 0.04,
+}
+# Other families' inline tags. Left in the text they mean a row was not
+# converted, and the model would be calibrated on them as ordinary prose.
+FOREIGN = ("<think>", "</think>", "<tool_call>", "<tool_response>")
+IGNORE = [
+    "lm_head",
+    # the router. On this architecture it is a bare parameter, not a Linear,
+    # so GPTQ would not reach it anyway; kept so a refactor cannot change that
+    r"re:.*mlp\.gate$",
+]
 
-BASE_MODEL = os.environ.get(
-    "BASE_MODEL", os.path.expanduser("~/AI/models/North-Mini-Code-1.0-BF16")
-)
+BASE_MODEL = os.environ.get("BASE_MODEL", os.path.expanduser("~/AI/models/North-Mini-Code-1.0-BF16"))
 MODELS_DIR = os.environ.get("MODELS_DIR", os.path.expanduser("~/AI/models"))
-OUTPUT_DIR = os.environ.get(
-    "OUTPUT_DIR", f"{MODELS_DIR}/North-Mini-Code-1.0-W4A16-CT"
-)
-
-# Match Nemotron-class budget: 1024 × 2048 = 2.1 M calibration tokens.
+OUTPUT_DIR = os.environ.get("OUTPUT_DIR", f"{MODELS_DIR}/North-Mini-Code-1.0-W4A16-CT")
 NUM_CALIBRATION_SAMPLES = int(os.environ.get("NUM_SAMPLES", "1024"))
-MAX_SEQUENCE_LENGTH = int(os.environ.get("MAX_SEQ_LEN", "2048"))
+MAX_SEQUENCE_LENGTH = int(os.environ.get("MAX_SEQ_LEN", "4096"))
+DEVICE_MAP = os.environ.get("CALIB_DEVICE_MAP", "cpu")
+OFFLOAD_HESSIANS = os.environ.get("OFFLOAD_HESSIANS", "0") == "1"
+ACT_DEVICE = os.environ.get("CALIB_ACT_DEVICE", "cpu")   # where activations wait between layers
+PREFLIGHT = os.environ.get("PREFLIGHT", "1") == "1"
+DRY_DATA = os.environ.get("DRY_DATA", "0") == "1"
+
+
+def die(msg: str) -> None:
+    print(f"\n*** ABORT: {msg}", flush=True)
+    sys.exit(1)
+
+
+def simulate_targets(base_model: str) -> int:
+    """Which modules will GPTQ quantize? The real architecture without weights,
+    the same expert swap `oneshot` will do, llmcompressor's own matcher.
+    Returns the number of matched modules; aborts if it is not the whole model."""
+    import torch.nn as nn
+    from accelerate import init_empty_weights
+    from compressed_tensors.utils import match_named_modules
+    from llmcompressor.modeling.moe_context import moe_calibration_context
+
+    config = AutoConfig.from_pretrained(base_model)
+    with init_empty_weights():
+        skeleton = AutoModelForCausalLM.from_config(config)
+    total = sum(p.numel() for p in skeleton.parameters())
+    with moe_calibration_context(skeleton, calibrate_all_experts=True):
+        matched = dict(match_named_modules(skeleton, ["Linear"], IGNORE))
+    import re
+    shapes = collections.Counter(re.sub(r"\.\d+(?=\.|$)", ".N", n) for n in matched)
+    for shape, n in sorted(shapes.items()):
+        print(f"    {n:>6}  {shape}")
+    covered = sum(m.weight.numel() for m in matched.values())
+    left = [n for n, m in skeleton.named_modules() if isinstance(m, nn.Linear) and n not in matched]
+    n_moe = sum(1 for _, m in skeleton.named_modules() if type(m).__name__ == "SequentialCohere2MoeExperts")
+    n_layers = config.num_hidden_layers
+    expected = 4 * n_layers + 3 * (n_layers - n_moe) + 3 * config.num_experts * n_moe
+    print(f"  {len(matched)} modules to quantize, {covered / total:.1%} of {total / 1e9:.2f} B parameters; "
+          f"{n_moe} MoE layers of {n_layers}; Linears left alone: {left}")
+    if n_moe == 0:
+        die("no MoE layer was converted to per-expert Linears — GPTQ would skip every expert")
+    if len(matched) != expected:
+        die(f"{len(matched)} modules matched, the architecture has {expected} "
+            f"(4 attention x {n_layers} + 3 dense MLP x {n_layers - n_moe} + 3 x {config.num_experts} experts x {n_moe})")
+    if covered / total < 0.9:
+        die(f"only {covered / total:.1%} of the parameters would be quantized")
+    if any(n.endswith("mlp.gate") or n == "lm_head" for n in matched):
+        die("a router or the output head is among the targets")
+    return len(matched)
+
 
 ram_gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / (1024**3)
 print(f"Model:  {BASE_MODEL}")
 print(f"Output: {OUTPUT_DIR}")
-print(f"RAM:    {ram_gb:.1f} GB")
-print(f"Calibration: {NUM_CALIBRATION_SAMPLES} samples x {MAX_SEQUENCE_LENGTH} tokens")
+print(f"RAM:    {ram_gb:.1f} GB   CUDA_VISIBLE_DEVICES={os.environ['CUDA_VISIBLE_DEVICES']!r}   device_map={DEVICE_MAP}")
+print(f"Calibration: {NUM_CALIBRATION_SAMPLES} samples x up to {MAX_SEQUENCE_LENGTH} tokens")
 
-# --- 1. Build code + thinking calibration set ---
-print("\n[1/4] Building code + thinking calibration dataset...")
-rows = build_calibration_dataset(
-    recipe=RECIPE,
-    num_samples=NUM_CALIBRATION_SAMPLES,
-    seed=42,
-)
+# --- 0. Preflight: the whole path on a tiny model, dispatched like this run ---
+if PREFLIGHT:
+    layout = "gpu" if (DEVICE_MAP == "auto" and os.environ["CUDA_VISIBLE_DEVICES"]) else "plain"
+    print(f"\n[0/5] Preflight: miniature run, layout {layout} ...", flush=True)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "test_cohere2_moe_unfuse.py"), "--layout", layout],
+                       capture_output=True, text=True)
+    tail = [ln for ln in r.stdout.splitlines() if "FAIL" in ln or "passed" in ln]
+    print("  " + "\n  ".join(tail[-12:]))
+    if r.returncode != 0:
+        print(r.stderr[-3000:])
+        die("the miniature run failed; a real run would fail the same way, hours later")
 
-# --- 2. Render through chat template ---
-print("\n[2/4] Loading tokenizer + rendering chat template...")
-tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL, trust_remote_code=True)
+# --- 1. Calibration set through the model's own chat template ---
+print("\n[1/5] Building the calibration set ...", flush=True)
+tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL)
 if tokenizer.chat_template is None:
-    raise RuntimeError(f"{BASE_MODEL} missing chat_template")
+    die(f"{BASE_MODEL} has no chat_template")
+marker_ids = {m: tokenizer.convert_tokens_to_ids(m) for m in MARKERS}
+if any(i is None or i == tokenizer.unk_token_id for i in marker_ids.values()):
+    die(f"the tokenizer does not know the control tokens: {marker_ids}")
 
-# North-Mini-Code is a text-only code/agent model: no images, no thinking-toggle
-# kwarg (the model defaults to its own thinking discipline via system prompt).
-text_dataset = rows_to_text(
-    rows,
-    tokenizer,
-    enable_thinking=True,
-    drop_images=True,
-    max_samples=NUM_CALIBRATION_SAMPLES,
-)
-print(f"Rendered {len(text_dataset)} calibration rows")
-# Cohere2 may not use <think>...</think> tagging the same way as Qwen — keep the
-# verification step but tolerate a low fraction (don't hard-fail).
-try:
-    verify_thinking_preserved(text_dataset, min_fraction=0.05)
-except Exception as e:
-    print(f"  (thinking-preservation soft fail, continuing: {e})")
+rows = build_calibration_dataset(recipe=RECIPE, num_samples=NUM_CALIBRATION_SAMPLES, seed=42)
+rows = [r for r in rows if any(m.get("role") == "assistant" for m in r["messages"])]
+texts, sources = [], []
+for row in rows_with_structured_reasoning(rows):
+    one = rows_to_text([row], tokenizer, enable_thinking=True, drop_images=True)
+    if len(one):
+        texts.append(one[0]["text"])
+        sources.append(row["source"])
+print(f"Rendered {len(texts)} of {NUM_CALIBRATION_SAMPLES} rows")
+if len(texts) < 0.97 * NUM_CALIBRATION_SAMPLES:
+    die(f"only {len(texts)} rows rendered")
+dataset = tokenize_text_dataset(Dataset.from_dict({"text": texts}), tokenizer, MAX_SEQUENCE_LENGTH)
 
-dataset = tokenize_text_dataset(text_dataset, tokenizer, MAX_SEQUENCE_LENGTH)
-print(f"Tokenized {len(dataset)} samples at max_seq_len={MAX_SEQUENCE_LENGTH}")
+per = collections.defaultdict(collections.Counter)
+for src, ids in zip(sources, dataset["input_ids"]):
+    per[src]["rows"] += 1
+    per[src]["tokens"] += len(ids)
+    per[src]["cut"] += int(len(ids) >= MAX_SEQUENCE_LENGTH)
+    present = set(ids)
+    for m, i in marker_ids.items():
+        per[src][m] += int(i in present)
+tot_rows = sum(c["rows"] for c in per.values())
+tot_tok = sum(c["tokens"] for c in per.values())
+print(f"  {'source':<24} {'rows':>5} {'row %':>6} {'token %':>8} {'cut':>4}  rows holding " + " ".join(m.strip("<|>") for m in MARKERS))
+for src, c in sorted(per.items(), key=lambda kv: -kv[1]["tokens"]):
+    print(f"  {src:<24} {c['rows']:>5} {c['rows'] / tot_rows:>6.1%} {c['tokens'] / tot_tok:>8.1%} {c['cut']:>4}  "
+          + " ".join(f"{c[m]:>{len(m.strip('<|>'))}}" for m in MARKERS))
+print(f"  total {tot_rows} rows, {tot_tok / 1e6:.2f} M tokens")
+for m, floor in MARKERS.items():
+    share = sum(c[m] for c in per.values()) / tot_rows
+    print(f"  {m:<22} in {share:.1%} of the rows (floor {floor:.0%})")
+    if share < floor:
+        die(f"{m} survives in {share:.1%} of the rows; the calibration set does not cover it")
+foreign = {t: sum(t in s for s in texts) for t in FOREIGN}
+print(f"  other families' inline tags left in the text: {foreign}")
+if max(foreign.values()) > 0.01 * tot_rows:
+    die(f"unconverted inline tags in the rendered rows: {foreign}")
 
-# --- 3. Load model on CPU ---
-print("\n[3/4] Loading model on CPU...")
+# --- 2. What will GPTQ touch? (no weights loaded yet) ---
+print("\n[2/5] Target modules on the real architecture ...", flush=True)
+expected_modules = simulate_targets(BASE_MODEL)
+
+if DRY_DATA:
+    print("\nDRY_DATA=1: stopping before the model load.")
+    sys.exit(0)
+
+# --- 3. Load ---
+print("\n[3/5] Loading the model ...", flush=True)
 t0 = time.time()
-model = AutoModelForCausalLM.from_pretrained(
-    BASE_MODEL,
-    device_map="cpu",
-    torch_dtype="auto",
-    trust_remote_code=False,  # Cohere2MoE is native in transformers ≥5.10
-)
+load_kw = {}
+if DEVICE_MAP == "auto":
+    import torch
+
+    n_gpu = torch.cuda.device_count()
+    if n_gpu == 0:
+        die("CALIB_DEVICE_MAP=auto but no CUDA device is visible (set CALIB_GPUS)")
+    gib = os.environ.get("CALIB_MAX_GPU_GIB", "8,20").split(",")
+    gib = (gib + [gib[-1]] * n_gpu)[:n_gpu]
+    load_kw["max_memory"] = {i: f"{g}GiB" for i, g in enumerate(gib)}
+    load_kw["max_memory"]["cpu"] = os.environ.get("CALIB_MAX_CPU_GIB", "44") + "GiB"
+    print(f"max_memory={load_kw['max_memory']}")
+model = AutoModelForCausalLM.from_pretrained(BASE_MODEL, device_map=DEVICE_MAP, dtype="auto", **load_kw)
 print(f"Model loaded in {time.time() - t0:.0f}s ({type(model).__name__})")
+placed = collections.Counter(str(v) for v in (getattr(model, "hf_device_map", None) or {}).values())
+if placed:
+    print(f"modules per device: {dict(placed)}")
 
-# Convert fused Cohere2MoeExperts → per-expert ModuleList of nn.Linear in
-# place. Done AFTER from_pretrained because transformers 5.10's new loader
-# (`convert_and_load_state_dict_in_model`) does direct `getattr(experts,
-# "down_proj")` lookups during load and would AttributeError if we pre-unfuse.
-n_converted = unfuse_cohere2_moe_experts(model)
-print(f"Unfused {n_converted} Cohere2MoeExperts → per-expert ModuleList "
-      f"(GPTQ now sees {n_converted * model.config.num_experts * 2} expert Linears)")
+# --- 4. GPTQ ---
+print("\n[4/5] GPTQ calibration ...", flush=True)
+recipe = GPTQModifier(targets="Linear", scheme="W4A16", ignore=IGNORE, offload_hessians=OFFLOAD_HESSIANS)
+tracker = ExpertUtilizationTracker(model, top_k=model.config.num_experts_per_tok)
 
-# --- 4. GPTQ calibration ---
-print("\n[4/4] Running GPTQ calibration...")
-recipe = GPTQModifier(
-    targets="Linear",
-    scheme="W4A16",  # group_size=128 default; 768/128=6 — works out of the box.
-    ignore=[
-        "lm_head",
-        # MoE router gate stays full precision. Cohere2MoE uses `mlp.gate` like
-        # Qwen3MoE, so the same regex captures it.
-        r"re:.*mlp\.gate$",
-        # `first_k_dense_replace=1`: layer 0 is dense (no MoE). Its MLP gates/
-        # up/down stay INT4 like the rest — no exclusion needed.
-        # `num_shared_experts=0` — no shared_expert.* modules to ignore.
-    ],
-    offload_hessians=True,
-)
-
-top_k = getattr(model.config, "num_experts_per_tok", 8)
-tracker = ExpertUtilizationTracker(model, top_k=top_k)
-
-# moe_calibrate_all_experts=True — same rationale as Coder-30B: rare-routed
-# experts get zero/few samples otherwise, leading to degenerate AWQ scales.
-# Per feedback_moe_quant_best_practices.md.
 t0 = time.time()
 oneshot(
     model=model,
     dataset=dataset,
     recipe=recipe,
     max_seq_length=MAX_SEQUENCE_LENGTH,
-    num_calibration_samples=NUM_CALIBRATION_SAMPLES,
+    num_calibration_samples=len(dataset),
     processor=tokenizer,
+    # every expert sees every token; only routed outputs feed the next layer
     moe_calibrate_all_experts=True,
+    sequential_offload_device=ACT_DEVICE,
 )
 elapsed = time.time() - t0
-print(f"\nGPTQ complete in {elapsed/3600:.1f}h ({elapsed:.0f}s)")
+print(f"\nGPTQ complete in {elapsed / 3600:.1f}h ({elapsed:.0f}s)")
 
+n_quantized = sum(1 for _, m in model.named_modules() if getattr(m, "quantization_scheme", None) is not None)
+count_ok = n_quantized == expected_modules
+print(f"quantized modules: {n_quantized} (expected {expected_modules})")
+
+# --- 5. Save ---
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 print("\n" + tracker.summary())
 tracker.dump_json(os.path.join(OUTPUT_DIR, "expert_utilization.json"))
-if tracker.has_blocking_issues():
-    print("*** WARNING: at least one expert saw ZERO routing decisions during calibration. ***")
-    print("*** AWQ scales for these experts will be degenerate. Inspect expert_utilization.json ***")
 
-print(f"\nSaving CT output to {OUTPUT_DIR} ...")
+print(f"\n[5/5] Saving to {OUTPUT_DIR} ...", flush=True)
 model.save_pretrained(OUTPUT_DIR, save_compressed=True)
 tokenizer.save_pretrained(OUTPUT_DIR)
+# the template ships byte for byte
+src_tpl, dst_tpl = os.path.join(BASE_MODEL, "chat_template.jinja"), os.path.join(OUTPUT_DIR, "chat_template.jinja")
+if os.path.exists(src_tpl) and not (os.path.exists(dst_tpl) and filecmp.cmp(src_tpl, dst_tpl, shallow=False)):
+    shutil.copyfile(src_tpl, dst_tpl)
+    print("chat_template.jinja copied from the base (the tokenizer's own save differed or wrote none)")
+
+from safetensors import safe_open  # noqa: E402
+
+packed = 0
+for f in sorted(os.listdir(OUTPUT_DIR)):
+    if f.endswith(".safetensors"):
+        with safe_open(os.path.join(OUTPUT_DIR, f), "pt") as sf:
+            packed += sum(k.endswith(".weight_packed") for k in sf.keys())
+print(f"packed tensors on disk: {packed} (expected {expected_modules})")
+if not count_ok or packed != expected_modules:
+    die(f"module count is off (in memory {n_quantized}, on disk {packed}, expected {expected_modules}); "
+        f"the output is saved for inspection, do not ship it")
 print(f"Saved to {OUTPUT_DIR}")
+print(f"Next: python scripts/quantize/convert_moe_ct_to_awq.py {OUTPUT_DIR} <awq dir> --group-size 128")
+print(f"      python scripts/eval/check_awq_scales.py <awq dir> --base {BASE_MODEL}")

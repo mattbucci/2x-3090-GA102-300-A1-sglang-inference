@@ -12,9 +12,14 @@ Usage:
     tracker.dump_json(path)               # persist alongside the AWQ output
 
 Design notes:
-- Hooks the router gate Linear (named `mlp.gate`) on every MoE layer.
-- On each forward pass, top-k of the router logits gives the routed experts;
-  bincount accumulates routing decisions per expert per layer.
+- Hooks the router (named `mlp.gate`) on every MoE layer: a Linear on older
+  model classes, a router module on newer ones (a bare weight whose forward
+  returns `(logits, scores, selected experts)` — Cohere2Moe, Qwen3Moe in
+  transformers 5). A tracker that only knew the Linear form hooked nothing on
+  those and reported an empty, clean-looking summary.
+- On each forward pass the routed experts are the router's own selection, or
+  top-k of the logits for a Linear; bincount accumulates routing decisions per
+  expert per layer.
 - "Under-routed" = less than `min_frac` (default 0.5%) of total routing decisions.
 - Hook fires CPU-side (we calibrate with device_map="cpu"), so no GPU tensor copies.
 """
@@ -55,17 +60,20 @@ class ExpertUtilizationTracker:
             # Match `model.layers.{N}.mlp.gate` — the router for Qwen3MoE / Qwen3_5MoE / Gemma4MoE
             if not name.endswith(".mlp.gate"):
                 continue
-            if not isinstance(mod, nn.Linear):
+            if isinstance(mod, nn.Linear):
+                num_experts = mod.out_features
+            elif isinstance(getattr(mod, "num_experts", None), int):
+                num_experts = mod.num_experts   # router module
+            else:
                 continue
             try:
                 layer_idx = int(name.split(".layers.")[1].split(".")[0])
             except (IndexError, ValueError):
                 continue
-            num_experts = mod.out_features
             self.layer_stats[layer_idx] = LayerStats(
                 counts=torch.zeros(num_experts, dtype=torch.long)
             )
-            h = mod.register_forward_hook(self._make_hook(layer_idx))
+            h = mod.register_forward_hook(self._make_hook(layer_idx, num_experts))
             self.hooks.append(h)
 
         if self.verbose:
@@ -74,14 +82,17 @@ class ExpertUtilizationTracker:
                 f"(top_k={self.top_k}, min_frac threshold={self.min_frac:.1%})"
             )
 
-    def _make_hook(self, layer_idx: int):
-        def hook(module: nn.Linear, inp: tuple, out: torch.Tensor):
+    def _make_hook(self, layer_idx: int, num_experts: int):
+        def hook(module: nn.Module, inp: tuple, out):
             with torch.no_grad():
-                logits = out.detach().float()
-                if logits.dim() > 2:
-                    logits = logits.reshape(-1, logits.shape[-1])
-                topk = logits.topk(self.top_k, dim=-1).indices.flatten()
-                bc = torch.bincount(topk, minlength=module.out_features)
+                if isinstance(out, (tuple, list)) and not out[-1].is_floating_point():
+                    topk = out[-1].detach().flatten()   # the router's own selection
+                else:
+                    logits = (out[0] if isinstance(out, (tuple, list)) else out).detach().float()
+                    if logits.dim() > 2:
+                        logits = logits.reshape(-1, logits.shape[-1])
+                    topk = logits.topk(self.top_k, dim=-1).indices.flatten()
+                bc = torch.bincount(topk, minlength=num_experts)
                 stats = self.layer_stats[layer_idx]
                 stats.counts += bc.cpu().long()
                 stats.n_forward_calls += 1
