@@ -54,6 +54,9 @@ Usage (GPU work: never while a server or an eval is running — Rule 1):
         python scripts/quantize/quantize_north_mini_code.py
 
 `DRY_DATA=1` stops after steps 0-2 (no weights loaded; CPU only, minutes).
+`CALIB_ROWS_JSON=<file>` saves the rendered rows on the first run and reads
+them back afterwards: three of the sources are streamed from the Hub, and a
+run started at 3 a.m. should not depend on it (nor on their next revision).
 A healthy run logs 384 `mlp.experts` lines for layer 1 within the first hour.
 
 Then: `convert_moe_ct_to_awq.py <ct> <awq> --group-size 128`, and ALWAYS
@@ -63,6 +66,7 @@ from __future__ import annotations
 
 import collections
 import filecmp
+import json
 import os
 import shutil
 import subprocess
@@ -128,6 +132,7 @@ OFFLOAD_HESSIANS = os.environ.get("OFFLOAD_HESSIANS", "0") == "1"
 ACT_DEVICE = os.environ.get("CALIB_ACT_DEVICE", "cpu")   # where activations wait between layers
 PREFLIGHT = os.environ.get("PREFLIGHT", "1") == "1"
 DRY_DATA = os.environ.get("DRY_DATA", "0") == "1"
+ROWS_JSON = os.environ.get("CALIB_ROWS_JSON", "")
 
 
 def die(msg: str) -> None:
@@ -200,15 +205,28 @@ marker_ids = {m: tokenizer.convert_tokens_to_ids(m) for m in MARKERS}
 if any(i is None or i == tokenizer.unk_token_id for i in marker_ids.values()):
     die(f"the tokenizer does not know the control tokens: {marker_ids}")
 
-rows = build_calibration_dataset(recipe=RECIPE, num_samples=NUM_CALIBRATION_SAMPLES, seed=42)
-rows = [r for r in rows if any(m.get("role") == "assistant" for m in r["messages"])]
-texts, sources = [], []
-for row in rows_with_structured_reasoning(rows):
-    one = rows_to_text([row], tokenizer, enable_thinking=True, drop_images=True)
-    if len(one):
-        texts.append(one[0]["text"])
-        sources.append(row["source"])
-print(f"Rendered {len(texts)} of {NUM_CALIBRATION_SAMPLES} rows")
+if ROWS_JSON and os.path.exists(ROWS_JSON):
+    with open(ROWS_JSON) as f:
+        saved = json.load(f)
+    if saved.get("recipe") != RECIPE or saved.get("num_samples") != NUM_CALIBRATION_SAMPLES:
+        die(f"{ROWS_JSON} was built for another recipe or sample count; remove it or point CALIB_ROWS_JSON elsewhere")
+    texts, sources = saved["texts"], saved["sources"]
+    print(f"Read {len(texts)} rendered rows from {ROWS_JSON}")
+else:
+    rows = build_calibration_dataset(recipe=RECIPE, num_samples=NUM_CALIBRATION_SAMPLES, seed=42)
+    rows = [r for r in rows if any(m.get("role") == "assistant" for m in r["messages"])]
+    texts, sources = [], []
+    for row in rows_with_structured_reasoning(rows):
+        one = rows_to_text([row], tokenizer, enable_thinking=True, drop_images=True)
+        if len(one):
+            texts.append(one[0]["text"])
+            sources.append(row["source"])
+    print(f"Rendered {len(texts)} of {NUM_CALIBRATION_SAMPLES} rows")
+    if ROWS_JSON:
+        with open(ROWS_JSON + ".tmp", "w") as f:
+            json.dump({"recipe": RECIPE, "num_samples": NUM_CALIBRATION_SAMPLES, "seed": 42, "texts": texts, "sources": sources}, f)
+        os.replace(ROWS_JSON + ".tmp", ROWS_JSON)
+        print(f"Saved the rendered rows to {ROWS_JSON}")
 if len(texts) < 0.97 * NUM_CALIBRATION_SAMPLES:
     die(f"only {len(texts)} rows rendered")
 dataset = tokenize_text_dataset(Dataset.from_dict({"text": texts}), tokenizer, MAX_SEQUENCE_LENGTH)
