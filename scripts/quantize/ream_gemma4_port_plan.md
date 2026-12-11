@@ -1,6 +1,29 @@
 # Samsung SAIL REAM → Gemma 4 port plan (task #35)
 
-**Status:** PROPOSED — well-scoped 1-2 week project. Unblocks task #31
+**Status:** steps 1-5 are implemented (issue #18 item a): `ream-patches/002-gemma4-arch.patch`,
+`scripts/quantize/run_ream_gemma4.sh`, and the tests `test_ream_gemma4_miniature.py` and
+`check_ream_gemma4_layout.py` next to it. The merge of the real 26B model (GPU) and steps 6-7
+are still open. `ream-patches/README.md` describes what was built.
+
+**The description of Gemma 4 below was written from memory and is wrong in these points**
+(checked against transformers 5.5.4 `modeling_gemma4.py` and the safetensors headers of
+`gemma-4-26B-A4B-it-qat-q4_0-unquantized`):
+
+| Plan says | Actual |
+|---|---|
+| `Gemma4MLP` (dense) and `Gemma4MoeBlock` (sparse) | `layers[i].mlp` is the dense `Gemma4TextMLP`; the MoE is two modules on the decoder layer, `layers[i].router` (`Gemma4TextRouter`) and `layers[i].experts` (`Gemma4TextExperts`) |
+| Per-expert unfused `gate_proj` / `up_proj` / `down_proj` linears | Fused tensors like Qwen3.5: `experts.gate_up_proj [128, 1408, 2816]`, `experts.down_proj [128, 2816, 704]`. REAM's fused code path applies; no unfuse monkey-patch |
+| Router is `router.proj`, otherwise like Qwen3 | `router.proj.weight [128, 2816]` without bias, but logits are `proj(norm(x) * router.scale * H**-0.5)`, the routing weights are multiplied by `router.per_expert_scale [128]`, and the router reads the un-normed residual while the experts read `pre_feedforward_layernorm_2(x)` |
+| gelu | `gelu_pytorch_tanh` |
+| Vision coupling via `multi_modal_projector`; `merge_vision_weights.py` after the merge | Keys are `model.vision_tower.*` and `model.embed_vision.embedding_projection.weight`. `AutoModelForCausalLM` loads `Gemma4ForConditionalGeneration`, so the merge loads and saves them untouched; no `merge_vision_weights.py` step. The 26B has no audio tower (`audio_config` is null) |
+| 103 experts, merge to ~80 | 128 experts, top-8 (103 is the 21B REAP). Config fields are `text_config.num_experts` and `text_config.top_k_experts` |
+| Extend the `'qwen3', 'glm'` path-suffix matcher; edit `saliency.py` and `weight_utils.py` | Detection by `config.model_type`; an adapter (`ream/gemma4.py`) presents the model to the unchanged Merger, `saliency.py` and `weight_utils.py` are not touched |
+| `--model ~/AI/models/google/gemma-4-26b-a4b-it` | `/data/models/gemma-4-26B-A4B-it-qat-q4_0-unquantized`. REAM ships no calibration batches for the Gemma tokenizer: `run_ream_gemma4.sh prepare-calibration` |
+| Step 7 `ignore`: `multi_modal_projector`, `audio_tower` | Neither exists in this checkpoint. The 26B recipe in use (`quantize_gemma4_26b_thinking_vision.py`) ignores `lm_head`, `re:.*vision_tower.*` and `re:.*embed_vision.*`, takes the expert count from the config, and `convert_gemma4_26b_ct_to_awq.py` puts the router back to BF16 |
+
+The original text follows unchanged.
+
+**Original status:** PROPOSED — well-scoped 1-2 week project. Unblocks task #31
 (`mattbucci/gemma-4-26B-A4B-REAM-AWQ`), which is the #2 MoE coverage gap.
 
 ## Background — current state
