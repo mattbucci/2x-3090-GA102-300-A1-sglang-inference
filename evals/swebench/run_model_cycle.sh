@@ -130,9 +130,16 @@ launch_server() {
 # choice is left implicit). For these we run a pre-cycle pair smoke test to
 # verify both kernels produce coherent output and pick whichever decodes
 # faster. Result is exported as QUANT for this cycle's launch_server.
+#
+# gemma4 left this list 2026-12-10, before its first cell: the preset default
+# is the Triton int4 MoE path tuned and gated at 262K (patches 093-095,
+# needle + greedy), and it is the config the docker smoke and the tripwire
+# check before the cycle. A pair smoke that prefers whichever kernel is
+# faster on five short generations could roll the cell on a config nothing
+# else has checked.
 needs_kernel_smoke() {
   case "$1" in
-    qwen36-dense|gemma4) return 0 ;;
+    qwen36-dense) return 0 ;;
     *) return 1 ;;
   esac
 }
