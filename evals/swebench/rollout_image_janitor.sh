@@ -20,10 +20,15 @@
 # path the post-scaffold-edit image nuke relies on). The image of the instance
 # currently rolling is protected automatically: its container holds a reference,
 # so `docker rmi` fails and we retry next pass.
-# swebench/sweb.eval.* base images are never touched.
+# swebench/sweb.eval.* base images stay as a pull cache while / has more than
+# BASE_KEEP_FREE_GB free (default 200). Below that the base image of each
+# instance whose rollout image was just removed goes too: 300 bases add about
+# 330 GB and filled / at instance 239 of a full lane (2026-12-09). The scorer
+# pulls what it needs again.
 set -u
 RUNS_DIR="${RUNS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/runs}"
 INTERVAL="${INTERVAL:-600}"
+BASE_KEEP_FREE_GB="${BASE_KEEP_FREE_GB:-200}"
 while true; do
   lane=$(ls -t "$RUNS_DIR"/*/predictions.jsonl 2>/dev/null | head -1)
   if [ -n "${lane:-}" ]; then
@@ -34,7 +39,10 @@ while true; do
       img_epoch=$(date -d "$created" +%s 2>/dev/null) || continue
       log_epoch=$(stat -c %Y "$lane_dir/logs/${iid}.log" 2>/dev/null) || continue
       [ "$log_epoch" -gt "$img_epoch" ] || continue   # image is newer than the lane's use of it: someone else's, or in flight
-      docker rmi "swebench-rollout/${iid}:latest" >/dev/null 2>&1 && n=$((n+1))
+      docker rmi "swebench-rollout/${iid}:latest" >/dev/null 2>&1 || continue
+      n=$((n+1))
+      free_gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+      [ "${free_gb:-9999}" -lt "$BASE_KEEP_FREE_GB" ] && docker rmi "swebench/sweb.eval.x86_64.${iid//__/_1776_}:latest" >/dev/null 2>&1
     done < <(grep -o '"instance_id"[[:space:]]*:[[:space:]]*"[^"]*"' "$lane" | sed 's/.*"\([^"]*\)"$/\1/')
     # Per-instance build cache has no cross-instance reuse; idle cache is dead weight.
     # BUT prune only while the driver is in its model-rollout phase (a rollout

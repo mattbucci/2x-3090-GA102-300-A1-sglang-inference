@@ -1,0 +1,39 @@
+{
+ "issue": 20,
+ "question": "Does W4A8 prefill (patch 071, default on qwen38) cost SWE-bench Lite resolves in agentic use?",
+ "old": {
+  "run": "qwen38-opencode-v4",
+  "resolved": 196,
+  "n": 300,
+  "w4a8": false,
+  "scaffold": "opencode",
+  "draft": "DSpark",
+  "stack": "v0.5.22"
+ },
+ "new": {
+  "run": "qwen38-omp-v6",
+  "resolved": 196,
+  "n": 300,
+  "w4a8": true,
+  "scaffold": "omp@18.12.2",
+  "draft": "MTP (EAGLE, 4 draft tokens)",
+  "stack": "v1.0.0",
+  "image": "sglang-cuda-3090:local 348877c5bfbf",
+  "serve_mode": "docker",
+  "unresolved": 103,
+  "empty_patch": 1,
+  "error": 0,
+  "model_timeouts": 18,
+  "leak_audit_ok": true,
+  "infra_rerolls": 0,
+  "rollout_hours": 78.0
+ },
+ "paired": {
+  "both": 178,
+  "only_old": 18,
+  "only_new": 18,
+  "mcnemar_p": 1.0
+ },
+ "verdict": "No loss; W4A8 stays the default. The pair also differs in scaffold, draft model and stack version, so this is not an isolated W4A8 effect.",
+ "notes": "Rollout interrupted at instance 239 on 2026-12-09 by a full root disk (SWE-bench base images); six crashed rows and one truncated row were stripped and re-rolled with --skip-existing. Old median rollout 804 s, new 778 s."
+}
