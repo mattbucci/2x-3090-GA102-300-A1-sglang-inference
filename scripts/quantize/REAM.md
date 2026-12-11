@@ -48,8 +48,10 @@ No AWQ versions exist — must self-calibrate with DeltaNet-aware pipeline.
 
 ## REAM Setup (SamsungSAIL)
 
-REAM merges experts instead of dropping them. Currently supports **Qwen3** and **GLM** only.
+REAM merges experts instead of dropping them. Upstream supports **Qwen3** and **GLM** only.
 Qwen3.5 MoE may need model support added (similar architecture to Qwen3 MoE).
+**Gemma 4** MoE (gemma-4-26B-A4B) is added by `ream-patches/002-gemma4-arch.patch` and run with
+`scripts/quantize/run_ream_gemma4.sh`; see `ream-patches/README.md` for what the port does.
 
 ```bash
 git clone https://github.com/SamsungSAILMontreal/ream.git

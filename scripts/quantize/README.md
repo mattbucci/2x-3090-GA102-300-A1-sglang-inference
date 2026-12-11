@@ -39,6 +39,7 @@ Wrapped pipelines (shell):
 | `quantize_gemma4_31b_llmcompressor.sh` | calibrate → CT → AWQ |
 | `quantize_qwen35_moe_ream.sh` | calibrate → CT → AWQ |
 | `run_ream_qwen3moe.sh` | REAM/REAP merger (Samsung SAIL `merge.py`) with unfused-experts patch |
+| `run_ream_gemma4.sh` | REAM merger for Gemma 4 MoE (`ream-patches/002`); `prepare-calibration` makes the Gemma calibration batches. Tests: `test_ream_gemma4_miniature.py` (CPU, tiny model), `check_ream_gemma4_layout.py` (checkpoint headers, memory estimate) |
 | `run_full_pipeline.sh` | calibrate → CT→AWQ → merge vision → launch → validate (per preset) |
 | `run_all_calibrations.sh` | queue of recals across active models |
 | `run_calibration_queue.sh` | sequential queue runner |

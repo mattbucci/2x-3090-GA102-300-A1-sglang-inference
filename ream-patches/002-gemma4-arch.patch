@@ -1,0 +1,610 @@
+diff --git a/merge.py b/merge.py
+index b688ce1..c4b043d 100644
+--- a/merge.py
++++ b/merge.py
+@@ -19,6 +19,7 @@ import time
+ import argparse
+ from transformers import AutoTokenizer, AutoModelForCausalLM
+ from ream import Merger
++from ream import gemma4 as ream_gemma4
+ from config import init_config
+ 
+ 
+@@ -188,6 +189,14 @@ if __name__ == '__main__':
+             raise ValueError(f'all parameters should be on cuda or cpu, '
+                              f'but param {name} of shape {p.shape} and type {p.dtype} is on {p.device}')
+ 
++    # Gemma 4: the Merger works on an adapter that presents the model the way it expects (ream/gemma4.py)
++    gemma4_adapter = None
++    if ream_gemma4.is_gemma4(model):
++        if args.mtp_safe_tensors not in [None, '', 'none', 'None']:
++            raise ValueError('Gemma 4 has no MTP head, drop --mtp_safe_tensors')
++        gemma4_adapter = ream_gemma4.Gemma4MergeModel(model, merge_size=args.merge_size,
++                                                      resume_from=args.resume_from)
++
+     mtp_state_dict = None
+     if args.mtp_safe_tensors not in [None, '', 'none', 'None']:
+         from safetensors.torch import load_file, save_file
+@@ -203,6 +212,9 @@ if __name__ == '__main__':
+         if sfx in args.model.lower():
+             tokenizer_name = sfx
+             break
++    if gemma4_adapter is not None:
++        tokenizer_name = ream_gemma4.TOKENIZER_NAME
++        model = gemma4_adapter  # unwrapped again after merger.fit()
+     if tokenizer_name is None:
+         raise ValueError(f'model name {args.model} is not recognized or not supported')
+ 
+@@ -227,6 +239,9 @@ if __name__ == '__main__':
+     model = merger.fit()
+     print(f'Number of parameters after merging: {model.num_parameters()}')
+ 
++    if gemma4_adapter is not None:
++        model = gemma4_adapter.unwrap()
++
+     # Saving the merged model and tokenizer, and the mtp state dict if exists.
+     # add all the args to model.config for future reference
+     model.config.merge_args = vars(args)
+@@ -266,4 +281,7 @@ if __name__ == '__main__':
+         print('failed to save the merged model to', args.save_path, flush=True)
+         raise
+ 
++    if gemma4_adapter is not None:
++        gemma4_adapter.save_extras(args.model, args.save_path)
++
+     print('done at:', time.strftime('%Y%m%d-%H%M%S'), flush=True)
+diff --git a/ream/gemma4.py b/ream/gemma4.py
+new file mode 100644
+index 0000000..09588a5
+--- /dev/null
++++ b/ream/gemma4.py
+@@ -0,0 +1,474 @@
++# Gemma 4 MoE support for the REAM merger.
++#
++# Not part of upstream REAM: added by the 2x-3090 inference repo as
++# ream-patches/002-gemma4-arch.patch (see that repo's ream-patches/README.md).
++
++"""
++
++Gemma 4 (26B A4B) adapter.
++
++The Merger was written for Qwen-style decoders, where `model.model.layers[i].mlp` is the MoE block
++with a `gate` and `experts`. Gemma 4 differs (transformers 5.5 `modeling_gemma4.py`, checked against
++the safetensors headers of gemma-4-26B-A4B):
++
++    Gemma4TextDecoderLayer
++      .mlp                               Gemma4TextMLP, the DENSE feed-forward (never touched here)
++      .router                            Gemma4TextRouter
++          .norm                          RMSNorm without a learned scale
++          .scale              [H]
++          .proj.weight        [E, H]     logits = proj(norm(x) * scale * H ** -0.5), no bias
++          .per_expert_scale   [E]        multiplies the renormalised top-k weights
++      .experts                           Gemma4TextExperts, fused like Qwen3.5
++          .gate_up_proj       [E, 2I, H]
++          .down_proj          [E, H, I]
++      .pre_feedforward_layernorm_2       input norm of the experts; the router reads the un-normed residual
++      .post_feedforward_layernorm_1/_2   output norms of the dense and the MoE branch, which are summed
++
++The text decoder is `model.model.language_model` in Gemma4ForConditionalGeneration (what
++AutoModelForCausalLM returns for model_type gemma4, so the vision tower stays attached) and
++`model.model` in Gemma4ForCausalLM. The expert count is `text_config.num_experts`, top-k is
++`text_config.top_k_experts`. There is no MTP head.
++
++Gemma4MergeModel presents that layout to the Merger under the names it expects, so the REAM
++algorithm itself (saliency, pseudo-grouping, permutation alignment, weighted average, router
++row selection) runs unchanged. The few places where the Merger must call back into the adapter are
++the `ream_*` methods; upstream code looks them up with hasattr/getattr, so they do nothing for
++other models.
++
++per_expert_scale: expert e contributes `p_e(x) * per_expert_scale[e] * down_e(act(gate_e x) * up_e x)`,
++so the scale is part of what the expert outputs. By default it is therefore treated as part of
++down_proj while REAM measures and merges (REAM_GEMMA4_FOLD_SCALE=1): saliency and similarity use the
++scaled outputs, a merged expert is the saliency-weighted average of the scaled, aligned experts, and
++is stored divided by the scale of the expert that survives its group (the one whose router row REAM
++keeps), which keeps that scale. Experts that are kept without being merged are restored bit for
++bit. REAM_GEMMA4_FOLD_SCALE=0 ignores the scale instead (raw down_proj is averaged, kept experts
++keep their scale).
++
++"""
++
++import json
++import os
++import shutil
++from types import SimpleNamespace
++
++import torch
++from transformers.masking_utils import create_causal_mask, create_sliding_window_causal_mask
++
++
++GEMMA4_MODEL_TYPES = ('gemma4', 'gemma4_text')
++TOKENIZER_NAME = 'gemma4'  # calibration batches: data/{dataset}_b{N}_seq512_gemma4_seed42.pt
++REPORT_FILE = 'ream_merge_report.json'
++# processor / template files that neither tokenizer.save_pretrained nor model.save_pretrained writes
++SIDECAR_FILES = ('chat_template.jinja', 'chat_template.json', 'processor_config.json',
++                 'preprocessor_config.json', 'video_preprocessor_config.json',
++                 'special_tokens_map.json', 'added_tokens.json', 'tokenizer.model')
++# the four tensors of a layer whose first dimension is the number of experts
++EXPERT_TENSORS = (('experts', 'gate_up_proj'), ('experts', 'down_proj'),
++                  ('router', 'proj.weight'), ('router', 'per_expert_scale'))
++MIN_ABS_SCALE = 1e-4  # below this a merged expert's scale cannot be divided back out safely
++
++
++def is_gemma4(model) -> bool:
++    return getattr(getattr(model, 'config', None), 'model_type', None) in GEMMA4_MODEL_TYPES
++
++
++def text_model(model):
++    """The Gemma4TextModel inside a Gemma4ForConditionalGeneration or a Gemma4ForCausalLM."""
++    base = model.model
++    return getattr(base, 'language_model', base)
++
++
++def _get(module, dotted):
++    for name in dotted.split('.'):
++        module = getattr(module, name)
++    return module
++
++
++def _text_configs(model):
++    """Every distinct Gemma4TextConfig object the model holds (normally one, shared by all modules)."""
++    text = text_model(model)
++    configs = [text.config]
++    top = getattr(model.config, 'text_config', None)
++    candidates = [top] + [c for layer in text.layers for c in (layer.config, layer.router.config,
++                                                                 getattr(layer.experts, 'config', None))]
++    for cfg in candidates:
++        if cfg is not None and all(cfg is not seen for seen in configs):
++            configs.append(cfg)
++    return configs
++
++
++def restore_resume_checkpoint(model, checkpoint_dir):
++    """
++    Makes a model loaded from a mid-merge checkpoint usable.
++    Such a checkpoint has merged layers (k experts) next to unmerged ones (E experts) under one
++    config.num_experts = E, so the stock loader (ignore_mismatched_sizes=True) drops the merged layers'
++    router/experts tensors and leaves them randomly initialised with E experts. This puts the
++    checkpoint's tensors back and resizes those layers.
++    :return: indices of the restored (already merged) layers
++    """
++    from safetensors import safe_open
++
++    text = text_model(model)
++    prefix = next(name for name, module in model.named_modules() if module is text.layers)
++    wanted = {f'{prefix}.{i}.{mod}.{name}': (i, mod, name)
++              for i in range(len(text.layers)) for mod, name in EXPERT_TENSORS}
++    seen, restored = set(), set()
++    for fname in sorted(os.listdir(checkpoint_dir)):
++        if not fname.endswith('.safetensors'):
++            continue
++        with safe_open(os.path.join(checkpoint_dir, fname), framework='pt') as f:
++            for key in f.keys():
++                if key not in wanted:
++                    continue
++                seen.add(key)
++                i, mod, name = wanted[key]
++                param = _get(getattr(text.layers[i], mod), name)
++                if list(f.get_slice(key).get_shape()) == list(param.shape):
++                    continue  # loaded by from_pretrained
++                param.data = f.get_tensor(key).to(device=param.device, dtype=param.dtype)
++                restored.add(i)
++    missing = sorted(set(wanted) - seen)
++    if missing:
++        raise ValueError(f'{checkpoint_dir} is not a Gemma 4 MoE checkpoint: no tensor {missing[0]} '
++                         f'({len(missing)} missing in total)')
++    for i in sorted(restored):
++        layer = text.layers[i]
++        counts = {_get(getattr(layer, mod), name).shape[0] for mod, name in EXPERT_TENSORS}
++        if len(counts) != 1:
++            raise ValueError(f'{checkpoint_dir}: layer {i} has inconsistent expert counts {sorted(counts)}')
++        layer.experts.num_experts = layer.router.proj.out_features = counts.pop()
++    print(f'[gemma4] RESUME: restored the merged router/experts tensors of {len(restored)} layers '
++          f'from {checkpoint_dir}', flush=True)
++    return sorted(restored)
++
++
++class _ConfigView:
++    """The config fields the Merger reads and writes, under the names Gemma4TextConfig uses."""
++
++    def __init__(self, configs):
++        self._configs = configs
++
++    @property
++    def num_experts(self):
++        return self._configs[0].num_experts
++
++    @num_experts.setter
++    def num_experts(self, value):
++        for cfg in self._configs:
++            cfg.num_experts = int(value)
++
++    @property
++    def num_experts_per_tok(self):
++        return self._configs[0].top_k_experts
++
++    @num_experts_per_tok.setter
++    def num_experts_per_tok(self, value):
++        for cfg in self._configs:
++            cfg.top_k_experts = int(value)
++
++
++class _Handles:
++    def __init__(self, handles):
++        self._handles = handles
++
++    def remove(self):
++        for handle in self._handles:
++            handle.remove()
++
++
++class _MoEView:
++    """What the Merger uses as `decoder_layer.mlp`: `gate` is router.proj, `experts` the fused experts."""
++
++    def __init__(self, owner, layer, layer_ind):
++        self._owner = owner
++        self._layer = layer
++        self._ind = layer_ind
++        self.top_k = layer.router.config.top_k_experts
++        self._chunk_shape = None     # (B, S) of the chunk in flight, set by _LayerView.ream_moe_forward
++        self._router_logits = None   # stock router scores of the chunk in flight
++        self._raw_down = None        # down_proj as loaded, while per_expert_scale is folded into it
++        self._scale_stats = None
++
++    def __repr__(self):
++        return (f'Gemma4MoE(layer={self._ind}, top_k={self.top_k}, router.proj={self._layer.router.proj}, '
++                f'experts={self._layer.experts.__class__.__name__}'
++                f'(num_experts={self._layer.experts.num_experts}, '
++                f'gate_up_proj={tuple(self._layer.experts.gate_up_proj.shape)}, '
++                f'down_proj={tuple(self._layer.experts.down_proj.shape)}))')
++
++    @property
++    def experts(self):
++        return self._layer.experts
++
++    @experts.setter
++    def experts(self, experts):
++        experts.config = self._layer.config  # the Merger hands back a deep copy, re-attach the live config
++        self._layer.experts = experts
++
++    @property
++    def gate(self):
++        return self._layer.router.proj
++
++    @property
++    def num_experts(self):
++        return self._layer.experts.num_experts
++
++    @num_experts.setter
++    def num_experts(self, value):
++        assert int(value) == self._layer.experts.num_experts, (value, self._layer.experts.num_experts)
++
++    def parameters(self):
++        yield from self._layer.router.parameters()
++        yield from self._layer.experts.parameters()
++
++    def register_forward_hook(self, hook_fn):
++        """
++        Calls the Merger's hook once per forward of the layer with the input of the experts, as it
++        would for a Qwen MoE block. The router scores of the same forward are kept for
++        ream_router_logits, because the Gemma router does not read the experts' input.
++        """
++        captured = {}
++
++        def router_hook(module, args, output):
++            captured['logits'] = output  # (B*S, E) scores before the softmax
++
++        def experts_hook(module, args, kwargs, output):
++            x = args[0] if args else kwargs['hidden_states']  # (B*S, H), after pre_feedforward_layernorm_2
++            b, s = self._chunk_shape or (1, x.shape[0])
++            self._router_logits = captured.pop('logits')
++            try:
++                hook_fn(self, (x.view(b, s, x.shape[-1]),), output)
++            finally:
++                self._router_logits = None
++
++        return _Handles([self._layer.router.proj.register_forward_hook(router_hook),
++                         self._layer.experts.register_forward_hook(experts_hook, with_kwargs=True)])
++
++    def ream_router_logits(self, flat_input):
++        """Router scores for the chunk whose expert input is `flat_input` (used by run_all_experts)."""
++        assert self._router_logits is not None and self._router_logits.shape[0] == flat_input.shape[0]
++        return self._router_logits
++
++    @property
++    def ream_expert_out_scale(self):
++        """Per-expert factor on the expert outputs in run_all_experts (None: no factor)."""
++        return self._layer.router.per_expert_scale.data if self._owner.fold_scale else None
++
++    def ream_begin_merge(self):
++        """Called by Merger.fit after the statistics pass of a layer, before grouping and merging."""
++        scale = self._layer.router.per_expert_scale.data.float()
++        self._scale_stats = {'min': scale.min().item(), 'max': scale.max().item(), 'mean': scale.mean().item(),
++                             'abs_min': scale.abs().min().item(), 'negative': int((scale < 0).sum().item())}
++        if not self._owner.fold_scale:
++            return
++        down = self._layer.experts.down_proj.data
++        self._raw_down = down.clone()
++        self._layer.experts.down_proj.data = (down.float() * scale.view(-1, 1, 1)).to(down.dtype)
++
++    def ream_end_merge(self, experts_to_keep, groups, saliency, merging):
++        """
++        Called by Merger.fit once the experts are merged and `gate` (router.proj) is cut down to the
++        kept rows: does the same for per_expert_scale and takes the scale back out of down_proj.
++        """
++        keep = [int(e) for e in experts_to_keep]
++        router, experts = self._layer.router, self._layer.experts
++        new_scale = router.per_expert_scale.data[torch.as_tensor(keep, device=router.per_expert_scale.device)]
++        merged = {int(g[0]) for g in groups if len(g) > 1} if merging != 'none' else set()
++        rescaled = []
++        if self._raw_down is not None:
++            down = experts.down_proj.data  # scaled rows of the kept experts
++            for row, expert in enumerate(keep):
++                if expert in merged:
++                    scale = new_scale[row].float()
++                    if not torch.isfinite(scale) or scale.abs() < MIN_ABS_SCALE:
++                        new_scale[row] = 1.0  # keep the scaled weights as they are
++                        rescaled.append(expert)
++                    else:
++                        down[row] = (down[row].float() / scale).to(down.dtype)
++                else:
++                    down[row] = self._raw_down[expert]
++            self._raw_down = None
++        router.per_expert_scale.data = new_scale
++        counts = {_get(getattr(self._layer, mod), name).shape[0] for mod, name in EXPERT_TENSORS}
++        assert counts == {len(keep)} and experts.num_experts == router.proj.out_features == len(keep), (
++            counts, experts.num_experts, router.proj.out_features, len(keep))
++        stats = self._scale_stats
++        print(f'[gemma4] layer {self._ind}: kept {len(keep)} experts, {len(merged)} of them hold a merged group; '
++              f"per_expert_scale before: min {stats['min']:.4g} mean {stats['mean']:.4g} max {stats['max']:.4g}, "
++              f"{stats['negative']} negative"
++              + (f', scale reset to 1 for merged experts {rescaled}' if rescaled else ''), flush=True)
++        self._owner.report['layers'].append({
++            'layer': self._ind,
++            'experts_to_keep': keep,
++            'groups': [[int(e) for e in g] for g in groups],  # the expert that is kept comes first
++            'saliency': [float(s) for s in saliency],
++            'per_expert_scale': stats,
++            'scale_reset': rescaled,
++        })
++
++
++class _LayerView:
++    """What the Merger uses as `model.model.layers[i]`."""
++
++    def __init__(self, owner, layer, layer_ind):
++        self._owner = owner
++        self._layer = layer
++        self._ind = layer_ind
++        self.mlp = _MoEView(owner, layer, layer_ind)
++
++    def to(self, *args, **kwargs):
++        self._layer.to(*args, **kwargs)
++        return self
++
++    def ream_moe_forward(self, inputs, i=None, chunk_size=None, device=None):
++        """moe_forward for one Gemma 4 decoder layer, as Gemma4TextModel.forward calls it."""
++        owner, layer = self._owner, self._layer
++        if device is not None:
++            if owner.active_layer is not None and owner.active_layer is not layer:
++                owner.active_layer.to('cpu')  # the Merger leaves layers it skips on resume on the device
++            owner.active_layer = layer
++            layer.to(device)
++        hidden_states, attention_mask = inputs['hidden_states'], inputs['attention_mask']
++        if i is not None:
++            hidden_states = hidden_states[i:i + chunk_size]
++            attention_mask = None if attention_mask is None else attention_mask[i:i + chunk_size]
++        config = owner.text_model.config
++        layer_type = config.layer_types[self._ind]
++        mask_function = create_causal_mask if layer_type == 'full_attention' else create_sliding_window_causal_mask
++        self.mlp._chunk_shape = tuple(hidden_states.shape[:2])
++        return layer(
++            hidden_states,
++            None,  # per_layer_input: models with hidden_size_per_layer_input are refused in __init__
++            shared_kv_states={},  # filled by the layer, only read by KV-sharing layers (refused in __init__)
++            position_embeddings=inputs['position_embeddings'][layer_type],
++            attention_mask=mask_function(config=config,
++                                         inputs_embeds=hidden_states,
++                                         attention_mask=attention_mask,
++                                         past_key_values=None,
++                                         position_ids=inputs['position_ids']),
++            position_ids=inputs['position_ids'],
++            past_key_values=None,
++        )
++
++
++class Gemma4MergeModel:
++    """
++    A Gemma 4 MoE model as the Merger wants to see it:
++
++        .config.num_experts / .config.num_experts_per_tok    -> text_config.num_experts / top_k_experts
++        .model.layers[i].mlp.gate / .experts / .top_k        -> layer.router.proj / layer.experts / top-k
++
++    Wrap the loaded model, hand the wrapper to Merger, and call unwrap() after Merger.fit().
++    """
++
++    def __init__(self, model, merge_size=None, resume_from=None):
++        if not is_gemma4(model):
++            raise ValueError(f'not a Gemma 4 model: model_type={getattr(model.config, "model_type", None)}')
++        self.wrapped = model
++        self.text_model = text = text_model(model)
++        config = text.config
++        if not getattr(config, 'enable_moe_block', False):
++            raise ValueError('this Gemma 4 model has no MoE block (text_config.enable_moe_block is false)')
++        if getattr(config, 'hidden_size_per_layer_input', 0):
++            raise NotImplementedError('Gemma 4 with per-layer inputs (hidden_size_per_layer_input > 0)')
++        if any(layer.self_attn.is_kv_shared_layer for layer in text.layers):
++            raise NotImplementedError('Gemma 4 with KV-sharing layers (num_kv_shared_layers > 0)')
++        for i, layer in enumerate(text.layers):
++            if not (hasattr(layer, 'router') and hasattr(layer, 'experts')):
++                raise ValueError(f'layer {i} has no router/experts')
++            if layer.router.proj.bias is not None:
++                raise ValueError(f'layer {i}: router.proj has a bias')
++        if merge_size is not None and merge_size < config.top_k_experts:
++            raise ValueError(f'--merge_size {merge_size} is below top_k_experts={config.top_k_experts}')
++
++        self.fold_scale = os.environ.get('REAM_GEMMA4_FOLD_SCALE', '1') != '0'
++        self.active_layer = None
++        self.report = {
++            'arch': config.model_type,
++            'model_class': model.__class__.__name__,
++            'num_layers': len(text.layers),
++            'num_experts_before': config.num_experts,
++            'merge_size': merge_size,
++            'top_k_experts': config.top_k_experts,
++            'fold_per_expert_scale': self.fold_scale,
++            'layers': [],
++        }
++        if resume_from:
++            restored = restore_resume_checkpoint(model, resume_from)
++            report_file = os.path.join(resume_from, REPORT_FILE)
++            if os.path.exists(report_file):
++                with open(report_file) as f:
++                    self.report['layers'] = [rec for rec in json.load(f)['layers'] if rec['layer'] in restored]
++
++        self.config = _ConfigView(_text_configs(model))
++        self.model = SimpleNamespace(layers=[_LayerView(self, layer, i) for i, layer in enumerate(text.layers)])
++        experts = text.layers[-1].experts
++        print(f'[gemma4] {model.__class__.__name__}: {len(text.layers)} MoE layers, '
++              f'{config.num_experts} experts (top-{config.top_k_experts}) -> {merge_size}, '
++              f'gate_up_proj {tuple(experts.gate_up_proj.shape)} down_proj {tuple(experts.down_proj.shape)} '
++              f'{experts.down_proj.dtype}, activation {config.hidden_activation}, '
++              f"per_expert_scale {'folded into down_proj for the merge' if self.fold_scale else 'ignored'}",
++              flush=True)
++
++    def num_parameters(self, *args, **kwargs):
++        return self.wrapped.num_parameters(*args, **kwargs)
++
++    def save_pretrained(self, save_directory, *args, **kwargs):
++        """Mid-merge checkpoints of the Merger; the report so far goes with them."""
++        out = self.wrapped.save_pretrained(save_directory, *args, **kwargs)
++        self.save_report(save_directory)
++        return out
++
++    def save_report(self, save_directory):
++        with open(os.path.join(save_directory, REPORT_FILE), 'w') as f:
++            json.dump(self.report, f, indent=1)
++
++    @torch.no_grad()
++    def ream_get_moe_input(self, device, input_ids, attention_mask):
++        """get_moe_input for Gemma 4: input embeddings plus what the layers need besides them."""
++        text = self.text_model
++        if attention_mask is not None and not bool(attention_mask[:, 0].all()):
++            # torch 2.11 on CPU returns finite values for such positions (and this forward then still
++            # equals the stock one); right padding does not depend on that
++            raise ValueError('calibration sequences must be padded on the right: a left-padded row starts with '
++                             'positions that cannot attend to any token, and what attention returns for those '
++                             'depends on the torch version and backend')
++        embed_tokens = text.embed_tokens
++        home = embed_tokens.weight.device
++        embed_tokens.to(device)
++        hidden_states = embed_tokens(input_ids.to(device))
++        embed_tokens.to(home)  # tied to lm_head and large: not needed on the device after this
++        position_ids = torch.arange(hidden_states.shape[1], device=hidden_states.device).unsqueeze(0)
++        return {
++            'hidden_states': hidden_states,
++            'position_embeddings': {layer_type: text.rotary_emb(hidden_states, position_ids, layer_type)
++                                    for layer_type in text.unique_layer_types},
++            'attention_mask': attention_mask,  # 2-D; the 4-D masks are built per chunk and per layer type
++            'position_ids': position_ids,
++        }
++
++    def unwrap(self):
++        """The merged transformers model, after checking that it will load with its stock class."""
++        text = self.text_model
++        counts = {_get(getattr(layer, mod), name).shape[0] for layer in text.layers for mod, name in EXPERT_TENSORS}
++        counts |= {layer.experts.num_experts for layer in text.layers}
++        counts |= {cfg.num_experts for cfg in _text_configs(self.wrapped)}
++        if len(counts) != 1:
++            raise RuntimeError(f'expert counts differ between layers or from the config: {sorted(counts)}')
++        self.report['num_experts_after'] = counts.pop()
++        return self.wrapped
++
++    def save_extras(self, source, save_path):
++        """Writes the merge report and copies the processor / template files of a local source model."""
++        self.save_report(save_path)
++        if not os.path.isdir(source):
++            print(f'[gemma4] {source} is not a local directory: copy processor_config.json and the chat '
++                  f'template into {save_path} by hand', flush=True)
++            return
++        copied = []
++        for name in SIDECAR_FILES:
++            src, dst = os.path.join(source, name), os.path.join(save_path, name)
++            if os.path.isfile(src) and not os.path.exists(dst):
++                shutil.copy2(src, dst)
++                copied.append(name)
++        print(f'[gemma4] wrote {REPORT_FILE}; copied from the source model: {copied}', flush=True)
+diff --git a/ream/merger.py b/ream/merger.py
+index aa7de4c..79d0044 100644
+--- a/ream/merger.py
++++ b/ream/merger.py
+@@ -369,6 +369,10 @@ class Merger:
+                     assert n_zeros < len(saliency), saliency
+                     saliency[zeros] = min(0.5, saliency[saliency > 0].min().item())
+ 
++                # model adapters (see ream/gemma4.py) prepare the expert weights for merging here
++                if hasattr(moe_layer, 'ream_begin_merge'):
++                    moe_layer.ream_begin_merge()
++
+                 # get all the groups for a given layer
+                 print(f'\nrunning {self.grouping} grouping for {self.group_size} clusters on {self.device}')
+ 
+@@ -472,6 +476,9 @@ class Merger:
+                     moe_layer.gate.n_routed_experts = get_num_experts(moe_layer)
+                 if hasattr(moe_layer.gate, 'e_score_correction_bias'):
+                     moe_layer.gate.e_score_correction_bias = moe_layer.gate.e_score_correction_bias[experts_to_keep]
++                # model adapters (see ream/gemma4.py) finish the layer here, e.g. other per-expert tensors
++                if hasattr(moe_layer, 'ream_end_merge'):
++                    moe_layer.ream_end_merge(experts_to_keep, groups, saliency, self.merging)
+ 
+                 if is_mtp:
+                     self.mtp_layer.layer.mlp = moe_layer
+diff --git a/ream/moe_utils.py b/ream/moe_utils.py
+index 0931e06..0f77fe6 100644
+--- a/ream/moe_utils.py
++++ b/ream/moe_utils.py
+@@ -49,6 +49,9 @@ def get_moe_input(
+     :param cache_position: ignored in this implementation
+     :return: dict with computed states
+     """
++    if hasattr(model, 'ream_get_moe_input'):  # model adapters, see ream/gemma4.py
++        return model.ream_get_moe_input(device, input_ids, attention_mask)
++
+     if inputs_embeds is None:
+         model.model.embed_tokens.to(device)
+         inputs_embeds = model.model.embed_tokens(input_ids)
+@@ -95,6 +98,9 @@ def moe_forward(decoder_layer, inputs, i=None, chunk_size=None, device=None):
+     :param device:
+     :return: updated hidden_states
+     """
++    if hasattr(decoder_layer, 'ream_moe_forward'):  # model adapters, see ream/gemma4.py
++        return decoder_layer.ream_moe_forward(inputs, i=i, chunk_size=chunk_size, device=device)
++
+     # for decoder_layer in self.layers[: self.config.num_hidden_layers]:
+     # hidden_states torch.Size([64, 128, 2048]) torch.bfloat16
+     # input attention_mask torch.Size([64, 1, 128, 128]) torch.bool
+@@ -135,8 +141,14 @@ def run_all_experts(moe_layer,
+     flat_input = hidden_states.view(B * S, H)
+ 
+     n_experts = get_num_experts(moe_layer)
++    # model adapters (see ream/gemma4.py): a router that does not read the experts' input,
++    # and a per-expert factor on the expert outputs
++    adapter_router_logits = getattr(moe_layer, 'ream_router_logits', None)
++    expert_out_scale = getattr(moe_layer, 'ream_expert_out_scale', None)
+     # get gate outputs
+-    if isinstance(moe_layer.gate, torch.nn.Linear):
++    if adapter_router_logits is not None:
++        router_logits = adapter_router_logits(flat_input).view(B, S, n_experts)
++    elif isinstance(moe_layer.gate, torch.nn.Linear):
+         router_logits = moe_layer.gate(flat_input).view(B, S, n_experts)  # shape: (B, S, E)
+     else:
+         router_logits = F.linear(flat_input, moe_layer.gate.weight).view(B, S, n_experts)
+@@ -167,6 +179,9 @@ def run_all_experts(moe_layer,
+             out_act = moe_layer.experts.act_fn(gate) * up
+             out = F.linear(out_act, moe_layer.experts.down_proj[i])
+ 
++        if expert_out_scale is not None:
++            out = out * expert_out_scale[i]
++
+         if gated_sim:
+             out = out * softmax_logits[:, i].view(-1, 1)  # (B*S, H)
+ 
