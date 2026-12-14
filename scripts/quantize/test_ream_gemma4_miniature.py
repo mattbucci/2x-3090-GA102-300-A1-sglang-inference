@@ -8,7 +8,8 @@ CPU only (every process it starts gets CUDA_VISIBLE_DEVICES=""), about a minute,
   2. Clones REAM at the pinned commit and merges 8 -> 6 experts per layer with
      scripts/quantize/run_ream_gemma4.sh, which applies ream-patches/*.patch to the clone.
   3. Checks the merged checkpoint against the source tensors and the merge report, the adapter
-     against the stock forward pass, resume from a mid-merge checkpoint, the
+     against the stock forward pass, groups of more than two experts (two merges in this process
+     that record the Merger's permutations), resume from a mid-merge checkpoint, the
      REAM_GEMMA4_FOLD_SCALE=0 mode, the wrapper's pre-load checks and its prepare-calibration
      step, and that a tiny Qwen3 MoE merge is bit-identical with and without patch 002.
 
@@ -46,6 +47,7 @@ REAL_MODEL = '/data/models/gemma-4-26B-A4B-it-qat-q4_0-unquantized'
 MARKER = '.ream-gemma4-miniature'
 
 LAYERS, EXPERTS, MERGE_SIZE, TOP_K, HIDDEN, MOE_DIM, VOCAB = 4, 8, 6, 2, 64, 16, 512
+MULTI_MERGE_SIZE = 4  # the in-process merges that make groups of more than two experts
 CAL_ROWS, SEQ_LEN = 16, 512  # the Merger's sequence length is fixed at 512
 EXPERT_TENSORS = ('experts.gate_up_proj', 'experts.down_proj', 'router.proj.weight', 'router.per_expert_scale')
 LAYER_PREFIX = 'model.language_model.layers.'
@@ -186,16 +188,20 @@ def load_stock(path):
     return model.eval(), problems
 
 
-def check_expert_rows(src, mrg, report, fold):
+def check_expert_rows(src, mrg, report, fold, perms=None):
     """
     Compares every router/experts tensor of a merged checkpoint with what REAM defines, replaying the
     Merger's arithmetic on the source tensors: kept router rows and scales are the source rows,
-    experts kept alone are the source experts, and a merged pair is
-    w0 * dominant + w1 * other[perm] with w = saliency / sum and ONE hidden-neuron permutation for
-    gate rows, up rows and down columns (on per_expert_scale * down_proj when `fold`).
+    experts kept alone are the source experts, and a merged group is
+    w0 * dominant + w1 * other1[perm1] + ... (rounded to the model dtype after every term) with
+    w = saliency / sum and ONE hidden-neuron permutation per member for gate rows, up rows and down
+    columns (on per_expert_scale * down_proj when `fold`).
+    `perms`: the permutations the Merger computed, in the order it computed them. Without them only
+    pairs can be replayed (the permutation of a pair is recovered from the merged gate rows).
     """
     out = {'router': True, 'scale': True, 'unmerged': True, 'merged': True, 'pairs': 0, 'singles': 0,
-           'top_saliency': True, 'max_err': 0.0}
+           'sizes': {}, 'top_saliency': True, 'max_err': 0.0}
+    perms = None if perms is None else list(perms)
     for rec in report['layers']:
         p = f"{LAYER_PREFIX}{rec['layer']}."
         keep, sal = rec['experts_to_keep'], np.asarray(rec['saliency'], dtype=np.float32)
@@ -207,34 +213,75 @@ def check_expert_rows(src, mrg, report, fold):
         out['scale'] &= torch.equal(mrg[p + 'router.per_expert_scale'], scale[keep])
         base_down = (down.float() * scale.float().view(-1, 1, 1)).to(dtype) if fold else down
 
-        def average(a, b, w):  # Merger._merge, two experts
-            merged = (a.float() * float(w[0])).to(dtype)
-            return (merged.float() + float(w[1]) * b.float()).to(dtype)
-
         for group in rec['groups']:
-            row = keep.index(group[0])
+            row, c = keep.index(group[0]), group[0]
             if len(group) == 1:
                 out['singles'] += 1
-                out['unmerged'] &= torch.equal(m_gu[row], gu[group[0]]) and torch.equal(m_down[row], down[group[0]])
+                out['unmerged'] &= torch.equal(m_gu[row], gu[c]) and torch.equal(m_down[row], down[c])
                 continue
-            assert len(group) == 2, f'the test merges with --group_size 2, got group {group}'
-            c, j = group
             w = sal[group] / sal[group].sum()
-            # the permutation is not recorded: recover it from the gate rows, then replay all three tensors
-            rest = (m_gu[row][:MOE_DIM].float() - (gu[c][:MOE_DIM].float() * float(w[0])).to(dtype).float()) / float(w[1])
-            perm = torch.cdist(rest, gu[j][:MOE_DIM].float()).argmin(dim=1)
-            if sorted(perm.tolist()) != list(range(MOE_DIM)):
+            want_gu = (gu[c].float() * float(w[0])).to(dtype)  # Merger._merge
+            want_down = (base_down[c].float() * float(w[0])).to(dtype)
+            if perms is None:
+                assert len(group) == 2, f'without recorded permutations the test merges pairs, got group {group}'
+                rest = (m_gu[row][:MOE_DIM].float() - want_gu[:MOE_DIM].float()) / float(w[1])
+                group_perms = [torch.cdist(rest, gu[group[1]][:MOE_DIM].float()).argmin(dim=1)]
+            else:
+                group_perms, perms = perms[:len(group) - 1], perms[len(group) - 1:]
+            if len(group_perms) != len(group) - 1 or any(sorted(perm.tolist()) != list(range(MOE_DIM))
+                                                         for perm in group_perms):
                 out['merged'] = False
                 continue
-            want_gu = average(gu[c], torch.cat([gu[j][:MOE_DIM][perm], gu[j][MOE_DIM:][perm]]), w)
-            want_down = average(base_down[c], base_down[j][:, perm], w)
+            for n, (j, perm) in enumerate(zip(group[1:], group_perms)):
+                aligned_gu = torch.cat([gu[j][:MOE_DIM][perm], gu[j][MOE_DIM:][perm]])
+                want_gu = (want_gu.float() + float(w[n + 1]) * aligned_gu.float()).to(dtype)
+                want_down = (want_down.float() + float(w[n + 1]) * base_down[j][:, perm].float()).to(dtype)
             if fold:
                 want_down = (want_down.float() / scale[c].float()).to(dtype)
-            out['pairs'] += 1
+            out['pairs'] += len(group) == 2
+            out['sizes'][len(group)] = out['sizes'].get(len(group), 0) + 1
             out['merged'] &= torch.equal(m_gu[row], want_gu) and torch.equal(m_down[row], want_down)
             out['max_err'] = max(out['max_err'], (m_gu[row].float() - want_gu.float()).abs().max().item(),
                                  (m_down[row].float() - want_down.float()).abs().max().item())
+    out['merged'] &= not perms  # every recorded permutation was used
     return out
+
+
+def merge_in_process(clone, model, merge_size, group_size):
+    """
+    Runs the patched Merger on `model` in this process (cwd = the clone, for its data/ files) and
+    records the permutation of every expert it aligns.
+    :return: (merged model, merge report, permutations in the order they were computed, log)
+    """
+    import contextlib
+    import io
+
+    import ream.gemma4 as ream_gemma4
+    import ream.merger as ream_merger
+
+    perms, solver, cwd, log = [], ream_merger.linear_sum_assignment, os.getcwd(), io.StringIO()
+
+    def recording_solver(cost):
+        rows, cols = solver(cost)
+        perms.append(torch.as_tensor(cols))
+        return rows, cols
+
+    ream_merger.linear_sum_assignment = recording_solver
+    os.chdir(clone)
+    try:
+        with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+            adapter = ream_gemma4.Gemma4MergeModel(model, merge_size=merge_size)
+            ream_merger.Merger(adapter, merge_size=merge_size, group_size=group_size, batch_size=4,
+                               tokenizer_name=ream_gemma4.TOKENIZER_NAME, calibration_data_size=CAL_ROWS,
+                               verbose=False).fit()
+            merged = adapter.unwrap()
+    except Exception:
+        print(log.getvalue()[-6000:])
+        raise
+    finally:
+        os.chdir(cwd)
+        ream_merger.linear_sum_assignment = solver
+    return merged, adapter.report, perms, log.getvalue()
 
 
 def main():
@@ -466,6 +513,24 @@ def main():
         except ValueError:
             refused.append(label)
     check('adapter refuses what it cannot handle', len(refused) == 2, f'{refused}')
+
+    # ---- groups of more than two experts, which a merge with REAM's default --group_size 16 has -------
+    sizes, worst, ok = {}, 0.0, True
+    for group_size in (3, 16):
+        merged_model, group_report, perms, _ = merge_in_process(clone, copy.deepcopy(source), MULTI_MERGE_SIZE,
+                                                                group_size)
+        rows = check_expert_rows(src, merged_model.state_dict(), group_report, fold=True, perms=perms)
+        with torch.no_grad():
+            finite = bool(torch.isfinite(merged_model(input_ids=ids, attention_mask=mask).logits).all())
+        ok &= (all(rows[k] for k in ('router', 'scale', 'unmerged', 'merged', 'top_saliency')) and finite
+               and len(perms) == LAYERS * (EXPERTS - MULTI_MERGE_SIZE)
+               and group_report['num_experts_after'] == MULTI_MERGE_SIZE)
+        sizes[group_size] = dict(sorted(rows['sizes'].items()))
+        worst = max(worst, rows['max_err'])
+    check(f"groups of three and more experts ({EXPERTS} -> {MULTI_MERGE_SIZE}, --group_size 3 and REAM's default 16): "
+          'merged experts replay bit-exactly with the permutations the Merger computed',
+          ok and all(max(by_size) > 2 for by_size in sizes.values()),
+          f'merged groups by size, per --group_size: {sizes}, max |diff| {worst:.3g}')
 
     # ---- resume from a mid-merge checkpoint (also: second wrapper run on an already patched clone) ----
     resume_from = os.path.join(ckpt_dir, f'layer_{LAYERS - 2:03d}')
