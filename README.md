@@ -85,16 +85,18 @@ Receipts: [`benchmarks/profiling/multiturn-cache-2026-11-01/`](benchmarks/profil
 Full 300 instances, one attempt each, single-user, `swebench==4.1.0` scorer, one lane per preset (`omp`, oh-my-pi); every counted cell ran at the served 262K window with template-default thinking, a 32K output
 budget, no network, and closed on the
 leak audit at 0 exposed. **Only full-300 cells are compared.** Mechanics and receipts:
-[`docs/swebench-bakeoff.md`](docs/swebench-bakeoff.md); queue (remaining presets on `omp`) in
+[`docs/swebench-bakeoff.md`](docs/swebench-bakeoff.md); queue:
 [issue #11](https://github.com/mattbucci/2x-3090-GA102-300-A1-sglang-inference/issues/11).
 
 | Preset | resolved/300 (opencode unless marked `omp`) |
 |--------|:--------:|
-| `qwen38` (Qwen3.8-27B AWQ, thinking) | **196/300 (65.3 %)** · `omp` **196** (tie, p = 1.0) |
-| `qwopus38` (Qwopus3.8-27B-Coder-Flash AWQ) | `omp` **190/300 (63.3 %)** (tie with `qwen38`, p = 0.45) |
-| `qwen36-dense` (Qwen3.6-27B Dense AWQ, thinking) | **191/300 (63.7 %)** |
-| `flint` (Flint 40B-A2.5B, calibrated AWQ, thinking) | **182/300 (60.7 %)** · `omp` **186** · v5 176 (ties) |
-| `qwen36` (Qwen3.6-35B-A3B AWQ-Marlin, thinking) | **176/300 (58.7 %)** |
+| `qwen38` (Qwen3.8-27B AWQ) | **196/300 (65.3 %)** · `omp` **196** (tie, p = 1.0) |
+| `qwopus38` (Qwopus3.8-27B-Coder-Flash AWQ) | `omp` **190/300 (63.3 %)** (tie, p = 0.45) |
+| `qwen36-dense` (Qwen3.6-27B Dense AWQ) | **191/300 (63.7 %)** |
+| `flint` (Flint 40B-A2.5B AWQ) | **182/300 (60.7 %)** · `omp` **186** · v5 176 (ties) |
+| `qwen36` (Qwen3.6-35B-A3B AWQ) | **176/300 (58.7 %)** |
+| `qwen36-ream` (REAM of `qwen36`) | `omp` **176/300 (58.7 %)** |
+| `gemma4` (Gemma 4 26B MoE AWQ) | `omp` **135/300 (45.0 %)** |
 
 The lanes tie within noise (McNemar, [detail](docs/swebench-bakeoff.md)); `omp` is the default lane as the cheapest.
 
