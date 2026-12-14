@@ -12,8 +12,9 @@ Checks the unfused patch:
 
 and run_reap.py: router hook / prune_model (5-7), helper-dir resolution (8),
 composite-config loader + expert-count helpers (9-11), the crash-safe report
-(12), and the stream (shard-slicing) save stage against the reload stage on a
-real tiny Qwen3_5Moe checkpoint, text-only and composite (13-14).
+(12), the stream (shard-slicing) save stage against the reload stage on a
+real tiny Qwen3_5Moe checkpoint, text-only and composite (13-15), and a
+checkpoint that carries an MTP draft head with its own MoE block (16).
 
 Run in the `quant` env (transformers + torch). Exit 0 = all pass.
 """
@@ -306,6 +307,132 @@ try:
 except RuntimeError as e:
     assert "sliced no router" in str(e), e
 print("[15] stream stage: unknown layer -> RuntimeError (no silent unpruned save)")
+
+
+# ===========================================================================
+# MTP draft head: `mtp.*` tensors beside the layer stack, with an MoE block of
+# their own (the Qwen3.6-35B-A3B base carries 19 of them). transformers drops
+# them at load, so the block is never observed and a reload save loses the head.
+# ===========================================================================
+import contextlib
+import io
+
+from safetensors.torch import load_file, save_file
+
+
+def _raw(path):
+    out = {}
+    for f in sorted(os.listdir(path)):
+        if f.endswith(".safetensors"):
+            out.update(load_file(os.path.join(path, f)))
+    return out
+
+
+def _scan_refuses(tensors, what):
+    d = tempfile.mkdtemp(dir=_TMP)
+    save_file(tensors, os.path.join(d, "model.safetensors"))
+    try:
+        R.scan_checkpoint_layout(d, 6)
+    except RuntimeError as e:
+        return str(e)
+    raise AssertionError(f"scan accepted {what}")
+
+
+def _preflight(path):
+    argv, buf = sys.argv, io.StringIO()
+    sys.argv = ["run_reap.py", "--model", path, "--save-path", os.path.join(_TMP, "never-written"),
+                "--keep-experts", "4", "--preflight"]
+    try:
+        with contextlib.redirect_stdout(buf):
+            R.main()
+    except SystemExit as e:
+        return e.code, buf.getvalue()
+    finally:
+        sys.argv = argv
+    raise AssertionError("--preflight returned without exiting")
+
+
+g = torch.Generator().manual_seed(2)                     # the survivors of case 13
+survivors = {L: sorted(torch.randperm(6, generator=g)[:4].tolist()) for L in range(4)}
+plain_src, plain_out = os.path.join(_TMP, "text-src"), os.path.join(_TMP, "text-stream")
+plain = _raw(plain_src)
+MTP_MOE = ("mtp.layers.0.mlp.gate.weight", "mtp.layers.0.mlp.experts.gate_up_proj", "mtp.layers.0.mlp.experts.down_proj")
+head = {"mtp.fc.weight": torch.randn(16, 32), "mtp.norm.weight": torch.randn(16),
+        "mtp.layers.0.input_layernorm.weight": torch.randn(16),
+        "mtp.layers.0.self_attn.q_proj.weight": torch.randn(16, 16),
+        "mtp.layers.0.mlp.gate.weight": torch.randn(6, 16),
+        "mtp.layers.0.mlp.experts.gate_up_proj": torch.randn(6, 16, 16),
+        "mtp.layers.0.mlp.experts.down_proj": torch.randn(6, 16, 8),
+        "mtp.layers.0.mlp.shared_expert.down_proj.weight": torch.randn(16, 8),
+        "mtp.layers.0.mlp.shared_expert_gate.weight": torch.randn(1, 16)}
+mtp_src, mtp_out, mtp_reload = (os.path.join(_TMP, f"mtp-{n}") for n in ("src", "stream", "reload"))
+shutil.copytree(plain_src, mtp_src)
+for f in os.listdir(mtp_src):
+    if f.endswith(".safetensors") or f == "model.safetensors.index.json":
+        os.remove(os.path.join(mtp_src, f))
+save_file({**plain, **head}, os.path.join(mtp_src, "model.safetensors"), metadata={"format": "pt"})
+
+assert R.side_stack_keys(mtp_src) == sorted(head) and R.side_stack_keys(plain_src) == []
+lay = R.scan_checkpoint_layout(mtp_src, 6)
+assert sorted(lay) == [0, 1, 2, 3] and [lay[L]["side"] for L in range(4)] == [["mtp.layers.0.mlp"], [], [], []], lay
+assert all((c["gate"], c["experts"]) == (1, 2) for c in lay.values()), lay   # the head is not counted into layer 0
+
+# stream stage: the head's MoE block follows layer 0's survivors, everything else is copied
+info = R.stream_prune_checkpoint(mtp_src, mtp_out, survivors, 6)
+assert info["side_blocks"] == {"mtp.layers.0.mlp": 0}, info
+out_raw, ref_raw = _raw(mtp_out), _raw(plain_out)
+keep0 = torch.tensor(survivors[0])
+for k, v in head.items():
+    assert torch.equal(out_raw[k], v.index_select(0, keep0) if k in MTP_MOE else v), k
+assert out_raw.keys() - head.keys() == ref_raw.keys() and all(torch.equal(out_raw[k], ref_raw[k]) for k in ref_raw)
+assert R.verify_saved_layout(mtp_src, mtp_out, survivors) == {"tensors": len(plain) + len(head), "added": [],
+                                                              "dtype_changes": {}}
+assert [c["side"] for c in R.scan_checkpoint_layout(mtp_out, 4).values()] == [["mtp.layers.0.mlp"], [], [], []]
+
+# the stock class takes the pruned checkpoint and leaves the head alone
+with contextlib.redirect_stdout(io.StringIO()):
+    m, linfo = AutoModelForCausalLM.from_pretrained(mtp_out, dtype=torch.float32, output_loading_info=True)
+    R._check_loading_info(linfo)
+    R._check_loading_info({"unexpected_keys": sorted(head)})    # a class that reports the head: a note, not a refusal
+ref_sd = AutoModelForCausalLM.from_pretrained(plain_out, dtype=torch.float32).state_dict()
+assert m.state_dict().keys() == ref_sd.keys() and all(torch.equal(v, ref_sd[k]) for k, v in m.state_dict().items())
+try:
+    R._check_loading_info({"unexpected_keys": ["model.layers.0.mlp.gate.weight"]})
+    raise AssertionError("an MoE key of the model's own stack left unloaded was accepted")
+except RuntimeError:
+    pass
+
+# reload stage: the class never held the head, so the save lacks it — caught by the header check
+m = AutoModelForCausalLM.from_pretrained(mtp_src, dtype=torch.float32).eval()
+R.prune_model(m, survivors)
+R.set_expert_counts(m.config, 4)
+m.save_pretrained(mtp_reload)
+assert not any(k.startswith("mtp.") for k in _raw(mtp_reload))
+try:
+    R.verify_saved_layout(mtp_src, mtp_reload, survivors)
+    raise AssertionError("a reload save without the MTP head passed its header check")
+except RuntimeError as e:
+    assert f"{len(head)} source tensors are missing (e.g. mtp." in str(e), e
+
+# --preflight: stream is picked for the head; a plain checkpoint keeps the reload stage
+code, text = _preflight(mtp_src)
+assert code == 0 and "Save mode: stream" in text and f"{len(head)} mtp.* tensors" in text, text
+assert "MoE block mtp.layers.0.mlp — the stream stage cuts it with the survivors of layer 0" in text, text
+code, text = _preflight(plain_src)
+assert code == 0 and "Save mode: reload" in text and "Side:" not in text, text
+
+# layouts the scan refuses rather than guess
+moved = {k.replace("mtp.layers.0.", "mtp.layers.7."): v for k, v in head.items()}
+assert "no MoE layer 7" in _scan_refuses({**plain, **moved}, "an MTP block with no same-numbered MoE layer")
+no_experts = {k: v for k, v in head.items() if ".experts." not in k}
+assert "no expert" in _scan_refuses({**plain, **no_experts}, "an MTP block with a router and no experts")
+twin = {k.replace("mtp.", "twin."): v for k, v in head.items()}
+assert "under both" in _scan_refuses({**plain, **twin}, "two owners of layer 0 outside a side stack")
+print(f"[16] MTP head ({len(head)} mtp.* tensors, MoE block mtp.layers.0.mlp): scan keeps it apart from layer 0; the "
+      f"stream stage cuts it with layer 0's survivors, copies the rest of the head bit-identical and matches the "
+      f"head-less prune on every other tensor; a reload save loses the head and fails its header check; "
+      f"--preflight picks stream; a block with no same-numbered MoE layer, without experts, or a second owner "
+      f"of a layer -> RuntimeError")
 
 shutil.rmtree(_TMP, ignore_errors=True)
 print(f"\nALL PASS — Qwen3_5Moe unfuse patch + run_reap helpers / prune / stream save validated in miniature "

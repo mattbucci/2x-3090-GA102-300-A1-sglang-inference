@@ -21,10 +21,15 @@
 #   CUDA_VISIBLE_DEVICES=0,1   (both 3090s needed for 30B-class BF16 bases)
 #   REAP_ENV=quant             (3090 calibration env: transformers + accelerate + datasets)
 #
-# Ported from the R9700 stack (commit history there). Arch coverage today =
-# plain Qwen3MoE only (the unfused-experts patch targets Qwen3MoeExperts). The
-# fused Qwen3_5MoeExperts (Qwen3.5/3.6) and Gemma4/Nemotron layouts need the
-# patch extended first — see README "MoE coverage matrix" backlog.
+# Ported from the R9700 stack (commit history there). Arch coverage: Qwen3MoE
+# and Qwen3_5MoE (through the unfused-experts helpers in patches/), Gemma 4 A4B
+# (parallel dense + MoE layers) and Nemotron-H (Mamba2 hybrid) — the last two
+# need no helper. Details and the per-arch notes: run_reap.py docstring.
+#
+# Run `--preflight` first on any checkpoint: CPU only, reads the config and the
+# safetensors headers, prints the MoE layers it will prune and the save mode.
+#   CUDA_VISIBLE_DEVICES= REAP_ENV=quant ./scripts/quantize/run_reap.sh \
+#       --model <bf16 dir> --save-path <out dir> --keep-experts N --preflight
 
 set -uo pipefail
 
@@ -46,8 +51,10 @@ if [[ ! -x "$REAP_PYTHON" ]]; then
 fi
 
 # Default to both GPUs (need ≥40GB combined for 30B-class Qwen3MoE; 62 GB+ BF16
-# bases like Qwen3.6-35B-A3B spill to CPU offload on 48 GB total VRAM).
-export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1}"
+# bases like Qwen3.6-35B-A3B spill to CPU offload on 48 GB total VRAM). Only when
+# the variable is unset: an explicitly empty CUDA_VISIBLE_DEVICES stays empty
+# (CPU only — what --preflight and the miniature tests want).
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES-0,1}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 
 echo "[run_reap] env=$REAP_ENV  python=$REAP_PYTHON"
