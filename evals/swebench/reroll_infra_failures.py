@@ -35,7 +35,8 @@ from pathlib import Path
 # Import the audit classifier + the rollout's scaffold roster / pin guard
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_predictions import classify_log, INFRA_PATTERNS  # noqa: E402
-from docker_rollout import SUPPORTED_SCAFFOLDS, check_cell_pin, default_stack_mode  # noqa: E402
+from docker_rollout import (SUPPORTED_SCAFFOLDS, check_cell_pin, default_copy_mask,  # noqa: E402
+                            default_stack_mode)
 
 
 def main():
@@ -74,7 +75,9 @@ def main():
     # ... and under the stack mode the re-roll will use (the docker_rollout.py
     # child reads the same $SWEBENCH_STACK_MODE): refuse here, before any row
     # is stripped, rather than in the child after the strip.
-    ok, msg = check_cell_pin(pred_path, args.scaffold, stack_mode=default_stack_mode())
+    # ... and under the copy mask setting it will use ($SWEBENCH_COPY_MASK, same reason).
+    ok, msg = check_cell_pin(pred_path, args.scaffold, stack_mode=default_stack_mode(),
+                             copy_mask=default_copy_mask())
     print(f"  {msg}")
     if not ok:
         return 2

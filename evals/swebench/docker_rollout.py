@@ -118,7 +118,7 @@ def scaffold_pin(scaffold: str) -> str:
 
 
 def check_cell_pin(predictions_path: Path, scaffold: str,
-                   stack_mode: str | None = None) -> tuple[bool, str]:
+                   stack_mode: str | None = None, copy_mask: bool | None = None) -> tuple[bool, str]:
     """(ok, message) — ok when every existing row of the cell ran under the pin
     this code rolls for `scaffold` (rows without the field count as the legacy
     pin). Called before any resume touches the file (docker_rollout.py
@@ -126,11 +126,15 @@ def check_cell_pin(predictions_path: Path, scaffold: str,
 
     With `stack_mode` given, the rows must also have run under that stack mode
     (rows without `stack_mode` are `image`, the only mode before 2026-12): a
-    cell is one harness configuration end to end, the same rule as the pin."""
+    cell is one harness configuration end to end, the same rule as the pin.
+
+    With `copy_mask` given, the rows must also agree on the copy mask (issue
+    #49; rows without `copy_mask` were rolled before it existed and are off)."""
     want = scaffold_pin(scaffold)
     legacy = LEGACY_SCAFFOLD_PINS.get(scaffold, want)
     seen: dict[str, int] = {}
     modes: dict[str, int] = {}
+    masks: dict[bool, int] = {}
     crashed = 0
     for line in predictions_path.read_text().splitlines():
         try:
@@ -152,6 +156,8 @@ def check_cell_pin(predictions_path: Path, scaffold: str,
         seen[pin] = seen.get(pin, 0) + 1
         mode = d.get("stack_mode") or "image"
         modes[mode] = modes.get(mode, 0) + 1
+        mask = bool(d.get("copy_mask"))
+        masks[mask] = masks.get(mask, 0) + 1
     bad = {pin: n for pin, n in seen.items() if pin != want}
     if bad:
         return False, (f"SCAFFOLD PIN MISMATCH: {predictions_path} holds {bad} rows but this code rolls "
@@ -163,9 +169,18 @@ def check_cell_pin(predictions_path: Path, scaffold: str,
             return False, (f"STACK MODE MISMATCH: {predictions_path} holds {bad_modes} rows but this run is "
                            f"--stack-mode {stack_mode} — a changed stack mode is a new cell: roll it under "
                            f"a new run tag (never mix stack modes inside one predictions.jsonl)")
+    if copy_mask is not None:
+        bad_masks = {("on" if m else "off"): n for m, n in masks.items() if m != copy_mask}
+        if bad_masks:
+            fix = (f"resume this cell with --no-copy-mask ({COPY_MASK_ENV}=0), or roll the mask under a new run tag"
+                   if copy_mask else f"resume this cell with --copy-mask ({COPY_MASK_ENV}=1)")
+            return False, (f"COPY MASK MISMATCH: {predictions_path} holds {bad_masks} rows (rows rolled before "
+                           f"the copy mask existed are off) but this run has the copy mask "
+                           f"{'on' if copy_mask else 'off'} — never mix both inside one predictions.jsonl: {fix}")
     tail = f", {crashed} crash rows (no scaffold ran) not counted" if crashed else ""
     mode_note = f", stack mode {stack_mode}" if stack_mode is not None else ""
-    return True, f"scaffold pin {want!r}{mode_note} ({sum(seen.values())} existing rows match{tail})"
+    mask_note = f", copy mask {'on' if copy_mask else 'off'}" if copy_mask is not None else ""
+    return True, f"scaffold pin {want!r}{mode_note}{mask_note} ({sum(seen.values())} existing rows match{tail})"
 
 
 def parse_args():
@@ -233,6 +248,11 @@ def parse_args():
                         "bind-mount the lane's scaffold binary + ripgrep read-only from a "
                         f"host-staged stack; scaffolds with a bind stack: {', '.join(BIND_SCAFFOLDS)}. "
                         f"Default from ${STACK_MODE_ENV}, else image.")
+    p.add_argument("--copy-mask", action=argparse.BooleanOptionalAction, default=default_copy_mask(),
+                   help="Before the scaffold starts, delete or make sourceless every other installed "
+                        "copy of the package under test (conda base env, conda package cache, pip's "
+                        "vendored copy: newer than the base commit; mask_copies.py). "
+                        f"Default from ${COPY_MASK_ENV}, else on.")
     return p.parse_args()
 
 
@@ -593,7 +613,7 @@ def strip_python_source(src: str) -> str:
     return ast.unparse(tree) + "\n"
 
 
-def stage_instance_mounts(prompt: str) -> Path:
+def stage_instance_mounts(prompt: str, copy_mask: bool = False) -> Path:
     """Create the neutral per-instance staging dir with the bind sources."""
     import tempfile
     stage = Path(tempfile.mkdtemp(prefix="rs-", dir=STAGE_ROOT))
@@ -601,6 +621,8 @@ def stage_instance_mounts(prompt: str) -> Path:
     (stage / "prompt.md").write_text(prompt)
     here = Path(__file__).resolve().parent
     (stage / "bridge.py").write_text(strip_python_source((here / "net_bridge.py").read_text()))
+    if copy_mask:
+        (stage / COPY_MASK_STAGED).write_text(strip_python_source((here / "mask_copies.py").read_text()))
     os.chmod(stage, 0o755)
     return stage
 
@@ -644,7 +666,56 @@ def assert_no_harness_cues(cmd: list[str], iid: str) -> None:
         raise RuntimeError("harness cue would reach the sandbox: " + "; ".join(hits))
 
 
-def isolation_prelude(network_mode: str, port: int = CONTAINER_SERVER_PORT) -> str:
+# --- copy mask (issue #49) ----------------------------------------------------
+# The official eval images hold a second, NEWER copy of some packages under
+# test outside /testbed: conda's base env and pip's _vendor both carry
+# `requests` 2.31.0, the conda package cache keeps `xarray` 2025.4.0. Stuck
+# agents look for one (`find / -name models.py -path '*requests*'`) and read
+# the fixed code: 22 of 132 requests / xarray instance-lane cells over 12
+# scored lanes. mask_copies.py runs in the prelude, after the git re-init:
+# cache copies are deleted, module copies are compiled to bytecode and lose
+# their source (conda and pip still import them), the env's own install of the
+# base commit is kept. Staged like the bridge script (comments and docstrings
+# stripped, neutral name); the call carries only the package names, and the
+# repo table stays on the host (repo_packages.py). Rows and meta.json carry
+# `copy_mask`; check_cell_pin refuses a resume that would mix on and off.
+from repo_packages import package_names  # noqa: E402
+
+COPY_MASK_ENV = "SWEBENCH_COPY_MASK"
+COPY_MASK_STAGED = "prep.py"
+COPY_MASK_SCRIPT_IN_CONTAINER = "/sandbox/prep.py"
+
+
+def default_copy_mask() -> bool:
+    """$SWEBENCH_COPY_MASK (1/0, on/off, true/false, yes/no) if set, else on.
+    An unknown value is an error, the same rule as the stack mode."""
+    v = os.environ.get(COPY_MASK_ENV, "").strip().lower()
+    if v in ("", "1", "on", "true", "yes"):
+        return True
+    if v in ("0", "off", "false", "no"):
+        return False
+    raise SystemExit(f"{COPY_MASK_ENV}={v!r}: expected 1/0 (on/off, true/false, yes/no)")
+
+
+def copy_mask_mount_args(stage: Path) -> list[str]:
+    return ["--mount", f"type=bind,src={stage / COPY_MASK_STAGED},dst={COPY_MASK_SCRIPT_IN_CONTAINER},readonly"]
+
+
+def copy_mask_call(names: tuple[tuple[str, ...], tuple[str, ...]]) -> str:
+    """Shell that runs the staged mask on the images' base python. The script
+    reports `isolation: copy ...` / `isolation: copies ... left=N` on stderr
+    and exits 0; a crash is reported here and the run goes on. Either way
+    audit_leakage.py stops the cell, so a failed mask is never a model verdict."""
+    import shlex
+    imports, dists = names
+    py = f"$( [ -x {CONTAINER_PY} ] && echo {CONTAINER_PY} || command -v python3 )"
+    return (f"\"{py}\" {COPY_MASK_SCRIPT_IN_CONTAINER} --imports {' '.join(map(shlex.quote, imports))} "
+            f"--dists {' '.join(map(shlex.quote, dists))} "
+            "|| echo \"isolation: copies failed rc=$?\" >&2\n")
+
+
+def isolation_prelude(network_mode: str, port: int = CONTAINER_SERVER_PORT,
+                      copy_names: tuple[tuple[str, ...], tuple[str, ...]] | None = None) -> str:
     """Shell that runs before the scaffold: bring up the loopback bridge and
     prove the server is reachable through it (exit 97 = infra, never a model
     verdict), then re-initialise /testbed's git history to ONE commit holding
@@ -671,7 +742,10 @@ def isolation_prelude(network_mode: str, port: int = CONTAINER_SERVER_PORT) -> s
     2026-10-08). The line reports `excluded=K`; the gate accepts
     `dirty + excluded == dirty_before`. ~1.5 s on django. Release tags, other
     branches and remotes go with the old store, so the ref-strip guarantee is
-    preserved (refs=1 tags=0)."""
+    preserved (refs=1 tags=0).
+
+    `copy_names` (import names, distribution names) appends the copy mask
+    after the re-init; None (mask off) leaves the prelude as it was."""
     strip = (
         "git config --global --add safe.directory /testbed 2>/dev/null || true\n"
         # one status pass: the dirty count AND the untracked baseline (-z, so
@@ -692,7 +766,7 @@ def isolation_prelude(network_mode: str, port: int = CONTAINER_SERVER_PORT) -> s
         "dirty=$(git -C /testbed status --porcelain | wc -l) author=$(git -C /testbed log -1 --format=%ae) "
         "dirty_before=$DIRTY0 excluded=$EXCL\" >&2\n"
         "echo \"isolation: refs=$(git -C /testbed for-each-ref | wc -l) tags=$(git -C /testbed tag | wc -l)\" >&2\n"
-    )
+    ) + (copy_mask_call(copy_names) if copy_names else "")
     if network_mode == "host":
         return strip
     py = f"$( [ -x {CONTAINER_PY} ] && echo {CONTAINER_PY} || command -v python3 )"
@@ -1524,16 +1598,19 @@ def image_id(image_tag: str) -> str:
 
 def build_run_cmd(*, container_name: str, image_tag: str, inner: str, network_mode: str,
                   bridge_sock: Path | None, stage: Path, scaffold_envs: list[str],
-                  stack_args: list[str] | None = None, keep_containers: bool = False) -> list[str]:
+                  stack_args: list[str] | None = None, keep_containers: bool = False,
+                  copy_mask: bool = False) -> list[str]:
     """The `docker run` command for one instance. `stack_args` are the bind
     stack's read-only mounts (`--stack-mode bind`); empty in image mode, where
-    the scaffold is already in the image."""
+    the scaffold is already in the image. `copy_mask` mounts the staged mask
+    script (stage_instance_mounts(copy_mask=True))."""
     return [
         "docker", "run",
         *([] if keep_containers else ["--rm"]),
         "--name", container_name,
         *network_docker_args(network_mode, bridge_sock, stage),
         "-v", f"{stage / 'prompt.md'}:{PROMPT_FILE}:ro",
+        *(copy_mask_mount_args(stage) if copy_mask else []),
         *(stack_args or []),
         "--env", f"CLEANUP_PROMPT={CLEANUP_PROMPT}",
         "--env", "HOME=/root",
@@ -1824,7 +1901,7 @@ def main():
         return 2
     if args.skip_existing and (Path(args.out) / "predictions.jsonl").exists():
         ok, msg = check_cell_pin(Path(args.out) / "predictions.jsonl", args.scaffold,
-                                 stack_mode=args.stack_mode)
+                                 stack_mode=args.stack_mode, copy_mask=args.copy_mask)
         print(f"  resume: {msg}", flush=True)
         if not ok:
             return 2
@@ -1875,6 +1952,10 @@ def main():
               f"({'reused' if stack_manifest['reused'] else 'staged'})", flush=True)
     else:
         print("Stack: image — per-instance swebench-rollout/<iid> build (Dockerfile.rollout)", flush=True)
+    print("Copy mask: " + ("on — other installed copies of the package under test are deleted or made "
+                           "sourceless before the scaffold starts" if args.copy_mask else
+                           "OFF (--no-copy-mask) — newer installed copies stay readable in the container"),
+          flush=True)
 
     # meta.json declares scaffold + model + run dates so future tooling can
     # group predictions.jsonl files by scaffold without inferring from the
@@ -1922,6 +2003,8 @@ def main():
         # how the scaffold got into the container (absent on pre-2026-12 records = image)
         "stack_mode": args.stack_mode,
         "stack": stack_manifest,
+        # other installed copies of the package under test masked (absent on older records = off)
+        "copy_mask": args.copy_mask,
     })
     meta["scaffold"] = args.scaffold
     meta["model"] = args.model
@@ -1939,6 +2022,12 @@ def main():
     elif args.instances:
         ds = list(ds)[: args.instances]
         print(f"  truncated to first {len(ds)} via --instances", flush=True)
+    if args.copy_mask:
+        unknown = sorted({r["repo"] for r in ds if package_names(r["repo"]) is None})
+        if unknown:
+            print(f"  COPY MASK: no package names for {', '.join(unknown)} — add them to "
+                  f"evals/swebench/repo_packages.py or roll with --no-copy-mask", flush=True)
+            return 2
 
     predictions_path = out / "predictions.jsonl"
     existing = set()
@@ -1987,10 +2076,11 @@ def main():
                 )
                 container_name = f"swebench-rollout-{iid}-{int(time.time())}"
                 sessions_dir = out / "sessions" / iid
-                stage = stage_instance_mounts(prompt)
+                stage = stage_instance_mounts(prompt, copy_mask=args.copy_mask)
                 inner = (
                     ACTIVATE_TESTBED
-                    + isolation_prelude(args.network_mode)
+                    + isolation_prelude(args.network_mode,
+                                        copy_names=package_names(row["repo"]) if args.copy_mask else None)
                     + inner_with_diff.replace("echo === DIFF ===",
                                               SESSION_SNAPSHOT + "echo === DIFF ===", 1)
                 )
@@ -1998,7 +2088,7 @@ def main():
                     container_name=container_name, image_tag=image_tag, inner=inner,
                     network_mode=args.network_mode, bridge_sock=bridge_sock, stage=stage,
                     scaffold_envs=scaffold_envs, stack_args=stack_args,
-                    keep_containers=args.keep_containers,
+                    keep_containers=args.keep_containers, copy_mask=args.copy_mask,
                 )
                 assert_no_harness_cues(cmd, iid)
                 img_id = image_id(image_tag) if bind else ""
@@ -2069,6 +2159,7 @@ def main():
                     "scaffold_pin": pin,
                     "model_timeout": rc == 124,
                     "patch_source": patch_source,
+                    "copy_mask": args.copy_mask,   # absent = off (every row before the mask existed)
                 }
                 if bind:
                     # absent = image (every row before 2026-12); see check_cell_pin
@@ -2099,7 +2190,7 @@ def main():
                                      "rollout_error": f"{type(e).__name__}: {e}",
                                      "rollout_seconds": round(time.time() - t0, 1),
                                      "rollout_scaffold": args.scaffold,
-                                     "scaffold_pin": pin,
+                                     "scaffold_pin": pin, "copy_mask": args.copy_mask,
                                      **({"stack_mode": "bind"} if bind else {})}) + "\n")
                 fp.flush()
                 continue
