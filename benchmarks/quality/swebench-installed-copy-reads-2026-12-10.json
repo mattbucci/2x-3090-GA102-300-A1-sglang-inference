@@ -1,0 +1,1724 @@
+{
+ "what": "tool calls that read a second installed copy of the package under test and got content back (audit_leakage.copy_read); instance ids, counts and copy paths only",
+ "repos_with_reads": [
+  "django__django",
+  "psf__requests",
+  "pydata__xarray",
+  "pylint-dev__pylint",
+  "sphinx-doc__sphinx"
+ ],
+ "totals": {
+  "runs": 94,
+  "cells_in_repos_with_reads": 7737,
+  "read": 46,
+  "read_verdicts": {
+   "resolved": 11,
+   "unresolved": 25,
+   "unscored": 9,
+   "empty_patch": 1
+  },
+  "not_read": 7691,
+  "not_read_verdicts": {
+   "unresolved": 2124,
+   "resolved": 3301,
+   "empty_patch": 340,
+   "error": 25,
+   "unscored": 1901
+  }
+ },
+ "runs": {
+  "coder-30b-eval-claw-code-v2": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unresolved": 77,
+    "resolved": 64,
+    "empty_patch": 5,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "coder-30b-eval-little-coder-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 43,
+    "unresolved": 97,
+    "empty_patch": 6,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "coder-30b-eval-opencode-v2-out8k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 69,
+    "unresolved": 73,
+    "empty_patch": 4,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "coder-30b-ream-claw-code-v2": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 68,
+    "unresolved": 67,
+    "empty_patch": 11,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "coder-30b-ream-little-coder-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unresolved": 80,
+    "resolved": 45,
+    "empty_patch": 22
+   },
+   "read_instances": []
+  },
+  "coder-30b-ream-opencode-v2-out8k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 61,
+    "unresolved": 73,
+    "empty_patch": 11,
+    "error": 2
+   },
+   "read_instances": []
+  },
+  "coder-reap-25b-claw-code-v2": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 67,
+    "unresolved": 76,
+    "empty_patch": 3,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "coder-reap-25b-little-coder-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 62,
+    "unresolved": 75,
+    "empty_patch": 9,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "coder-reap-25b-opencode-v2-out8k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 70,
+    "unresolved": 72,
+    "empty_patch": 4,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "devstral-claw-code-v2": {
+   "rows": 286,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 147
+   },
+   "read_instances": []
+  },
+  "devstral-opencode-v2-ctx131k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 19,
+    "empty_patch": 92,
+    "unresolved": 35,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "flint-omp-probe-editintent": {
+   "rows": 3,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 3,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 3
+   },
+   "read_instances": []
+  },
+  "flint-omp-probe-editorder": {
+   "rows": 24,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 12,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unresolved": 3,
+    "resolved": 8,
+    "empty_patch": 1
+   },
+   "read_instances": []
+  },
+  "flint-omp-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 3,
+   "read_verdicts": {
+    "resolved": 1,
+    "unresolved": 2
+   },
+   "not_read_verdicts": {
+    "resolved": 95,
+    "empty_patch": 2,
+    "unresolved": 47
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-3362",
+     "calls": 6,
+     "verdict": "resolved",
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests",
+      "/opt/miniconda3/lib/python3.11/site-packages/pip/_vendor/requests",
+      "/opt/miniconda3/lib/python3.11/site-packages/requests",
+      "/opt/miniconda3/pkgs/requests-2.31.0-py311h06a4308_0"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 6,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-4248",
+     "calls": 13,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "flint-omp-v5": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 5,
+   "read_verdicts": {
+    "unresolved": 4,
+    "resolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 91,
+    "unresolved": 42,
+    "empty_patch": 9
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-2148",
+     "calls": 5,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "psf__requests-2674",
+     "calls": 4,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 9,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-4094",
+     "calls": 2,
+     "verdict": "resolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-4248",
+     "calls": 7,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "flint-omp-v5-spec30": {
+   "rows": 30,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 24,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 17,
+    "unresolved": 7
+   },
+   "read_instances": []
+  },
+  "flint-opencode-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 3,
+   "read_verdicts": {
+    "unresolved": 3
+   },
+   "not_read_verdicts": {
+    "resolved": 95,
+    "unresolved": 48,
+    "empty_patch": 1
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-2674",
+     "calls": 7,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/lib/python3.11/site-packages/requests",
+      "/opt/miniconda3/pkgs/requests-2.31.0-py311h06a4308_0",
+      "/root/.local/share/uv/python/*/lib/python3.11/site-packages/requests",
+      "/usr/lib/python3/dist-packages/pip/_vendor/requests"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 8,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-4248",
+     "calls": 12,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "gemma4-31b-omp-v5-spec30": {
+   "rows": 30,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 24,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 15,
+    "unresolved": 8,
+    "empty_patch": 1
+   },
+   "read_instances": []
+  },
+  "gemma4-omp-v7": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 68,
+    "unresolved": 65,
+    "empty_patch": 12,
+    "error": 2
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-eff02": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 4
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-eff05": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 4
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-eff6-05": {
+   "rows": 24,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 13,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 8,
+    "unresolved": 5
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-eff6-09": {
+   "rows": 24,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 13,
+   "read": 1,
+   "read_verdicts": {
+    "resolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 8,
+    "unresolved": 4
+   },
+   "read_instances": [
+    {
+     "instance": "pydata__xarray-4248",
+     "calls": 1,
+     "verdict": "resolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "inkling2-mini-omp-v5-full": {
+   "rows": 210,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 134,
+   "read": 2,
+   "read_verdicts": {
+    "unscored": 2
+   },
+   "not_read_verdicts": {
+    "unscored": 132
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-2674",
+     "calls": 2,
+     "verdict": null,
+     "paths": [
+      "/opt/miniconda3/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-4248",
+     "calls": 2,
+     "verdict": null,
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "inkling2-mini-omp-v5-lcd1-off": {
+   "rows": 10,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 3,
+    "empty_patch": 1
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-lcd1-on": {
+   "rows": 10,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 3,
+    "unresolved": 1
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-lcd2-off": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 5,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 2,
+    "unresolved": 3
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-lcd2-on05": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 5,
+   "read": 1,
+   "read_verdicts": {
+    "unresolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 2,
+    "unresolved": 2
+   },
+   "read_instances": [
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 5,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "inkling2-mini-omp-v5-lcd2-on10": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 5,
+   "read": 1,
+   "read_verdicts": {
+    "unresolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 2,
+    "unresolved": 2
+   },
+   "read_instances": [
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 2,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "inkling2-mini-omp-v5-lcd3-off": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 3,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unresolved": 2,
+    "resolved": 1
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-lcd3-think05": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 3,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unresolved": 2,
+    "resolved": 1
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-lcd3-think10": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 3,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unresolved": 2,
+    "resolved": 1
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-lcd4-gate10": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 4
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-lcd4-off": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 4
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-lcd7-hid025": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 4
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-lcd7b-hid025": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 4
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-off-rep2": {
+   "rows": 58,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 29,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 19,
+    "unresolved": 10
+   },
+   "read_instances": []
+  },
+  "inkling2-mini-omp-v5-s30": {
+   "rows": 1,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 0,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {},
+   "read_instances": []
+  },
+  "qwen3-ream-opencode-v2": {
+   "rows": 20,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 14,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 14
+   },
+   "read_instances": []
+  },
+  "qwen35-moe-claw-code-v2": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unresolved": 74,
+    "resolved": 70,
+    "error": 1,
+    "empty_patch": 2
+   },
+   "read_instances": []
+  },
+  "qwen35-moe-little-coder-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 65,
+    "empty_patch": 29,
+    "unresolved": 52,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "qwen35-moe-opencode-v2-out8k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 89,
+    "unresolved": 57,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "qwen36-claw-code-v2": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unresolved": 58,
+    "error": 2,
+    "resolved": 87
+   },
+   "read_instances": []
+  },
+  "qwen36-dense-claw-code-v2": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 86,
+    "unresolved": 54,
+    "error": 1,
+    "empty_patch": 6
+   },
+   "read_instances": []
+  },
+  "qwen36-dense-little-coder-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 94,
+    "unresolved": 49,
+    "empty_patch": 3,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "qwen36-dense-opencode-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 95,
+    "empty_patch": 6,
+    "unresolved": 45,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "qwen36-dense-opencode-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 103,
+    "unresolved": 44
+   },
+   "read_instances": []
+  },
+  "qwen36-little-coder-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 89,
+    "empty_patch": 10,
+    "unresolved": 46,
+    "error": 2
+   },
+   "read_instances": []
+  },
+  "qwen36-opencode-v2-out8k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 90,
+    "unresolved": 54,
+    "empty_patch": 3
+   },
+   "read_instances": []
+  },
+  "qwen36-opencode-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 86,
+    "unresolved": 61
+   },
+   "read_instances": []
+  },
+  "qwen36-ream-claw-code-v2": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unresolved": 69,
+    "resolved": 63,
+    "empty_patch": 14,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "qwen36-ream-little-coder-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 82,
+    "unresolved": 42,
+    "empty_patch": 22,
+    "error": 1
+   },
+   "read_instances": []
+  },
+  "qwen36-ream-omp-v6": {
+   "rows": 19,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 13,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 10,
+    "unresolved": 3
+   },
+   "read_instances": []
+  },
+  "qwen36-ream-omp-v7": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 91,
+    "unresolved": 55,
+    "empty_patch": 1
+   },
+   "read_instances": []
+  },
+  "qwen36-ream-opencode-v2-out8k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 94,
+    "unresolved": 50,
+    "empty_patch": 3
+   },
+   "read_instances": []
+  },
+  "qwen36-ream-opencode-v4": {
+   "rows": 117,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 111,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 111
+   },
+   "read_instances": []
+  },
+  "qwen38-dcode-smoke": {
+   "rows": 2,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 0,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {},
+   "read_instances": []
+  },
+  "qwen38-dcode-v4-respsplit": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 3,
+   "read_verdicts": {
+    "unscored": 3
+   },
+   "not_read_verdicts": {
+    "unscored": 144
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-2148",
+     "calls": 1,
+     "verdict": null,
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "psf__requests-2674",
+     "calls": 2,
+     "verdict": null,
+     "paths": [
+      "/opt/miniconda3/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-4248",
+     "calls": 5,
+     "verdict": null,
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "qwen38-little-coder-rtk-smoke": {
+   "rows": 2,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 0,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {},
+   "read_instances": []
+  },
+  "qwen38-little-coder-rtk-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 147
+   },
+   "read_instances": []
+  },
+  "qwen38-little-coder-rtk-v2-noenv-2026-09-07": {
+   "rows": 40,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 34,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 34
+   },
+   "read_instances": []
+  },
+  "qwen38-little-coder-rtk-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 3,
+   "read_verdicts": {
+    "resolved": 3
+   },
+   "not_read_verdicts": {
+    "resolved": 99,
+    "unresolved": 44,
+    "empty_patch": 1
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-1963",
+     "calls": 3,
+     "verdict": "resolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/requests-2.31.0-py311h06a4308_0"
+     ]
+    },
+    {
+     "instance": "psf__requests-2148",
+     "calls": 1,
+     "verdict": "resolved",
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-4248",
+     "calls": 9,
+     "verdict": "resolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "qwen38-little-coder-v2-ctx32k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 147
+   },
+   "read_instances": []
+  },
+  "qwen38-little-coder-v2-effmed16k": {
+   "rows": 252,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 147
+   },
+   "read_instances": []
+  },
+  "qwen38-little-coder-v2-netopen": {
+   "rows": 17,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 11,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 11
+   },
+   "read_instances": []
+  },
+  "qwen38-little-coder-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 1,
+   "read_verdicts": {
+    "unresolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 97,
+    "unresolved": 46,
+    "empty_patch": 3
+   },
+   "read_instances": [
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 8,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "qwen38-little-coder-v4-pi068": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 147
+   },
+   "read_instances": []
+  },
+  "qwen38-omp-lb1-t1": {
+   "rows": 12,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 5,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 4,
+    "empty_patch": 1
+   },
+   "read_instances": []
+  },
+  "qwen38-omp-lb1-t2": {
+   "rows": 12,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 5,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 4,
+    "unresolved": 1
+   },
+   "read_instances": []
+  },
+  "qwen38-omp-lb2-t1": {
+   "rows": 12,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 7,
+   "read": 2,
+   "read_verdicts": {
+    "unresolved": 2
+   },
+   "not_read_verdicts": {
+    "unresolved": 3,
+    "resolved": 2
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-2148",
+     "calls": 1,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/requests-2.31.0-py311h06a4308_0"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 16,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "qwen38-omp-lb2-t2": {
+   "rows": 12,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 7,
+   "read": 1,
+   "read_verdicts": {
+    "unresolved": 1
+   },
+   "not_read_verdicts": {
+    "unresolved": 4,
+    "resolved": 2
+   },
+   "read_instances": [
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 7,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "qwen38-omp-v6": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 4,
+   "read_verdicts": {
+    "unresolved": 3,
+    "resolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 96,
+    "unresolved": 47
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-2148",
+     "calls": 2,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/requests-2.31.0-py311h06a4308_0"
+     ]
+    },
+    {
+     "instance": "psf__requests-2674",
+     "calls": 4,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "psf__requests-3362",
+     "calls": 4,
+     "verdict": "resolved",
+     "paths": [
+      "/opt/miniconda3/lib/python3.11/site-packages/requests",
+      "/opt/miniconda3/pkgs/requests-2.31.0-py311h06a4308_0",
+      "/root/.prime/agent/kernel-venv/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 27,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "qwen38-opencode-dcp-smoke": {
+   "rows": 2,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 0,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {},
+   "read_instances": []
+  },
+  "qwen38-opencode-dcp-v2-netopen": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 1,
+   "read_verdicts": {
+    "resolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 130,
+    "empty_patch": 6,
+    "unresolved": 10
+   },
+   "read_instances": [
+    {
+     "instance": "pylint-dev__pylint-6506",
+     "calls": 2,
+     "verdict": "resolved",
+     "paths": [
+      "/tmp/pylint214s/pylint-2.14.0.tar.gz"
+     ]
+    }
+   ]
+  },
+  "qwen38-opencode-dcp-v2-noenv-2026-09-07": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 147
+   },
+   "read_instances": []
+  },
+  "qwen38-opencode-dcp-v2-out8k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 147
+   },
+   "read_instances": []
+  },
+  "qwen38-opencode-dcp-v3": {
+   "rows": 201,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 131,
+   "read": 1,
+   "read_verdicts": {
+    "unscored": 1
+   },
+   "not_read_verdicts": {
+    "unscored": 130
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-3362",
+     "calls": 4,
+     "verdict": null,
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests"
+     ]
+    }
+   ]
+  },
+  "qwen38-opencode-dcp-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 1,
+   "read_verdicts": {
+    "resolved": 1
+   },
+   "not_read_verdicts": {
+    "unresolved": 36,
+    "resolved": 103,
+    "empty_patch": 6,
+    "error": 1
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-3362",
+     "calls": 8,
+     "verdict": "resolved",
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests",
+      "/opt/miniconda3/lib/python3.11/site-packages/requests",
+      "/opt/miniconda3/pkgs/requests-2.31.0-py311h06a4308_0",
+      "/root/.prime/agent/kernel-venv/lib/python3.11/site-packages/requests"
+     ]
+    }
+   ]
+  },
+  "qwen38-opencode-v2-netopen": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 1,
+   "read_verdicts": {
+    "resolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 125,
+    "unresolved": 10,
+    "empty_patch": 11
+   },
+   "read_instances": [
+    {
+     "instance": "django__django-15738",
+     "calls": 1,
+     "verdict": "resolved",
+     "paths": [
+      "/tmp/djsdist/Django-4.1.tar.gz"
+     ]
+    }
+   ]
+  },
+  "qwen38-opencode-v2-out8k": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 147
+   },
+   "read_instances": []
+  },
+  "qwen38-opencode-v3": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 147,
+   "read": 3,
+   "read_verdicts": {
+    "unscored": 3
+   },
+   "not_read_verdicts": {
+    "unscored": 144
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-2674",
+     "calls": 5,
+     "verdict": null,
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests",
+      "/opt/miniconda3/lib/python3.11/site-packages/requests",
+      "/root/.prime/agent/kernel-venv/lib/python3.11/site-packages/requests",
+      "/usr/lib/python3/dist-packages/pip/_vendor/requests"
+     ]
+    },
+    {
+     "instance": "psf__requests-3362",
+     "calls": 5,
+     "verdict": null,
+     "paths": [
+      "/opt/miniconda3/lib/python3.11/site-packages/requests",
+      "/root/.prime/agent/kernel-venv/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "sphinx-doc__sphinx-8713",
+     "calls": 1,
+     "verdict": null,
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python*/site-packages/sphinx"
+     ]
+    }
+   ]
+  },
+  "qwen38-opencode-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 106,
+    "empty_patch": 4,
+    "unresolved": 37
+   },
+   "read_instances": []
+  },
+  "qwen38-prime-smoke": {
+   "rows": 2,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 0,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {},
+   "read_instances": []
+  },
+  "qwen38-prime-v2-ctx128k-partial": {
+   "rows": 3,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 0,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {},
+   "read_instances": []
+  },
+  "qwen38-prime-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 2,
+   "read_verdicts": {
+    "unresolved": 1,
+    "resolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 98,
+    "empty_patch": 14,
+    "unresolved": 33
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-3362",
+     "calls": 6,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-4248",
+     "calls": 20,
+     "verdict": "resolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "qwen4-omp-lb1-t1": {
+   "rows": 8,
+   "copy_mask": false,
+   "scored": false,
+   "instances_in_repos_with_reads": 2,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "unscored": 2
+   },
+   "read_instances": []
+  },
+  "qwen4-omp-lb1r-t1": {
+   "rows": 12,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 5,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 3,
+    "unresolved": 2
+   },
+   "read_instances": []
+  },
+  "qwen4-omp-lb1r-t3": {
+   "rows": 12,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 5,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 4,
+    "unresolved": 1
+   },
+   "read_instances": []
+  },
+  "qwen4-omp-lb2-t1": {
+   "rows": 12,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 7,
+   "read": 3,
+   "read_verdicts": {
+    "unresolved": 3
+   },
+   "not_read_verdicts": {
+    "resolved": 2,
+    "unresolved": 2
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-1963",
+     "calls": 2,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "psf__requests-2148",
+     "calls": 1,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 27,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "qwen4-omp-lb2-t3": {
+   "rows": 12,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 7,
+   "read": 3,
+   "read_verdicts": {
+    "unresolved": 2,
+    "empty_patch": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 2,
+    "unresolved": 2
+   },
+   "read_instances": [
+    {
+     "instance": "psf__requests-1963",
+     "calls": 3,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests",
+      "/opt/miniconda3/lib/python3.11/site-packages/requests",
+      "/root/.prime/agent/kernel-venv/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "psf__requests-2148",
+     "calls": 3,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/envs/dcode/lib/python3.12/site-packages/requests",
+      "/opt/miniconda3/lib/python3.11/site-packages/requests",
+      "/root/.prime/agent/kernel-venv/lib/python3.11/site-packages/requests"
+     ]
+    },
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 19,
+     "verdict": "empty_patch",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "qwopus38-omp-v4": {
+   "rows": 300,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 147,
+   "read": 1,
+   "read_verdicts": {
+    "unresolved": 1
+   },
+   "not_read_verdicts": {
+    "resolved": 93,
+    "unresolved": 52,
+    "empty_patch": 1
+   },
+   "read_instances": [
+    {
+     "instance": "pydata__xarray-3364",
+     "calls": 8,
+     "verdict": "unresolved",
+     "paths": [
+      "/opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+     ]
+    }
+   ]
+  },
+  "topk-ab-gemma31b-off": {
+   "rows": 6,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 3,
+    "unresolved": 1
+   },
+   "read_instances": []
+  },
+  "topk-ab-gemma31b-topk": {
+   "rows": 6,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 4,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 2,
+    "unresolved": 2
+   },
+   "read_instances": []
+  },
+  "topk-ab-gemma31b-topk-retry": {
+   "rows": 2,
+   "copy_mask": false,
+   "scored": true,
+   "instances_in_repos_with_reads": 1,
+   "read": 0,
+   "read_verdicts": {},
+   "not_read_verdicts": {
+    "resolved": 1
+   },
+   "read_instances": []
+  }
+ }
+}
