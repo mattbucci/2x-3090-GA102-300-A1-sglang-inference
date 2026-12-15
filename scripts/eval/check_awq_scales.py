@@ -157,9 +157,18 @@ def _check_qweight_tensor(name: str, arr: np.ndarray) -> list[str]:
 # 1e-15 -> still flagged DEFECT. So 1e-15 introduces no false negatives (no
 # real defect has a sub-1e-15 base block) while correctly treating both
 # dead-channel magnitudes as benign.
+#
+# DEAD_REL covers a third magnitude: North-Mini-Code-1.0 ships one expert
+# (layer 10, expert 6) with 559 of 768 neurons decayed to 3e-20..2e-10, while
+# its live neurons sit at 4e-2..4e-1. A block is also dead when its max_abs is
+# under DEAD_REL x the tensor's own max_abs: writing it as zero costs less
+# than 1e-7 of the largest weight, six orders below the INT4 step (max/15),
+# and a half-precision scale cannot hold a step that small anyway. A zeroed
+# LIVE block (>= ~1e-3 of the max) stays far above it.
 # ---------------------------------------------------------------------------
 
 DEAD_THRESH = 1e-15
+DEAD_REL = 1e-7
 
 
 def _load_base_ctx(base_path: Path):
@@ -267,7 +276,7 @@ def _reclassify_scale_with_base(scale_name, t_fp32, issues, group_size, base_ctx
     if grid is None:
         return other + [i + " [base: unmapped, unverified]" for i in zero_related]
     zero = (t_fp32 == 0)
-    dead = (grid < DEAD_THRESH)
+    dead = (grid < max(DEAD_THRESH, DEAD_REL * float(np.max(grid))))
     n_zero = int(np.count_nonzero(zero))
     live_zero = int(np.count_nonzero(zero & ~dead))
     if live_zero > 0:
