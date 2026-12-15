@@ -53,6 +53,13 @@ Usage (GPU work: never while a server or an eval is running — Rule 1):
         BASE_MODEL=<bf16 dir> OUTPUT_DIR=<ct dir> \\
         python scripts/quantize/quantize_north_mini_code.py
 
+`SAVE_REHEARSAL=1` swaps GPTQ for data-free rounding and then saves as
+usual: about a quarter of an hour on the real model, and it is the only way
+to exercise step 5 at full size before a five-hour run (the save packs every
+weight on the card that holds it while the unpacked copy is still there, so a
+card filled to its cap during calibration runs out of memory at the save).
+Its output is not a model to ship.
+
 `DRY_DATA=1` stops after steps 0-2 (no weights loaded; CPU only, minutes).
 `CALIB_ROWS_JSON=<file>` saves the rendered rows on the first run and reads
 them back afterwards: three of the sources are streamed from the Hub, and a
@@ -132,6 +139,7 @@ OFFLOAD_HESSIANS = os.environ.get("OFFLOAD_HESSIANS", "0") == "1"
 ACT_DEVICE = os.environ.get("CALIB_ACT_DEVICE", "cpu")   # where activations wait between layers
 PREFLIGHT = os.environ.get("PREFLIGHT", "1") == "1"
 DRY_DATA = os.environ.get("DRY_DATA", "0") == "1"
+SAVE_REHEARSAL = os.environ.get("SAVE_REHEARSAL", "0") == "1"
 ROWS_JSON = os.environ.get("CALIB_ROWS_JSON", "")
 
 
@@ -287,21 +295,30 @@ if placed:
 
 # --- 4. GPTQ ---
 print("\n[4/5] GPTQ calibration ...", flush=True)
-recipe = GPTQModifier(targets="Linear", scheme="W4A16", ignore=IGNORE, offload_hessians=OFFLOAD_HESSIANS)
+if SAVE_REHEARSAL:
+    from llmcompressor.modifiers.quantization import QuantizationModifier  # noqa: E402
+
+    print("SAVE_REHEARSAL=1: data-free rounding instead of GPTQ; the output is NOT a model to ship")
+    recipe = QuantizationModifier(targets="Linear", scheme="W4A16", ignore=IGNORE)
+else:
+    recipe = GPTQModifier(targets="Linear", scheme="W4A16", ignore=IGNORE, offload_hessians=OFFLOAD_HESSIANS)
 tracker = ExpertUtilizationTracker(model, top_k=model.config.num_experts_per_tok)
 
 t0 = time.time()
-oneshot(
-    model=model,
-    dataset=dataset,
-    recipe=recipe,
-    max_seq_length=MAX_SEQUENCE_LENGTH,
-    num_calibration_samples=len(dataset),
-    processor=tokenizer,
-    # every expert sees every token; only routed outputs feed the next layer
-    moe_calibrate_all_experts=True,
-    sequential_offload_device=ACT_DEVICE,
-)
+if SAVE_REHEARSAL:
+    oneshot(model=model, recipe=recipe)
+else:
+    oneshot(
+        model=model,
+        dataset=dataset,
+        recipe=recipe,
+        max_seq_length=MAX_SEQUENCE_LENGTH,
+        num_calibration_samples=len(dataset),
+        processor=tokenizer,
+        # every expert sees every token; only routed outputs feed the next layer
+        moe_calibrate_all_experts=True,
+        sequential_offload_device=ACT_DEVICE,
+    )
 elapsed = time.time() - t0
 print(f"\nGPTQ complete in {elapsed / 3600:.1f}h ({elapsed:.0f}s)")
 
@@ -314,8 +331,35 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 print("\n" + tracker.summary())
 tracker.dump_json(os.path.join(OUTPUT_DIR, "expert_utilization.json"))
 
+def cuda_report(tag):
+    import torch
+
+    if not torch.cuda.is_available():
+        return
+    cells = []
+    for i in range(torch.cuda.device_count()):
+        free, total = torch.cuda.mem_get_info(i)
+        cells.append(f"GPU {i} used {(total - free) / 2**30:.1f} GiB, peak allocated "
+                     f"{torch.cuda.max_memory_allocated(i) / 2**30:.1f} GiB")
+    print(f"cuda memory {tag}: " + "; ".join(cells), flush=True)
+
+
+# The save packs each weight on the device that holds it. Hand back everything
+# calibration left cached on the cards first, and report the room that is left.
+import gc  # noqa: E402
+
+import torch  # noqa: E402
+
+cuda_report("after calibration")
+gc.collect()
+if torch.cuda.is_available():
+    torch.cuda.empty_cache()
+    for i in range(torch.cuda.device_count()):
+        torch.cuda.reset_peak_memory_stats(i)
+cuda_report("before the save")
 print(f"\n[5/5] Saving to {OUTPUT_DIR} ...", flush=True)
 model.save_pretrained(OUTPUT_DIR, save_compressed=True)
+cuda_report("after the save")
 tokenizer.save_pretrained(OUTPUT_DIR)
 # the template ships byte for byte
 src_tpl, dst_tpl = os.path.join(BASE_MODEL, "chat_template.jinja"), os.path.join(OUTPUT_DIR, "chat_template.jinja")
