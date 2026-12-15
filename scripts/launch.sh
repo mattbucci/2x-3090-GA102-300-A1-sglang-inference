@@ -1385,6 +1385,10 @@ apply_preset() {
             # preset → plain `launch.sh nemotron3-omni` always 1856'd). See
             # benchmarks/nemotron3-omni-awq-serve-2026-06-16.md.
             QUANT="${QUANT:-moe_wna16}"
+            # bfloat16, the base's own dtype: in float16 an activation overflows on
+            # some ordinary inputs and the prefill returns NaN logits (found on omp's
+            # first SWE-bench request: an 18-token CRLF code snippet is enough).
+            DTYPE="${_ENV_DTYPE:-bfloat16}"
             CTX=262144; MEM=0.85; MAX_RUNNING=1; CHUNKED=4096
             MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-32}"
             REASONING="--reasoning-parser nemotron_3"
