@@ -1349,7 +1349,7 @@ apply_preset() {
             # and the cohere_command4 parsers natively. Triton attention is the
             # backend with the sliding-window pool here; the SWA ratio and the
             # parser pair follow R9700's validated preset for the FP8 build.
-            MODEL="${MODEL:-$HOME/models-ext/North-Mini-Code-1.0-AWQ}"
+            MODEL="${MODEL:-$MODELS_DIR/North-Mini-Code-1.0-AWQ}"
             QUANT="awq_marlin"
             DTYPE="${_ENV_DTYPE:-bfloat16}"
             KV_DTYPE="${_ENV_KV_DTYPE:-fp8_e5m2}"

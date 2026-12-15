@@ -73,6 +73,7 @@ Every shipped AWQ model is scale-integrity clean (fleet `check_awq_scales.py --b
 | `coder-30b-eval` / `coder-reap-25b` | 0.4 | 0.4 | **~64K agentic ceiling** — prose-stop instead of calls at ≥131K true |
 | `devstral` (dense, tool) | **1.0** | **1.0** | **132K** firm; 178K flaky (measured at the pre-062 202K pool) |
 | `nemotron3-omni` (Mamba2 AVLM) | 0.6 | 0.6 | **131K @8K budget** (76K @2K); ≥196K spirals past 8K, 253K prose-stops |
+| `north-mini` (MoE, sliding + full attention) | **1.0** | **1.0** | **245,172** on R9700's agentic ladder (heterogeneous code-log context, temperature 1.0 / top-p 0.95, 8,192-token budgets, tool-result follow-up): 21/21 over three seeds, the same as their FP8 build. At temperature 0 the stock repeated-sentence filler scores 0.2 and a natural haystack 0.6 (correct to 132K); the needle probe returns refusals ("secret password") or thinking that runs out of budget from 65K, and exact lookup among thousands of near-identical records fails from about 65K. Not measured on the BF16 base |
 | `flint` (MoE, SWA + NoPE) | **1.0** | **1.0** | **234,430** on a natural haystack at depths 0.1 / 0.5 / 0.9 (`--haystack`, the probe's own calibration stops there); the stock filler is a repetition attractor on Flint (0.4 / 0.4, length-stops from 131K on either KV dtype) |
 
 The flagship MoE thinkers and gemma4 hold perfect tool-calling at TRUE 256K, at every needle depth (0.1 / 0.5 / 0.9 — no lost-in-the-middle). The Coder-30B family does not: route agentic work beyond ~64K to the qwen36 family.

@@ -119,17 +119,16 @@ tool-use ladder and the 256K reasoning probe with footnotes: [`docs/quality-eval
 | `devstral` | 77.2 % | 80.0 % | ✓ 131K | 1.0 → 132K firm | ~80 % at 178K |
 | `coder-30b-eval` / `coder-reap-25b` | 91.2 / 77.2 % | **96.7 %** | 100 % | 0.4 (~64K agentic ceiling) | — |
 | `nemotron3-omni` | 90.0 % ⁂ | 100 % ⁂ | ✓ 250K | 0.6 → 131K at an 8K budget | — |
+| `north-mini` | 30/30 | 20/20 | filler-sensitive | 1.0 → 245,172 (ladder) | — |
 | `qwen4` | 93.3 % ⁂ | 100 % ⁂ | ✓ 250K | band ([notes](docs/quality-evals.md)) | **100 %** |
 | `qwen3-ream` | 80.7 % | 27.5 % ◊ | ✓ 250K | 148K single-turn only | 100 % at 178K |
 | `inkling2-mini` | 93.0 % | 100 % | ✓ 229K | caps 4/4 (text + image) | 100 % to 255K |
 
 ◆ 57-question chat-mode MMLU under a 200-token cap on a thinking model. ⁂ the flip instrument (MMLU 30, HumanEval 25).
-◆◆ natural Open-Platypus haystack; the stock filler is a repetition attractor on Flint's NoPE layers, so
-retrieval and reasoning probes on Flint use `--haystack`; past ~200K its free thinking can decline to search
-on some texts, so put the task first ([notes](docs/quality-evals.md#known-model-behaviour-at-depth)).
+◆◆ natural Open-Platypus haystack (`--haystack`): the stock filler is a repetition attractor on Flint and
+`north-mini`; past ~200K put the task first ([notes](docs/quality-evals.md#known-model-behaviour-at-depth)).
 ◊ non-coder text generalist on a code task. The flagship MoE thinkers and the Gemma 4s hold perfect
-tool-calling at true 256K at every needle depth; the Coder-30B family does not, so agentic work beyond
-~64K goes to the Qwen3.6 family.
+tool-calling at true 256K at every needle depth; the Coder-30B family does not.
 
 ## Presets
 
@@ -145,8 +144,9 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `qwen36-ream` | Qwen3.6-REAM-A3B AWQ | DeltaNet+MoE A3B (192 exp, VL) | 262K | 260 → **187** (draft 299 → ~200) | [link](https://huggingface.co/mattbucci/Qwen3.6-REAM-A3B-AWQ) |
 | `qwen35-moe` | Qwen3.5-28B-A3B-REAP AWQ | DeltaNet+MoE A3B (205 exp, VL) | 262K | 258 → **186** | [link](https://huggingface.co/mattbucci/Qwen3.5-28B-A3B-REAP-AWQ) |
 | `qwen36` | Qwen3.6-35B-A3B AWQ-Marlin | DeltaNet+MoE A3B (256 exp, VL) | 262K | 260 → **186** (draft 288 → **210**) | [link](https://huggingface.co/mattbucci/Qwen3.6-35B-A3B-AWQ) |
-| `flint` | Flint 40B-A2.5B AWQ (calibrated g32) | MoE A2.5B, 35 SWA + 14 NoPE layers, learned sinks, thinking + tools | 262K | 190 → **136** | [link](https://huggingface.co/mattbucci/Flint-AWQ-g32) |
-| `nemotron3-omni` | Nemotron-3-Nano-Omni-30B-A3B AWQ | Mamba2-hybrid MoE A3B (AVLM, 6/6 caps, `moe_wna16`) | 262K | 228 → **196** | [link](https://huggingface.co/mattbucci/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-AWQ) |
+| `flint` | Flint 40B-A2.5B AWQ (calibrated g32) | MoE A2.5B (SWA + NoPE, sinks, thinking + tools) | 262K | 190 → **136** | [link](https://huggingface.co/mattbucci/Flint-AWQ-g32) |
+| `nemotron3-omni` | Nemotron-3-Nano-Omni-30B-A3B AWQ | Mamba2-hybrid MoE A3B (AVLM, 6/6 caps) | 262K | 228 → **196** | [link](https://huggingface.co/mattbucci/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-AWQ) |
+| `north-mini` | North-Mini-Code-1.0 AWQ | MoE A3B (128 exp, SWA) | 262K | 171 → **47** | [link](https://huggingface.co/mattbucci/North-Mini-Code-1.0-AWQ) |
 | `coder-30b` / `coder-30b-eval` | Qwen3-Coder-30B-A3B AWQ (CT) | MoE A3B (128 exp) | 262K | 191 → **79** | [link](https://huggingface.co/mattbucci/Qwen3-Coder-30B-A3B-AWQ) |
 | `coder-reap-25b` | Qwen3-Coder-30B-A3B-REAP AWQ | MoE A3B (96 exp) | 262K | 189 → **78** | [link](https://huggingface.co/mattbucci/Qwen3-Coder-30B-A3B-REAP-AWQ) |
 | `qwen3-ream` | Qwen3-30B-Instruct-2507 REAM AWQ | MoE A3B (96 exp, text) | 262K | 189 → **78** | [link](https://huggingface.co/mattbucci/Qwen3-30B-Instruct-2507-REAM-AWQ) |
@@ -155,12 +155,12 @@ single-user at 32K and at the deepest point. Full table, HuggingFace zoo, MoE co
 | `gemma4-12b` | Gemma 4 12B Unified AWQ | omni, encoder-free (5/5) | 262K | 137 → **99** | [link](https://huggingface.co/mattbucci/gemma-4-12B-AWQ) |
 | `gemma4-31b` | Gemma 4 31B Dense AWQ | dense (VL), fp8_e5m2 KV, triton, MTP draft | 262K | 65 → **44** (draft 165 → **97**) | [link](https://huggingface.co/mattbucci/gemma-4-31B-AWQ) |
 | `qwen38` | Qwen3.8-27B AWQ | dense + DeltaNet (VL + video), MTP-head draft | 262K | 81 → **58** (draft 118 → **80**) | [link](https://huggingface.co/mattbucci/Qwen3.8-27B-AWQ) |
-| `qwopus38` | Qwopus3.8-27B-Coder-Flash AWQ (coding / agentic SFT of Qwen3.8) | dense + DeltaNet (VL + video), same stack as `qwen38` | 262K | 80 → **58** (draft 112 → **78**) | [link](https://huggingface.co/mattbucci/Qwopus3.8-27B-Coder-Flash-AWQ) |
+| `qwopus38` | Qwopus3.8-27B-Coder-Flash AWQ (SFT of Qwen3.8) | dense + DeltaNet (VL + video), `qwen38` stack | 262K | 80 → **58** (draft 112 → **78**) | [link](https://huggingface.co/mattbucci/Qwopus3.8-27B-Coder-Flash-AWQ) |
 | `qwen36-dense` | Qwen3.6-27B Dense AWQ | dense + DeltaNet (VL), MTP-head draft | 262K | 81 → **58** (draft 144 → **85**) | [link](https://huggingface.co/mattbucci/Qwen3.6-27B-AWQ) |
 | `devstral` | Devstral-Small-2-24B AWQ | dense (VL, tools), 339K pool | 262K | 87 → **43** | [link](https://huggingface.co/mattbucci/Devstral-Small-2-24B-AWQ) |
 | `qwen3-vl-32b` | Qwen3-VL-32B AWQ | dense (VL) | 131K | 61 → **41** | [link](https://huggingface.co/mattbucci/Qwen3-VL-32B-AWQ) |
-| `qwen4` | Qwen4-35B-A3B W4A16 (community INT4-RTN experts, Qwen's FP8 n-gram table) | DeltaNet + sparse attention MoE A3B (256 exp, VL + video), MTP draft | 262K | 158 → **155** (draft 228 → **213**) | [link](https://huggingface.co/Nicolassuez/Qwen4-35B-A3B-W4A16) |
-| `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), Ampere port, fp8 KV, DSpark, 32 slots, LoopCD | 262K | 118 → **85** (draft 315 → **112**; 1 slot) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
+| `qwen4` | Qwen4-35B-A3B W4A16 (community INT4-RTN, Qwen's FP8 n-gram table) | DeltaNet + sparse-attention MoE A3B (256 exp, VL + video), MTP | 262K | 158 → **155** (draft 228 → **213**) | [link](https://huggingface.co/Nicolassuez/Qwen4-35B-A3B-W4A16) |
+| `inkling2-mini` | Inkling-2-Mini, vendor NVFP4/MXFP8 (no BF16 release) | looped MoE A3.4B (128 exp, VL), fp8 KV, DSpark, 32 slots, LoopCD | 262K | 118 → **85** (draft 315 → **112**; 1 slot) | [link](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
 
 Every `mattbucci/*-AWQ` is built from the linked upstream BF16 base (GPTQ → CT → native AWQ-Marlin,
 scales audit, capability probes); the three rows calibrated on third-party pre-pruned BF16 are marked in

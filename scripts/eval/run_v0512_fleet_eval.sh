@@ -48,6 +48,7 @@ FLEET=(
   "qwen3-ream|qwen3-30b-ream|no|Qwen3-30B-Instruct-2507-REAM-AWQ"
   "qwen36|qwen3.6-35b-a3b|yes|hf-mattbucci/Qwen3.6-35B-A3B-AWQ"
   "qwen36-ream|qwen3.6-ream|yes|hf-mattbucci/Qwen3.6-REAM-A3B-AWQ"
+  "north-mini|north-mini-code|yes|North-Mini-Code-1.0-AWQ"
   "qwen36-dense|qwen3.6-27b|yes|hf-mattbucci/Qwen3.6-27B-AWQ"
   "gemma4-31b|gemma4-31b|yes|hf-mattbucci/gemma-4-31B-AWQ"
   "gemma4|gemma4-26b-awq|yes|hf-mattbucci/gemma-4-26B-AWQ"
