@@ -74,6 +74,10 @@ class H(BaseHTTPRequestHandler):
         raw = self.rfile.read(n)
         try: body = json.loads(raw)
         except Exception: body = {"_raw": raw[:500].decode(errors="replace")}
+        # --workdir with a KEEP_FULL file in it: keep the whole body too, for
+        # replaying a scaffold's exact request against a server.
+        if os.path.exists("/cap/KEEP_FULL"):
+            with open("/cap/full-requests.jsonl", "ab") as fh: fh.write(raw.replace(b"\n", b" ") + b"\n")
         slim = {}
         for k, v in body.items():
             if k == "messages": slim["messages_n"] = len(v)
