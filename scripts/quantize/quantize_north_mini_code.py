@@ -367,6 +367,23 @@ if os.path.exists(src_tpl) and not (os.path.exists(dst_tpl) and filecmp.cmp(src_
     shutil.copyfile(src_tpl, dst_tpl)
     print("chat_template.jinja copied from the base (the tokenizer's own save differed or wrote none)")
 
+# transformers rewrites the config in its current schema on save and drops keys
+# the serving stack still reads: without `first_k_dense_replace` SGLang builds
+# layer 0 as an MoE block, loads nothing into it and returns NaN on every
+# request. Put back every base key the save dropped.
+cfg_path = os.path.join(OUTPUT_DIR, "config.json")
+with open(os.path.join(BASE_MODEL, "config.json")) as fh:
+    base_cfg = json.load(fh)
+with open(cfg_path) as fh:
+    out_cfg = json.load(fh)
+restored = {k: v for k, v in base_cfg.items() if k not in out_cfg}
+if restored:
+    out_cfg.update(restored)
+    with open(cfg_path + ".tmp", "w") as fh:
+        json.dump(out_cfg, fh, indent=2)
+    os.replace(cfg_path + ".tmp", cfg_path)
+    print(f"config.json: restored base keys the save dropped: {restored}")
+
 from safetensors import safe_open  # noqa: E402
 
 packed = 0

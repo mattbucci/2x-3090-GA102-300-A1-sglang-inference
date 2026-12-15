@@ -1341,6 +1341,24 @@ apply_preset() {
                 fi
             fi
             ;;
+        north-mini)
+            # CohereLabs North-Mini-Code-1.0 (Cohere2MoeForCausalLM): 49 layers,
+            # 128 experts top-8, sliding window 4096 on three layers of four.
+            # Checkpoint = our GPTQ W4A16 g128 of the BF16 base (scripts/quantize/
+            # quantize_north_mini_code.py), 16 GB. The serving tree has the model
+            # and the cohere_command4 parsers natively. Triton attention is the
+            # backend with the sliding-window pool here; the SWA ratio and the
+            # parser pair follow R9700's validated preset for the FP8 build.
+            MODEL="${MODEL:-$HOME/models-ext/North-Mini-Code-1.0-AWQ}"
+            QUANT="awq_marlin"
+            DTYPE="${_ENV_DTYPE:-bfloat16}"
+            KV_DTYPE="${_ENV_KV_DTYPE:-fp8_e5m2}"
+            CTX="${_ENV_CTX:-262144}"; MEM="${_ENV_MEM:-0.85}"; MAX_RUNNING=1; CHUNKED="${_ENV_CHUNKED:-4096}"
+            WATCHDOG=1800
+            REASONING="--reasoning-parser cohere_command4"
+            CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill disabled"
+            EXTRA_ARGS="${EXTRA_ARGS:-} --attention-backend triton --tool-call-parser cohere_command4 --swa-full-tokens-ratio ${SWA_FULL_TOKENS_RATIO:-0.0625}"
+            ;;
         nemotron3-omni)
             # Nemotron-3-Nano-Omni-30B-A3B-Reasoning AWQ (mattbucci, calib-device
             # build 2026-06-16). arch NemotronH_Nano_Omni_Reasoning_V3 = Mamba2-
