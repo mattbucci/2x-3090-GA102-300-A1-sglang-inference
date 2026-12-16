@@ -3,9 +3,9 @@
   "scaffold": "omp",
   "model_path": "sglang/gemma4",
   "total_predictions": 300,
-  "resolve_rate_pct": 45.0,
-  "resolved": 135,
-  "unresolved": 139,
+  "resolve_rate_pct": 45.3,
+  "resolved": 136,
+  "unresolved": 138,
   "error": 2,
   "empty_patch": 24,
   "incomplete": 0,
@@ -16,5 +16,12 @@
   "scaffold_output_budget": 32768,
   "rollout_network_mode": "none",
   "run_dir": "evals/swebench/runs/gemma4-omp-v7",
+  "rescored": {
+    "instance": "django__django-17051",
+    "from": "unresolved",
+    "to": "resolved",
+    "reason": "the captured patch carried binary-file stubs (.pyc); the scorer's fallback patch tool treated them as already applied and reverted the source change. Rescored with the stubs removed; patch capture leaves binary files out since run tag v9 (issue #50).",
+    "receipt": "scored under run id gemma4-omp-v7-nobin; five other rows rescored the same way did not change"
+  },
   "timestamp": "2026-12-13T14:25:46"
 }

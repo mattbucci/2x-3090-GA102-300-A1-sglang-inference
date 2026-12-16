@@ -96,7 +96,7 @@ leak audit at 0 exposed. **Only full-300 cells are compared.** Mechanics and rec
 | `flint` (Flint 40B) | **182/300 (60.7 %)** · `omp` **186** · v5 176 (ties) |
 | `qwen36` (Qwen3.6-35B-A3B) | **176/300 (58.7 %)** |
 | `qwen36-ream` (REAM of `qwen36`) | `omp` **176/300 (58.7 %)** |
-| `gemma4` (Gemma 4 26B MoE) | `omp` **135/300 (45.0 %)** |
+| `gemma4` (Gemma 4 26B MoE) | `omp` **136/300 (45.3 %)** |
 | `nemotron3-omni` | `omp` **36/300 (12.0 %)** |
 
 The lanes tie within noise (McNemar, [detail](docs/swebench-bakeoff.md)); `omp` is the default lane as the cheapest.
