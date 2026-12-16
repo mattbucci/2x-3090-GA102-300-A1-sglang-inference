@@ -76,14 +76,14 @@ Full 300-instance SWE-bench Lite, isolated Docker harness, one attempt per insta
 | `flint` ([Flint](https://huggingface.co/RecursiveSI/flint) 40B-A2.5B, calibrated AWQ, thinking) | **182/300 (60.7 %)** · `omp` **186/300 (62.0 %)** (McNemar tie, p = 0.57; opencode 4 empty / 9 walls, omp 5 empty / 3 walls, 0 errors; the omp cell ran under the strict-ordered tool grammar — a floor, see the Flint item); `omp` v5 under the key-order fix + v0.5.23 + fp8_e5m2 KV **176/300** (tie with v4, p = 0.14; 17 empty / 10 walls; the fix moved the filler-argument defect from `bash` to `edit`, 45.7 % of edit calls — [receipt](../benchmarks/quality/omp-lane-close-flint-v5-2026-11-11/README.md)) |
 | `qwopus38` (Qwopus3.8-27B-Coder-Flash AWQ, in-house INT4, thinking) | `omp` **190/300 (63.3 %)** (2 empty, 0 errors; paired vs `qwen38` opencode p = 0.45, vs `flint` omp p = 0.66 — ties; psf/requests 1/6 vs 6/6 is the one systematic gap, sympy 48 vs 41 the lead; [receipt](../benchmarks/quality/omp-lane-close-qwopus38-v4-2026-11-08/README.md)) |
 | `qwen36` (Qwen3.6-35B-A3B AWQ-Marlin, thinking) | **176/300 (58.7 %)** (0 empty / 0 walls / 0 errors, median 299 s; the recall audit finds 0/300 sessions mentioning the benchmark) |
-| `qwen36-ream` (Qwen3.6-REAM-A3B-AWQ, thinking) | *pending* |
+| `qwen36-ream` (Qwen3.6-REAM-A3B-AWQ, thinking) | `omp` **176/300 (58.7 %)** (bind stack, run tag v7) |
 | `qwen35-moe` (Qwen3.5-28B-A3B-REAP-AWQ, thinking) | *pending* |
 | `coder-30b-eval` (Qwen3-Coder-30B-A3B-AWQ CT) | *pending* |
 | `coder-reap-25b` (Cerebras Qwen3-Coder-REAP-25B-A3B-AWQ) | *pending* |
 | `coder-30b-ream` (Samsung SAIL Qwen3-Coder-30B-A3B-REAM-AWQ) | *pending* |
 | `devstral` (Devstral-Small-2-24B-AWQ) | *pending* |
-| `gemma4` (Gemma 4 26B MoE AWQ, thinking) | *pending* |
-| `nemotron3-omni` (Nemotron-3-Nano-Omni AWQ, Mamba2-hybrid) | *pending* |
+| `gemma4` (Gemma 4 26B MoE AWQ, thinking) | `omp` **135/300 (45.0 %)** (bind stack, run tag v7; 24 empty, 2 errors) |
+| `nemotron3-omni` (Nemotron-3-Nano-Omni AWQ, Mamba2-hybrid) | `omp` **36/300 (12.0 %)** (bind stack, run tag v8, copy mask on; 97 empty, 1 error, 0 infra rows; in 61 of the empty sessions the model never called an edit tool, typically printing a diff as text, and in 36 its edits left no change) |
 
 The harness pick (plain opencode) comes from the `qwen38` five-scaffold bake-off on the same 300 isolated instances — opencode 196 / +DCP 203 / little-coder 193 / +RTK 202 / prime 187, every pair a McNemar tie except prime vs the plugin lanes; dcode quarantined on a server-side Responses-API defect (patch 066) — table and reasoning in the [cycle-close receipt](benchmarks/quality/qwen38-v4-cycle-close-2026-10-22.md) and [`docs/swebench-bakeoff.md`](docs/swebench-bakeoff.md).
 
