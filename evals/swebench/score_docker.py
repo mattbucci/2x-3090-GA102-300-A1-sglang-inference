@@ -34,6 +34,18 @@ Optional flags:
     --rewrite-reports  Skip instance test runs; only re-aggregate from existing
                        per-instance test outputs (cheap re-score after a
                        previous full run).
+
+psf/requests instances are scored against a local httpbin behind the name
+httpbin.org (local_httpbin.py, eval_container_shim.py; issue #51): their test
+suites call the public service, against which the dataset's own patch fails.
+A summary whose prediction set holds such an instance carries
+"httpbin": "local"; if the local server cannot start, or with
+--no-local-httpbin, they are scored against the public one and it says
+"public". A prediction set without one runs the stock harness.
+
+`--cpu-limit INSTANCE=CPUS` gives one instance's eval container a CPU quota
+(for tests that depend on the host's speed); the summary then carries "cpus".
+CPU_LIMITS holds the standing ones.
 """
 from __future__ import annotations
 
@@ -43,6 +55,27 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local_httpbin  # noqa: E402
+
+SHIM = Path(__file__).resolve().parent / "eval_container_shim.py"
+
+# Instance id -> CPUs for its eval container. An entry belongs here only when
+# the dataset's own patch fails without the limit and resolves with it on this
+# host (gold_check.py). None is measured here yet.
+CPU_LIMITS: dict[str, float] = {}
+
+
+def cpu_limits(args, pred_ids):
+    """The limits that apply to this prediction set: CPU_LIMITS, then
+    --cpu-limit INSTANCE=CPUS (0 removes one)."""
+    limits = dict(CPU_LIMITS)
+    for item in args:
+        iid, _, cpus = item.partition("=")
+        limits[iid] = float(cpus)
+    ids = set(pred_ids)
+    return {i: c for i, c in limits.items() if c > 0 and i in ids}
 
 
 def parse_args():
@@ -84,6 +117,17 @@ def parse_args():
                         "filter_predictions.py before turning back on. The "
                         "LLM self-clean pass in docker_rollout.py is the "
                         "preferred mechanism for new rolls.")
+    p.add_argument("--no-local-httpbin", action="store_true",
+                   help="Score the psf/requests instances against the public "
+                        "httpbin.org (the stock harness).")
+    p.add_argument("--httpbin-certs", default=None,
+                   help="Directory for the local httpbin's per-host CA and "
+                        "server key (default: SWE_HTTPBIN_CERT_DIR, else "
+                        "~/.cache/swe-local-httpbin/certs).")
+    p.add_argument("--cpu-limit", action="append", default=[],
+                   metavar="INSTANCE=CPUS",
+                   help="CPU quota for one instance's eval container, on top "
+                        "of CPU_LIMITS (0 removes a limit).")
     return p.parse_args()
 
 
@@ -236,8 +280,36 @@ def main():
     print(f"Workers:   {args.max_workers}   Timeout: {args.timeout}s   "
           f"Cache: {args.cache_level}", flush=True)
 
+    # The harness only starts containers for predictions with a patch.
+    pred_ids = [str(p["instance_id"]) for p in predictions
+                if isinstance(p, dict) and p.get("instance_id") and p.get("model_patch")]
+    harness, env, httpbin, httpbin_mode = ["-m", "swebench.harness.run_evaluation"], None, None, None
+    limits = {}
+    if not args.rewrite_reports:
+        # psf/requests instances: a local httpbin behind the name httpbin.org,
+        # through the container shim (issue #51).
+        if local_httpbin.needed(pred_ids):
+            httpbin_mode = "public"
+            if not args.no_local_httpbin:
+                try:
+                    httpbin = local_httpbin.start(
+                        run_id, args.httpbin_certs or local_httpbin.default_certdir())
+                    env = {**os.environ, **httpbin["env"]}
+                    httpbin_mode = "local"
+                    print(f"local httpbin [{run_id}]: {httpbin['name']} at {httpbin['ip']}",
+                          flush=True)
+                except Exception as e:  # scoring goes on against the public service, and the summary says so
+                    print(f"LOCAL HTTPBIN UNAVAILABLE [{run_id}]: {e}; psf/requests "
+                          f"instances are scored against httpbin.org", flush=True)
+        limits = cpu_limits(args.cpu_limit, pred_ids)
+        if limits:
+            env = {**(env or os.environ), "SWE_EVAL_CPUS": json.dumps(limits)}
+            print(f"cpu limits [{run_id}]: {json.dumps(limits, sort_keys=True)}", flush=True)
+        if env is not None:
+            harness = [str(SHIM)]
+
     cmd = [
-        sys.executable, "-m", "swebench.harness.run_evaluation",
+        sys.executable, *harness,
         "--dataset_name", args.dataset,
         "--split", args.split,
         "--predictions_path", str(pred_path),
@@ -252,13 +324,21 @@ def main():
         cmd.append("True")
 
     print(f"\n+ {' '.join(cmd)}\n", flush=True)
-    rc = subprocess.run(cmd).returncode
+    try:
+        rc = subprocess.run(cmd, env=env).returncode
+    finally:
+        if httpbin:
+            local_httpbin.stop(httpbin["name"])
     if rc != 0:
         print(f"\n  harness exited rc={rc}; trying to summarize anyway",
               file=sys.stderr, flush=True)
 
     summary = summarize(report_dir, run_id, predictions)
     summary["harness_returncode"] = rc
+    if httpbin_mode:
+        summary["httpbin"] = httpbin_mode
+    if limits:
+        summary["cpus"] = limits
     summary_path = out_dir / "scores-docker-summary.json"
     summary_path.write_text(json.dumps(summary, indent=2))
     print(f"\n=== {run_id} ===", flush=True)
