@@ -1,0 +1,31 @@
+diff --git a/python/sglang/srt/managers/tokenizer_manager.py b/python/sglang/srt/managers/tokenizer_manager.py
+index 388244b140..3a04d31ae4 100644
+--- a/python/sglang/srt/managers/tokenizer_manager.py
++++ b/python/sglang/srt/managers/tokenizer_manager.py
+@@ -1497,9 +1497,15 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
+                 del input_ids[_max_req_len:]
+                 input_token_num = len(input_ids)
+             else:
++                # Clients decide from this text whether the context
++                # overflowed (omp and LiteLLM key on OpenAI's "maximum context
++                # length is N tokens"); without that sentence the session ends
++                # with an error where the client would otherwise compact.
+                 raise ValueError(
+                     f"The input ({input_token_num} tokens) is longer than the "
+-                    f"model's context length ({self.context_len} tokens)."
++                    f"model's context length ({self.context_len} tokens). "
++                    f"This model's maximum context length is {self.context_len} "
++                    f"tokens on this server. Use a shorter input."
+                 )
+ 
+         # Validate total tokens (input + max_new_tokens)
+@@ -1525,7 +1531,8 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
+                     f"of {self.context_len} tokens. You requested a total of {total_tokens} "
+                     f"tokens: {input_token_num} tokens from the input messages and "
+                     f"{max_new_tokens} tokens for the completion. Please reduce the number "
+-                    f"of tokens in the input messages or the completion to fit within the limit."
++                    f"of tokens in the input messages or the completion to fit within the limit. "
++                    f"This model's maximum context length is {self.context_len} tokens on this server."
+                 )
+                 raise ValueError(error_msg)
+ 
