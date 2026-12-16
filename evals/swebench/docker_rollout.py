@@ -742,7 +742,8 @@ def isolation_prelude(network_mode: str, port: int = CONTAINER_SERVER_PORT,
     2026-10-08). The line reports `excluded=K`; the gate accepts
     `dirty + excluded == dirty_before`. ~1.5 s on django. Release tags, other
     branches and remotes go with the old store, so the ref-strip guarantee is
-    preserved (refs=1 tags=0).
+    preserved (refs=1 tags=0). The new commit's sha is written to
+    BASE_REV_FILE: the patch is a diff against it (patch_capture_fn).
 
     `copy_names` (import names, distribution names) appends the copy mask
     after the re-init; None (mask off) leaves the prelude as it was."""
@@ -762,6 +763,10 @@ def isolation_prelude(network_mode: str, port: int = CONTAINER_SERVER_PORT,
         "mkdir -p /testbed/.git/info && cat /tmp/.exclude1 /tmp/.exclude0 >> /testbed/.git/info/exclude\n"
         "EXCL=$(wc -l < /tmp/.exclude0)\n"
         "rm -f /tmp/.tracked.z /tmp/.status0 /tmp/.exclude0 /tmp/.exclude1\n"
+        # the commit every patch capture diffs against (capture_patch), kept
+        # outside /testbed so no git command of the session can move it
+        f"mkdir -p {os.path.dirname(BASE_REV_FILE)} && git -C /testbed rev-parse HEAD > {BASE_REV_FILE} "
+        f"&& chmod 444 {BASE_REV_FILE} || echo 'isolation: base record failed' >&2\n"
         "echo \"isolation: git=reinit commits=$(git -C /testbed rev-list --all | wc -l) "
         "dirty=$(git -C /testbed status --porcelain | wc -l) author=$(git -C /testbed log -1 --format=%ae) "
         "dirty_before=$DIRTY0 excluded=$EXCL\" >&2\n"
@@ -860,13 +865,107 @@ WALL_DIFF_EXCLUDES = (".claw", ".opencode", ".sandbox-tmp", ".sandbox-home", ".c
                       ".prime", ".deepagents", ".omp")
 
 
+# --- patch capture (issue #50) --------------------------------------------------
+# ONE shell function, `capture_patch`, is the patch capture of every scaffold's
+# in-script tail (diff_capture_tail) and of the capture at the wall
+# (capture_diff_live). Two defects of the earlier inline `git add -A` +
+# `git diff --cached`, both found by the M4 rig in its own archive (their
+# 4b051d0) and present in ours:
+#   * the diff was against HEAD, so a session that ran `git commit` moved HEAD
+#     and its committed work dropped out of the patch. The diff is now against
+#     the commit the prelude made (isolation_prelude), whose sha sits in
+#     BASE_REV_FILE: outside /testbed, so no reset / checkout / rebase / gc or
+#     re-init of the session touches it. If the record is missing, unreadable
+#     or names a commit the store no longer has, the base is HEAD: the old
+#     behaviour is the worst case.
+#   * a binary file the session generated (sphinx `.doctrees/*.doctree`,
+#     `*.pickle`, an sqlite db, a PNG) rode in as a `Binary files /dev/null and
+#     b/x differ` stub. The scorer's `git apply` rejects the whole patch on
+#     it, the `patch` fallback fails or reverses the source change. Binary
+#     paths (`-\t-\tpath` in `--numstat -z --no-renames`: added, modified or
+#     deleted) are put back to the base in the index, so the diff holds text
+#     changes only, byte for byte as before.
+# The function reports on stderr: one `isolation: patch binary <path>` per
+# file left out, then `isolation: patch base=<recorded|head|none>
+# head_moved=<0|1> binary_left_out=<n>`; parse_patch_report() puts that on the
+# prediction row. Arguments are extra pathspecs (the wall's excludes). With
+# GIT_INDEX_FILE set (the wall) the private index is seeded from the base.
+# Plain bash + git, no python: it runs in the official eval images.
+BASE_REV_FILE = "/usr/local/share/.base-rev"
+
+_PATCH_CAPTURE_FN = r"""capture_patch() {
+  local base cur src=recorded moved=0 nbin=0 rec p
+  g() { git -C @REPO@ -c safe.directory=@REPO@ "$@"; }
+  cur=$(g rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || cur=
+  base=$(cat @BASE@ 2>/dev/null) || base=
+  case "$base" in ''|*[!0-9a-f]*) base= ;; esac
+  if [ -z "$base" ] || ! g cat-file -e "$base^{commit}" 2>/dev/null; then base=$cur; src=head; fi
+  if [ -z "$base" ]; then echo "isolation: patch base=none head_moved=0 binary_left_out=0" >&2; return 3; fi
+  [ "$cur" = "$base" ] || moved=1
+  if [ -n "${GIT_INDEX_FILE:-}" ]; then g read-tree "$base" || return 3; fi
+  g add -A -- . "$@" || return 4
+  while IFS= read -r -d '' rec; do
+    case "$rec" in -$'\t'-$'\t'*) ;; *) continue ;; esac
+    p=${rec#*$'\t'}; p=${p#*$'\t'}
+    if g reset -q "$base" -- ":(top,literal)$p" >/dev/null 2>&1; then
+      nbin=$((nbin + 1)); printf 'isolation: patch binary %s\n' "$p" >&2
+    else
+      printf 'isolation: patch binary-kept %s\n' "$p" >&2
+    fi
+  done < <(g diff --cached --numstat -z --no-renames --no-ext-diff --no-textconv "$base" -- . "$@")
+  echo "isolation: patch base=$src head_moved=$moved binary_left_out=$nbin" >&2
+  g diff --cached --no-color --no-ext-diff --no-textconv "$base" -- . "$@"
+}
+"""
+
+
+def patch_capture_fn(repo: str = "/testbed", base_file: str = BASE_REV_FILE) -> str:
+    """The shell definition of `capture_patch` (see the block comment above).
+    `repo` / `base_file` are parameters for the offline tests only."""
+    import shlex
+    return _PATCH_CAPTURE_FN.replace("@REPO@", shlex.quote(repo)).replace("@BASE@", shlex.quote(base_file))
+
+
+def diff_capture_tail(*extra_scratch: str) -> str:
+    """The end of every scaffold's inner script: the stdout marker, the
+    scaffold scratch dirs removed from the tree (`extra_scratch` = the
+    scaffold's own, ahead of the common ones), then the patch on stdout."""
+    scratch = (*extra_scratch, ".claw", ".opencode", ".sandbox-tmp", ".sandbox-home", ".cache")
+    return ("echo === DIFF ===\n"
+            f"rm -rf {' '.join('/testbed/' + d for d in scratch)}\n"
+            + patch_capture_fn() + "capture_patch\n")
+
+
+PATCH_REPORT_RE = re.compile(r"^isolation: patch base=(recorded|head|none) head_moved=([01]) binary_left_out=(\d+)\s*$", re.M)
+PATCH_BINARY_RE = re.compile(r"^isolation: patch binary (.+)$", re.M)
+PATCH_BINARY_LIST_CAP = 50
+
+
+def parse_patch_report(text: str) -> dict:
+    """Row fields from capture_patch's stderr report; {} when it never ran.
+    The last summary line wins (a wall capture is appended after the session's
+    own output). `patch_base`: recorded = diffed against the prelude's commit,
+    head = no usable record (old behaviour), none = no commit at all.
+    `head_moved`: the session committed, reset or switched branch.
+    `binary_left_out`: the count; `binary_files_dropped` (the M4 rig's field
+    name): the paths, at most PATCH_BINARY_LIST_CAP, only when there are any."""
+    hits = PATCH_REPORT_RE.findall(text or "")
+    if not hits:
+        return {}
+    src, moved, nbin = hits[-1]
+    fields = {"patch_base": src, "head_moved": moved == "1", "binary_left_out": int(nbin)}
+    if int(nbin):
+        fields["binary_files_dropped"] = list(dict.fromkeys(PATCH_BINARY_RE.findall(text)))[:PATCH_BINARY_LIST_CAP]
+    return fields
+
+
 def capture_diff_live(container_name: str, budget_s: int = 60) -> tuple[str | None, str]:
     """Capture-at-wall: read /testbed's diff from a still-running container.
 
     Returns (diff, note); diff is None when the capture itself failed (exec
     error / timeout / vanished container), "" when it ran and the tree is
     clean. Until 2026-10-08 a wall hit was an empty patch *by construction*:
-    the in-script `=== DIFF ===` + `git diff --cached` sits after the scaffold
+    the in-script `=== DIFF ===` + patch capture sits after the scaffold
     (and its 120 s cleanup pass), so the outer SIGKILL at --timeout never
     reached it — complete, model-verified fixes were lost (qwen38 dcp v4
     django-14999 / sympy-17022 finished at T−50…−90 s and died in the cleanup
@@ -878,21 +977,21 @@ def capture_diff_live(container_name: str, budget_s: int = 60) -> tuple[str | No
     tagged `model_timeout: true` in predictions.jsonl so resolved-at-wall
     stays separable.
 
-    Mechanics: a private index (GIT_INDEX_FILE) seeded from HEAD, so a `git`
-    the model is running at that instant neither blocks us (index.lock) nor
-    sees its index change; `add -A` over the tree minus WALL_DIFF_EXCLUDES,
-    then `diff --cached` — the same pathspec the in-script capture gets by
-    `rm -rf`. Bytes are decoded without newline translation (the stdout path
-    runs through a text pipe that folds CRLF). The scaffold is killed only
-    after this returns, so the wall budget is unchanged (+≤60 s of capture,
-    like the session snapshot before it)."""
+    Mechanics: a private index (GIT_INDEX_FILE) seeded from the base commit,
+    so a `git` the model is running at that instant neither blocks us
+    (index.lock) nor sees its index change; then the same `capture_patch` as
+    the in-script capture (same base, same binary filter) over the tree minus
+    WALL_DIFF_EXCLUDES — the pathspec the in-script capture gets by `rm -rf`.
+    Bytes are decoded without newline translation (the stdout path runs
+    through a text pipe that folds CRLF). The note carries capture_patch's
+    `isolation: patch …` lines on their own lines, for parse_patch_report().
+    The scaffold is killed only after this returns, so the wall budget is
+    unchanged (+≤60 s of capture, like the session snapshot before it)."""
     ex = " ".join(f"':(exclude){d}'" for d in WALL_DIFF_EXCLUDES)
     script = (
         "export GIT_INDEX_FILE=/tmp/.wall-index; rm -f \"$GIT_INDEX_FILE\"\n"
-        "g() { git -C /testbed -c safe.directory=/testbed \"$@\"; }\n"
-        "g read-tree HEAD || exit 3\n"
-        f"g add -A -- . {ex} || exit 4\n"
-        f"g diff --cached -- . {ex}\n"
+        + patch_capture_fn()
+        + f"capture_patch {ex}\n"
     )
     try:
         r = subprocess.run(["docker", "exec", container_name, "bash", "-c", script],
@@ -901,11 +1000,12 @@ def capture_diff_live(container_name: str, budget_s: int = 60) -> tuple[str | No
         return None, f"FAILED exec timed out after {budget_s}s"
     except Exception as e:  # noqa: BLE001 — never let forensics take the lane down
         return None, f"FAILED {type(e).__name__}: {e}"
+    err = (r.stderr or b"").decode("utf-8", "replace").strip()
     if r.returncode != 0:
-        err = (r.stderr or b"").decode("utf-8", "replace").strip()[-200:]
-        return None, f"FAILED exec rc={r.returncode}: {err}"
+        return None, f"FAILED exec rc={r.returncode}: {err[-200:]}"
     diff = (r.stdout or b"").decode("utf-8", "replace")
-    return diff, f"ok bytes={len(diff)}"
+    report = "\n".join(ln for ln in err.splitlines() if ln.startswith("isolation: patch "))
+    return diff, f"ok bytes={len(diff)}" + (f"\n{report}" if report else "")
 
 
 def _looks_like_diff(p: str) -> bool:
@@ -965,10 +1065,7 @@ def build_scaffold_invocation(scaffold: str, model: str, served_name: str,
             f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
             f"timeout 120 opencode run --dir /testbed --model {model} "
             f"  --format json --dangerously-skip-permissions <<<\"$CLEANUP_PROMPT\" || true\n"
-            f"echo === DIFF ===\n"
-            f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
-            f"git -C /testbed add -A\n"
-            f"git -C /testbed diff --cached\n"
+            + diff_capture_tail()
         )
         return envs, inner
 
@@ -1007,10 +1104,7 @@ def build_scaffold_invocation(scaffold: str, model: str, served_name: str,
             f"{lc} --model {oc_model} < {PROMPT_FILE} || true\n"
             f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
             f"timeout 120 {lc} --model {oc_model} <<<\"$CLEANUP_PROMPT\" || true\n"
-            f"echo === DIFF ===\n"
-            f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
-            f"git -C /testbed add -A\n"
-            f"git -C /testbed diff --cached\n"
+            + diff_capture_tail()
         )
         return envs, inner
 
@@ -1043,10 +1137,7 @@ def build_scaffold_invocation(scaffold: str, model: str, served_name: str,
             f"/opt/lc-rtk/node_modules/.bin/little-coder -e /opt/rtk-home/.pi/agent/extensions/rtk.ts --model {oc_model} < {PROMPT_FILE} || true\n"
             f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
             f"timeout 120 /opt/lc-rtk/node_modules/.bin/little-coder -e /opt/rtk-home/.pi/agent/extensions/rtk.ts --model {oc_model} <<<\"$CLEANUP_PROMPT\" || true\n"
-            f"echo === DIFF ===\n"
-            f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
-            f"git -C /testbed add -A\n"
-            f"git -C /testbed diff --cached\n"
+            + diff_capture_tail()
         )
         return envs, inner
 
@@ -1073,10 +1164,7 @@ def build_scaffold_invocation(scaffold: str, model: str, served_name: str,
 
             f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
             f"timeout 120 /usr/local/bin/claw --model {oc_model} prompt \"$CLEANUP_PROMPT\" || true\n"
-            f"echo === DIFF ===\n"
-            f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
-            f"git -C /testbed add -A\n"
-            f"git -C /testbed diff --cached\n"
+            + diff_capture_tail()
         )
         return envs, inner
 
@@ -1099,10 +1187,7 @@ def build_scaffold_invocation(scaffold: str, model: str, served_name: str,
             f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
             f"timeout 120 opencode run --dir /testbed --model {model} "
             f"  --format json --dangerously-skip-permissions <<<\"$CLEANUP_PROMPT\" || true\n"
-            f"echo === DIFF ===\n"
-            f"rm -rf /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
-            f"git -C /testbed add -A\n"
-            f"git -C /testbed diff --cached\n"
+            + diff_capture_tail()
         )
         return envs, inner
 
@@ -1185,10 +1270,7 @@ def build_scaffold_invocation(scaffold: str, model: str, served_name: str,
             f"{prime_cmd} < {PROMPT_FILE} || true\n"
             "rm -rf /testbed/.prime /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
             f"timeout 120 {prime_cmd} <<<\"$CLEANUP_PROMPT\" || true\n"
-            "echo === DIFF ===\n"
-            "rm -rf /testbed/.prime /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
-            "git -C /testbed add -A\n"
-            "git -C /testbed diff --cached\n"
+            + diff_capture_tail(".prime")
         )
         return envs, inner
 
@@ -1226,10 +1308,7 @@ def build_scaffold_invocation(scaffold: str, model: str, served_name: str,
             f"dcode -M openai:{served_name} --profile-override '{{\"max_input_tokens\": {int(context_window)}}}' --model-params '{{\"max_tokens\": {OUTPUT_BUDGET}}}' --stdin -q --max-turns 60 -S all --allow-fs-tools all --timeout {max(60, timeout - 100)} < {PROMPT_FILE} || true\n"
             "rm -rf /testbed/.deepagents /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
             f"timeout 120 dcode -M openai:{served_name} --profile-override '{{\"max_input_tokens\": {int(context_window)}}}' --model-params '{{\"max_tokens\": {OUTPUT_BUDGET}}}' --stdin -q --max-turns 8 -S all --allow-fs-tools all --timeout 100 <<<\"$CLEANUP_PROMPT\" || true\n"
-            "echo === DIFF ===\n"
-            "rm -rf /testbed/.deepagents /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
-            "git -C /testbed add -A\n"
-            "git -C /testbed diff --cached\n"
+            + diff_capture_tail(".deepagents")
         )
         return envs, inner
 
@@ -1306,10 +1385,7 @@ def build_scaffold_invocation(scaffold: str, model: str, served_name: str,
             f"{omp_cmd} < {PROMPT_FILE} || true\n"
             "rm -rf /testbed/.omp /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
             f"timeout 120 {omp_cmd} <<<\"$CLEANUP_PROMPT\" || true\n"
-            "echo === DIFF ===\n"
-            "rm -rf /testbed/.omp /testbed/.claw /testbed/.opencode /testbed/.sandbox-tmp /testbed/.sandbox-home /testbed/.cache\n"
-            "git -C /testbed add -A\n"
-            "git -C /testbed diff --cached\n"
+            + diff_capture_tail(".omp")
         )
         return envs, inner
 
@@ -1736,14 +1812,14 @@ def capture_diff(image_tag: str, instance_id: str) -> str:
     """Run a fresh container against the same image to capture a `git diff` is
     not viable — the rollout container is gone (--rm) and held the worktree.
     Instead we capture inside the same `inner` shell script in run_in_container
-    by appending `git add -A && git diff --cached`. This function exists only
+    by appending the shared patch capture (diff_capture_tail). This function exists only
     to keep the v1 schema symmetry; the actual diff capture happens in
     run_in_container's stdout (parsed below)."""
     raise NotImplementedError("diff capture is inlined into run_in_container; see _extract_diff_from_stdout")
 
 
 def _extract_diff_from_stdout(stdout: str) -> str:
-    """The inner shell appends `=== DIFF ===` then `git diff --cached` output.
+    """The inner shell appends `=== DIFF ===` then the patch (diff_capture_tail).
     Strip everything before that marker."""
     marker = "=== DIFF ==="
     idx = stdout.rfind(marker)
@@ -2148,6 +2224,9 @@ def main():
                         patch_source = "stdout-fallback" if diff else "wall-exec-failed"
                 else:
                     diff, patch_source = _extract_diff_from_stdout(stdout), "stdout"
+                # capture_patch's report (issue #50): the in-script one is in the
+                # container's stderr, the wall's was appended to it above
+                patch_report = parse_patch_report(stderr) if patch_source != "wall-exec-failed" else {}
                 (out / "predictions" / f"{iid}.diff").write_text(diff)
                 entry = {
                     "instance_id": iid,
@@ -2160,6 +2239,9 @@ def main():
                     "model_timeout": rc == 124,
                     "patch_source": patch_source,
                     "copy_mask": args.copy_mask,   # absent = off (every row before the mask existed)
+                    # patch_base / head_moved / binary_left_out (/ binary_files_dropped);
+                    # absent = the capture never reported (rows before issue #50, crashes)
+                    **patch_report,
                 }
                 if bind:
                     # absent = image (every row before 2026-12); see check_cell_pin
@@ -2172,6 +2254,10 @@ def main():
 
                 non_empty = "yes" if diff.strip() else "EMPTY"
                 tag = "" if patch_source == "stdout" else f" [{patch_source}]"
+                if patch_report.get("head_moved"):
+                    tag += " [HEAD moved]"
+                if patch_report.get("binary_left_out"):
+                    tag += f" [{patch_report['binary_left_out']} binary left out]"
                 print(f"  done rc={rc} elapsed={elapsed}s diff={non_empty} ({len(diff)}B){tag}", flush=True)
 
                 if diff.strip():
