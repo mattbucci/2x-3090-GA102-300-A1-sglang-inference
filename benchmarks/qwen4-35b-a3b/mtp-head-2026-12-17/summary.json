@@ -1,0 +1,25 @@
+{
+  "issue": 53,
+  "what": "qwen4 preset, MTP draft (3 steps): first head (build as uploaded) vs the release's Dec 7 head swapped in; natural-text prompts, temperature 0, cache flushed per point; texts differ run to run, so arms are pooled, not paired",
+  "arms": {
+    "first_head": {
+      "generated_tokens": 16000,
+      "verify_forwards": 6244,
+      "tokens_per_forward": 2.562,
+      "mean_tok_per_sec": 250.6,
+      "points": 18
+    },
+    "dec7_head": {
+      "generated_tokens": 16000,
+      "verify_forwards": 5565,
+      "tokens_per_forward": 2.875,
+      "mean_tok_per_sec": 282.6,
+      "points": 18
+    }
+  },
+  "gain_pct": {
+    "tokens_per_forward": 12.2,
+    "mean_tok_per_sec": 12.8
+  },
+  "swap_validation": "first head: 29 of 29 dense tensors bitwise equal to the build; packing the first head's experts reproduces weight_scale and weight_packed on 768 of 768 matrices bit for bit"
+}

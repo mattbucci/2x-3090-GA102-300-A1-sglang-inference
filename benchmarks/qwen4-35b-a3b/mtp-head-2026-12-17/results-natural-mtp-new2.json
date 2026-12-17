@@ -1,0 +1,78 @@
+{
+  "model": "qwen4-mtp-new2",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-12-17 05:13:15",
+  "output_tokens": 400,
+  "max_total_num_tokens": 547776,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 909,
+      "ttft_ms": 178.44,
+      "tpot_ms": 3.15,
+      "throughput": 278.69,
+      "tok_per_sec": 317.5,
+      "completion_tokens": 400,
+      "decode_ms": 1256.8,
+      "output_sha1": "561c90577013",
+      "spec_accept_length": 3.125,
+      "spec_verify_ct": 128,
+      "depth_shortfall": true
+    },
+    {
+      "context": 4096,
+      "actual_input_tokens": 4145,
+      "ttft_ms": 449.45,
+      "tpot_ms": 4.37,
+      "throughput": 182.53,
+      "tok_per_sec": 229.1,
+      "completion_tokens": 400,
+      "decode_ms": 1742.0,
+      "output_sha1": "1f128bdec20b",
+      "spec_accept_length": 2.273,
+      "spec_verify_ct": 176
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32083,
+      "ttft_ms": 3090.83,
+      "tpot_ms": 3.64,
+      "throughput": 88.02,
+      "tok_per_sec": 274.5,
+      "completion_tokens": 400,
+      "decode_ms": 1453.6,
+      "output_sha1": "a9d9860067e2",
+      "spec_accept_length": 2.759,
+      "spec_verify_ct": 145
+    },
+    {
+      "context": 131072,
+      "actual_input_tokens": 132604,
+      "ttft_ms": 13708.85,
+      "tpot_ms": 3.85,
+      "throughput": 26.24,
+      "tok_per_sec": 259.6,
+      "completion_tokens": 400,
+      "decode_ms": 1537.3,
+      "output_sha1": "c00e5074d918",
+      "spec_accept_length": 2.667,
+      "spec_verify_ct": 150
+    },
+    {
+      "context": 261616,
+      "actual_input_tokens": 256528,
+      "ttft_ms": 28657.78,
+      "tpot_ms": 3.93,
+      "throughput": 13.23,
+      "tok_per_sec": 254.2,
+      "completion_tokens": 400,
+      "decode_ms": 1569.4,
+      "output_sha1": "251ffe7d5268",
+      "spec_accept_length": 2.685,
+      "spec_verify_ct": 149
+    }
+  ]
+}

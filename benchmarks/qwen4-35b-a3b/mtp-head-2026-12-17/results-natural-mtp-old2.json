@@ -1,0 +1,78 @@
+{
+  "model": "qwen4-mtp-old2",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-12-17 05:10:15",
+  "output_tokens": 400,
+  "max_total_num_tokens": 547776,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 909,
+      "ttft_ms": 169.38,
+      "tpot_ms": 3.71,
+      "throughput": 242.74,
+      "tok_per_sec": 269.9,
+      "completion_tokens": 400,
+      "decode_ms": 1478.5,
+      "output_sha1": "a73ffa17e94f",
+      "spec_accept_length": 2.667,
+      "spec_verify_ct": 150,
+      "depth_shortfall": true
+    },
+    {
+      "context": 4096,
+      "actual_input_tokens": 4145,
+      "ttft_ms": 433.97,
+      "tpot_ms": 4.94,
+      "throughput": 166.35,
+      "tok_per_sec": 202.5,
+      "completion_tokens": 400,
+      "decode_ms": 1970.6,
+      "output_sha1": "365cfd577623",
+      "spec_accept_length": 2.01,
+      "spec_verify_ct": 199
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32083,
+      "ttft_ms": 3090.81,
+      "tpot_ms": 4.06,
+      "throughput": 84.95,
+      "tok_per_sec": 246.6,
+      "completion_tokens": 400,
+      "decode_ms": 1618.1,
+      "output_sha1": "160363ae90e0",
+      "spec_accept_length": 2.469,
+      "spec_verify_ct": 162
+    },
+    {
+      "context": 131072,
+      "actual_input_tokens": 132604,
+      "ttft_ms": 13691.53,
+      "tpot_ms": 4.66,
+      "throughput": 25.72,
+      "tok_per_sec": 214.5,
+      "completion_tokens": 400,
+      "decode_ms": 1860.5,
+      "output_sha1": "fc705c4a6221",
+      "spec_accept_length": 2.198,
+      "spec_verify_ct": 182
+    },
+    {
+      "context": 261616,
+      "actual_input_tokens": 256528,
+      "ttft_ms": 28600.89,
+      "tpot_ms": 4.39,
+      "throughput": 13.18,
+      "tok_per_sec": 228.0,
+      "completion_tokens": 400,
+      "decode_ms": 1750.0,
+      "output_sha1": "8149cab0aba3",
+      "spec_accept_length": 2.395,
+      "spec_verify_ct": 167
+    }
+  ]
+}

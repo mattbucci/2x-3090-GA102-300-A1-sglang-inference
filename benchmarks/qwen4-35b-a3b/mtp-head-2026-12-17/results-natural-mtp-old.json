@@ -1,0 +1,78 @@
+{
+  "model": "qwen4-mtp-old",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "bench_long_context natural-text (chat stream, cache flushed per point)",
+  "prompt_source": "natural",
+  "timestamp": "2026-12-17 05:03:32",
+  "output_tokens": 400,
+  "max_total_num_tokens": 547776,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 909,
+      "ttft_ms": 195.38,
+      "tpot_ms": 4.08,
+      "throughput": 219.19,
+      "tok_per_sec": 244.9,
+      "completion_tokens": 400,
+      "decode_ms": 1629.6,
+      "output_sha1": "d2dc1910f00d",
+      "spec_accept_length": 2.395,
+      "spec_verify_ct": 167,
+      "depth_shortfall": true
+    },
+    {
+      "context": 4096,
+      "actual_input_tokens": 4145,
+      "ttft_ms": 449.69,
+      "tpot_ms": 3.95,
+      "throughput": 197.52,
+      "tok_per_sec": 253.3,
+      "completion_tokens": 400,
+      "decode_ms": 1575.4,
+      "output_sha1": "3347b719b82b",
+      "spec_accept_length": 2.532,
+      "spec_verify_ct": 158
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32083,
+      "ttft_ms": 3082.48,
+      "tpot_ms": 3.96,
+      "throughput": 85.83,
+      "tok_per_sec": 252.8,
+      "completion_tokens": 400,
+      "decode_ms": 1578.1,
+      "output_sha1": "efe202c4a5ed",
+      "spec_accept_length": 2.532,
+      "spec_verify_ct": 158
+    },
+    {
+      "context": 131072,
+      "actual_input_tokens": 132604,
+      "ttft_ms": 13641.66,
+      "tpot_ms": 4.18,
+      "throughput": 26.13,
+      "tok_per_sec": 239.4,
+      "completion_tokens": 400,
+      "decode_ms": 1666.4,
+      "output_sha1": "4a050cccea06",
+      "spec_accept_length": 2.454,
+      "spec_verify_ct": 163
+    },
+    {
+      "context": 261616,
+      "actual_input_tokens": 256528,
+      "ttft_ms": 28490.83,
+      "tpot_ms": 4.43,
+      "throughput": 13.22,
+      "tok_per_sec": 225.9,
+      "completion_tokens": 400,
+      "decode_ms": 1766.4,
+      "output_sha1": "a7b88276e843",
+      "spec_accept_length": 2.367,
+      "spec_verify_ct": 169
+    }
+  ]
+}

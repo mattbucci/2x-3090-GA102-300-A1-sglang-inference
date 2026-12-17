@@ -929,6 +929,14 @@ apply_preset() {
             export TILELANG_DEFAULT_TARGET="${TILELANG_DEFAULT_TARGET:-cuda}"
             export CUDA_HOME="${CUDA_HOME:-/opt/cuda}"
             [[ -x /usr/bin/g++-15 ]] && export CXX="${QWEN4_CXX:-/usr/bin/g++-15}"
+            # The community build was made before Qwen replaced the release's MTP head (e45bb952, Dec 7) and
+            # carries the first one. The -mtp1207 directory is the same build with the Dec 7 head swapped in
+            # (scripts/quantize/swap_qwen4_mtp_head.py; packing reproduced bit for bit on the first head):
+            # 2.56 -> 2.88 tokens per forward and +13 % decode on natural text, pooled over nine depths
+            # (benchmarks/qwen4-35b-a3b/mtp-head-2026-12-17, issue #53). Falls back to the stock build.
+            if [[ -z "${MODEL:-}" && -f "$MODELS_DIR/Qwen4-35B-A3B-W4A16-mtp1207/config.json" ]]; then
+                MODEL="$MODELS_DIR/Qwen4-35B-A3B-W4A16-mtp1207"
+            fi
             MODEL="${MODEL:-$MODELS_DIR/Qwen4-35B-A3B-W4A16}"
             QUANT=""
             DTYPE="${_ENV_DTYPE:-bfloat16}"
