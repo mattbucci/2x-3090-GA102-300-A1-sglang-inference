@@ -84,6 +84,7 @@ Full 300-instance SWE-bench Lite, isolated Docker harness, one attempt per insta
 | `coder-30b-ream` (Samsung SAIL Qwen3-Coder-30B-A3B-REAM-AWQ) | *pending* |
 | `devstral` (Devstral-Small-2-24B-AWQ) | *pending* |
 | `gemma4` (Gemma 4 26B MoE AWQ, thinking) | `omp` **136/300 (45.3 %)** (bind stack, run tag v7; 24 empty, 2 errors; one row rescored after binary stubs in its patch made the scorer revert the source change) |
+| `north-mini` (North-Mini-Code 1.0 AWQ, 256-expert MoE) | `omp` **111/300 (37.0 %)** (bind stack, run tag v9: patch captured against the recorded base commit, binary files left out, copy mask on; 88 empty, 0 errors, 0 infra rows; five sessions committed their work and kept their patch, four of them resolved; median rollout 161 s) |
 | `nemotron3-omni` (Nemotron-3-Nano-Omni AWQ, Mamba2-hybrid) | `omp` **36/300 (12.0 %)** (bind stack, run tag v8, copy mask on; 97 empty, 1 error, 0 infra rows; in 61 of the empty sessions the model never called an edit tool, typically printing a diff as text, and in 36 its edits left no change) |
 
 The harness pick (plain opencode) comes from the `qwen38` five-scaffold bake-off on the same 300 isolated instances — opencode 196 / +DCP 203 / little-coder 193 / +RTK 202 / prime 187, every pair a McNemar tie except prime vs the plugin lanes; dcode quarantined on a server-side Responses-API defect (patch 066) — table and reasoning in the [cycle-close receipt](benchmarks/quality/qwen38-v4-cycle-close-2026-10-22.md) and [`docs/swebench-bakeoff.md`](docs/swebench-bakeoff.md).
