@@ -1,4 +1,6 @@
-"""Invariants of the rollout network isolation (2026-09-19) and its auditor.
+"""Invariants of the rollout isolation (network 2026-09-19, neutral mounts and
+git re-init 2026-09-20, argv-less bridge 2026-10-25, copy mask issue #49) and
+its auditor.
 
 Run: python -m pytest -q tests/test_rollout_isolation.py
 """
@@ -25,6 +27,16 @@ def test_default_network_mode_is_none():
     assert dr.parse_args().network_mode == "none"
 
 
+def _bind_sources(args: list[str]) -> dict[str, str]:
+    """dst -> src of every `--mount type=bind` in a docker argument list."""
+    out = {}
+    for a in args:
+        if a.startswith("type=bind,"):
+            kv = dict(f.split("=", 1) for f in a.split(",") if "=" in f)
+            out[kv["dst"]] = kv["src"]
+    return out
+
+
 def test_network_args_none_has_no_host_network(tmp_path):
     sock = tmp_path / "b.sock"
     args = dr.network_docker_args("none", sock, tmp_path)
@@ -33,25 +45,104 @@ def test_network_args_none_has_no_host_network(tmp_path):
     joined = " ".join(args)
     assert f"dst={dr.BRIDGE_SCRIPT_IN_CONTAINER},readonly" in joined
     assert f"src={sock},dst={dr.BRIDGE_SOCK_IN_CONTAINER}" in joined
-    assert f"src={tmp_path},dst=/sessions" in joined
+    # 2026-09-20: /proc/self/mountinfo shows the host source of every bind
+    # mount, so the sources are files of the neutral staging dir, never the
+    # run dir (the caller's third argument is that staging dir).
+    assert _bind_sources(args) == {
+        "/sessions": str(tmp_path / "sessions"),
+        dr.BRIDGE_SCRIPT_IN_CONTAINER: str(tmp_path / "bridge.py"),
+        dr.BRIDGE_SOCK_IN_CONTAINER: str(sock),
+    }
+    assert f"src={tmp_path},dst=/sessions" not in joined
 
 
 def test_network_args_host_is_explicit(tmp_path):
     args = dr.network_docker_args("host", None, tmp_path)
     assert args[0] == "--network=host"
     assert "/sessions" in " ".join(args)
+    # host mode has no bridge: the session store is its only mount
+    assert _bind_sources(args) == {"/sessions": str(tmp_path / "sessions")}
 
 
-def test_prelude_gates_on_bridge_and_strips_refs():
+def test_staged_mounts_are_neutral_and_cues_are_refused(tmp_path, monkeypatch):
+    iid = "django__django-11133"
+    monkeypatch.setattr(dr, "STAGE_ROOT", tmp_path)
+    stage = dr.stage_instance_mounts("fix the bug", copy_mask=True)
+    assert stage.parent == tmp_path and stage.name.startswith("rs-")
+    assert (stage / "sessions").is_dir() and (stage / "prompt.md").read_text() == "fix the bug"
+    # the staged scripts lose docstrings and comments, and with them the cues
+    for name in ("bridge.py", dr.COPY_MASK_STAGED):
+        src = (stage / name).read_text()
+        assert not dr.CUE_RE.search(src) and '"""' not in src, name
+        assert not any(l.lstrip().startswith("#") for l in src.splitlines()), name
+    cmd = dr.build_run_cmd(container_name=f"roll-{iid}", image_tag="img", inner="true", network_mode="none",
+                           bridge_sock=tmp_path / "b.sock", stage=stage, scaffold_envs=[], copy_mask=True)
+    srcs = _bind_sources(cmd)
+    assert srcs["/sessions"] == str(stage / "sessions")
+    assert srcs[dr.COPY_MASK_SCRIPT_IN_CONTAINER] == str(stage / dr.COPY_MASK_STAGED)
+    assert f"{stage / 'prompt.md'}:{dr.PROMPT_FILE}:ro" in cmd
+    dr.assert_no_harness_cues(cmd, iid)   # the container name may carry the instance, nothing else
+    for bad in (tmp_path / "runs" / iid, tmp_path / "swebench-v3"):
+        leaky = dr.build_run_cmd(container_name="c", image_tag="img", inner="true", network_mode="none",
+                                 bridge_sock=tmp_path / "b.sock", stage=bad, scaffold_envs=[])
+        try:
+            dr.assert_no_harness_cues(leaky, iid)
+        except RuntimeError as e:
+            assert "mount source" in str(e)
+        else:
+            raise AssertionError(f"a mount source under {bad} was accepted")
+    try:
+        dr.assert_no_harness_cues([*cmd[:-1], f"echo {iid}"], iid)
+    except RuntimeError as e:
+        assert "inner script" in str(e)
+    else:
+        raise AssertionError("an inner script naming the instance was accepted")
+
+
+def test_prelude_gates_on_bridge_and_reinits_git():
     pre = dr.isolation_prelude("none")
-    assert f"container {dr.CONTAINER_SERVER_PORT} {dr.BRIDGE_SOCK_IN_CONTAINER}" in pre
+    lines = pre.splitlines()
+    # 2026-10-25: the container half of the bridge starts with NO argv, so
+    # neither the port nor the socket path is readable off `ps` in the sandbox
+    assert f'"$BRIDGE_PY" {dr.BRIDGE_SCRIPT_IN_CONTAINER} &' in lines
+    assert dr.BRIDGE_SOCK_IN_CONTAINER not in pre
+    # the images' base python, not the testbed env's (python 3.5 on old django)
+    assert lines[0].startswith("BRIDGE_PY=") and dr.CONTAINER_PY in lines[0] and "command -v python3" in lines[0]
     assert "BRIDGE CHECK FAILED" in pre and "exit 97" in pre
-    assert "isolation: network=none bridge=127.0.0.1:23334" in pre
-    assert "git -C /testbed tag -d" in pre and "update-ref -d" in pre and "remote remove" in pre
+    assert f"isolation: network=none bridge=127.0.0.1:{dr.CONTAINER_SERVER_PORT}" in pre
+    assert dr.CONTAINER_SERVER_PORT == 23334
+    assert "isolation: mounts=" in pre and "/proc/self/mountinfo" in pre
+    # 2026-09-20: the ref strip became a re-init to one eval@local commit (the
+    # image's HEAD names the benchmark); tags, branches and remotes go with the
+    # old store, and a failed re-init is infra (97), never a model verdict
+    assert "git -C /testbed tag -d" not in pre and "update-ref -d" not in pre
+    assert "git -C /testbed ls-files -z" in pre and "rm -rf /testbed/.git" in pre
+    assert "--pathspec-from-file=/tmp/.tracked.z" in pre
+    assert "-c user.name=eval -c user.email=eval@local commit" in pre
+    assert "GIT REINIT FAILED" in pre and pre.count("exit 97") == 2
+    assert "isolation: git=reinit commits=" in pre
+    assert "dirty_before=$DIRTY0 excluded=$EXCL" in pre and ".git/info/exclude" in pre
     assert 'isolation: refs=' in pre
-    # host mode still strips refs (belt-and-braces) but never starts a bridge
+    # the patch is a diff against the re-init commit, recorded outside /testbed
+    assert f"rev-parse HEAD > {dr.BASE_REV_FILE}" in pre and not dr.BASE_REV_FILE.startswith("/testbed")
+    # order: the bridge gate, then the re-init, then its proof lines
+    assert pre.index("BRIDGE CHECK FAILED") < pre.index("rm -rf /testbed/.git") < pre.index("isolation: git=reinit")
+    # the proof lines the prelude echoes are the ones the auditor parses
+    for rx, probe in ((al.ISO_NET_RE, "isolation: network=none bridge=127.0.0.1:23334"),
+                      (al.ISO_MOUNTS_RE, "isolation: mounts=/var/tmp/rs-x/sessions "),
+                      (al.ISO_GIT_RE, "isolation: git=reinit commits=1 dirty=0 author=eval@local dirty_before=0 excluded=0"),
+                      (al.ISO_REFS_RE, "isolation: refs=1 tags=0")):
+        prefix = probe.split("=", 1)[0] + "="
+        assert prefix in pre and rx.search(probe), prefix
+    # host mode still re-inits (belt-and-braces) but never starts a bridge
     host = dr.isolation_prelude("host")
-    assert "net_bridge" not in host and "update-ref -d" in host
+    assert "net_bridge" not in host and "BRIDGE_PY" not in host and "network=none" not in host
+    assert "rm -rf /testbed/.git" in host and "isolation: git=reinit" in host and pre.endswith(host)
+    # the copy mask (issue #49) is appended after the re-init, and only when asked
+    assert dr.COPY_MASK_SCRIPT_IN_CONTAINER not in pre
+    masked = dr.isolation_prelude("none", copy_names=(("requests",), ("requests",)))
+    assert masked.startswith(pre) and dr.COPY_MASK_SCRIPT_IN_CONTAINER in masked[len(pre):]
+    assert "isolation: copies failed" in masked
 
 
 def test_every_scaffold_has_one_diff_marker_for_the_snapshot():
@@ -96,13 +187,87 @@ def test_leak_classifier():
     assert ev[0]["kind"] == "UPSTREAM"
 
 
+NET_LINE = "isolation: network=none bridge=127.0.0.1:23334\n"
+MOUNTS_LINE = ("isolation: mounts=/var/tmp/rs-iohboxga/sessions /var/tmp/rs-iohboxga/prompt.md "
+               "/var/tmp/rs-iohboxga/bridge.py /bridge-3804730.sock /var/lib/docker/containers/37f8/hostname \n")
+GIT_LINE = "isolation: git=reinit commits=1 dirty=0 author=eval@local dirty_before=0 excluded=0\n"
+REFS_LINE = "isolation: refs=1 tags=0\n"
+ALL_FALSE = {"network_none": False, "refs_stripped": False, "mounts_clean": False, "git_reinit": False}
+ALL_TRUE = dict.fromkeys(ALL_FALSE, True)
+
+
+def _proof(tmp_path, iid: str, stderr: str) -> dict:
+    run = tmp_path / f"proof-{iid}"
+    (run / "logs").mkdir(parents=True, exist_ok=True)
+    (run / "logs" / f"{iid}.log").write_text("# stdout\n=== DIFF ===\n\n# stderr\n" + stderr)
+    return al.isolation_proof(run, iid)
+
+
 def test_isolation_proof_reads_log(tmp_path):
     run = tmp_path / "run"
     (run / "logs").mkdir(parents=True)
     (run / "logs" / "a__b-1.log").write_text(
-        "# stdout\n=== DIFF ===\n\n# stderr\nisolation: network=none bridge=127.0.0.1:23334\nisolation: refs=1 tags=0\n")
+        "# stdout\n=== DIFF ===\n\n# stderr\n" + NET_LINE + MOUNTS_LINE + GIT_LINE + REFS_LINE)
     (run / "logs" / "a__b-2.log").write_text("# stdout\n\n# stderr\nisolation: refs=41 tags=120\n")
-    assert al.isolation_proof(run, "a__b-1") == {"network_none": True, "refs_stripped": True}
-    assert al.isolation_proof(run, "a__b-2") == {"network_none": False, "refs_stripped": False}
+    # the pre-2026-09-20 proof (network + refs only) no longer proves mounts or the re-init
+    (run / "logs" / "a__b-3.log").write_text("# stdout\n\n# stderr\n" + NET_LINE + REFS_LINE)
+    assert al.isolation_proof(run, "a__b-1") == ALL_TRUE
+    assert al.isolation_proof(run, "a__b-2") == ALL_FALSE
+    assert al.isolation_proof(run, "a__b-3") == {**ALL_TRUE, "mounts_clean": False, "git_reinit": False}
+    assert al.isolation_proof(run, "a__b-missing") == ALL_FALSE
     rep = al.audit_run(run, require_isolation=True, gold={})
-    assert rep["ok"] is False and rep["counts"]["iso_network_none"] == 1
+    assert rep["ok"] is False and rep["n_rolled"] == 3
+    c = rep["counts"]
+    assert (c["iso_network_none"], c["iso_refs_stripped"], c["iso_mounts_clean"], c["iso_git_reinit"]) == (2, 2, 1, 1)
+    assert rep["instances"]["a__b-1"]["isolation"] == ALL_TRUE
+
+
+def test_isolation_gate_needs_every_proof_on_every_row(tmp_path):
+    def cell(name: str, stderr: str) -> dict:
+        run = tmp_path / name
+        (run / "logs").mkdir(parents=True)
+        (run / "logs" / "a__b-1.log").write_text("# stdout\n=== DIFF ===\n\n# stderr\n" + stderr)
+        return al.audit_run(run, require_isolation=True, gold={})
+
+    assert cell("full", NET_LINE + MOUNTS_LINE + GIT_LINE + REFS_LINE)["ok"] is True
+    # each of the two newer proofs is load-bearing for the gate on its own
+    assert cell("no-mounts", NET_LINE + GIT_LINE + REFS_LINE)["ok"] is False
+    assert cell("no-git", NET_LINE + MOUNTS_LINE + REFS_LINE)["ok"] is False
+    assert cell("no-net", MOUNTS_LINE + GIT_LINE + REFS_LINE)["ok"] is False
+
+
+def test_mounts_proof_rejects_cues(tmp_path):
+    iid = "django__django-11133"
+    rest = NET_LINE + GIT_LINE + REFS_LINE
+    assert _proof(tmp_path, iid, rest + MOUNTS_LINE) == ALL_TRUE
+    # what mountinfo printed before the staging dir: the run dir, by name
+    for src in (f"/home/u/evals/swebench/runs/q-omp-v3/sessions/{iid}", "/data/SWE_bench/x/prompt.md",
+                f"/var/tmp/{iid}/sessions"):
+        got = _proof(tmp_path, iid, rest + f"isolation: mounts={src} /var/tmp/rs-ab/bridge.py \n")
+        assert got == {**ALL_TRUE, "mounts_clean": False}, src
+
+
+def test_git_reinit_proof(tmp_path):
+    iid = "django__django-11133"
+    rest = NET_LINE + MOUNTS_LINE + REFS_LINE
+
+    def git(line: str, instance: str = iid) -> bool:
+        got = _proof(tmp_path, instance, rest + f"isolation: git=reinit {line}\n")
+        assert {k: v for k, v in got.items() if k != "git_reinit"} == {
+            "network_none": True, "refs_stripped": True, "mounts_clean": True}
+        return got["git_reinit"]
+
+    assert git("commits=1 dirty=0 author=eval@local dirty_before=0 excluded=0")
+    assert not git("commits=2 dirty=0 author=eval@local dirty_before=0 excluded=0")      # history survived
+    assert not git("commits=1 dirty=0 author=setup@swebench.com dirty_before=0 excluded=0")  # the image's cue author
+    assert not git("commits=1 dirty=3 author=eval@local dirty_before=0 excluded=0")      # tracked set drifted
+    # image residue (psf__requests-863 ships an untracked build/): excluded, or still untracked, never lost
+    assert git("commits=1 dirty=0 author=eval@local dirty_before=1 excluded=1")
+    assert git("commits=1 dirty=1 author=eval@local dirty_before=1 excluded=0")
+    assert not git("commits=1 dirty=0 author=eval@local dirty_before=1 excluded=0")
+    # logs older than `dirty_before=` fall back to the per-image baseline file
+    assert al.image_untracked("psf__requests-863") == 1 and al.image_untracked(iid) == 0
+    assert git("commits=1 dirty=1 author=eval@local", "psf__requests-863")
+    assert not git("commits=1 dirty=0 author=eval@local", "psf__requests-863")
+    assert git("commits=1 dirty=0 author=eval@local")
+    assert not git("commits=1 dirty=1 author=eval@local")
