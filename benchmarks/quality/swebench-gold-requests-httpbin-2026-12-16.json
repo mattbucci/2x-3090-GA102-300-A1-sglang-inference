@@ -1,0 +1,34 @@
+{
+  "issue": 51,
+  "scorer": "swebench==4.1.0 via evals/swebench/score_docker.py",
+  "what": "dataset gold patches for the six psf/requests SWE-bench Lite instances, scored twice",
+  "arms": {
+    "local": {
+      "httpbin": "local",
+      "resolved": 6,
+      "of": 6,
+      "per_instance": {
+        "psf__requests-1963": "resolved",
+        "psf__requests-2148": "resolved",
+        "psf__requests-2317": "resolved",
+        "psf__requests-2674": "resolved",
+        "psf__requests-3362": "resolved",
+        "psf__requests-863": "resolved"
+      }
+    },
+    "public": {
+      "httpbin": "public",
+      "resolved": 1,
+      "of": 6,
+      "per_instance": {
+        "psf__requests-3362": "resolved",
+        "psf__requests-1963": "unresolved",
+        "psf__requests-2148": "unresolved",
+        "psf__requests-2317": "unresolved",
+        "psf__requests-2674": "unresolved",
+        "psf__requests-863": "unresolved"
+      }
+    }
+  },
+  "public_failures": "certificate verification against the image's old CA bundle, HTTP 429, changed redirect behaviour of the public service"
+}
