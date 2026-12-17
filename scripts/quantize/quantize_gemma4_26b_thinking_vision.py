@@ -166,7 +166,11 @@ print("\n[2/5] Preparing unfused expert weights...")
 from safetensors import safe_open
 from safetensors.torch import save_file
 
-existing = glob.glob(os.path.expanduser("~/AI/models/gemma4_unfused_*"))
+# UNFUSED_DIR=<dir> pins the unfused copy (created there if absent). Without it the first
+# ~/AI/models/gemma4_unfused_* found is reused, which is only right for the stock 26B base:
+# set it for any other base (a REAM / REAP model), or a stale copy of another model is calibrated.
+_unfused_env = os.environ.get("UNFUSED_DIR")
+existing = [_unfused_env] if _unfused_env else glob.glob(os.path.expanduser("~/AI/models/gemma4_unfused_*"))
 tmp_dir = None
 for d in existing:
     if os.path.exists(os.path.join(d, "model.safetensors.index.json")):
@@ -175,9 +179,13 @@ for d in existing:
         break
 
 if tmp_dir is None:
-    tmp_dir = tempfile.mkdtemp(
-        prefix="gemma4_unfused_", dir=os.path.expanduser("~/AI/models"),
-    )
+    if _unfused_env:
+        os.makedirs(_unfused_env, exist_ok=True)
+        tmp_dir = _unfused_env
+    else:
+        tmp_dir = tempfile.mkdtemp(
+            prefix="gemma4_unfused_", dir=os.path.expanduser("~/AI/models"),
+        )
     print(f"  Creating unfused dir: {tmp_dir}")
     for fname in os.listdir(BF16_MODEL):
         if fname.endswith((".json", ".txt", ".model")) or "token" in fname:
