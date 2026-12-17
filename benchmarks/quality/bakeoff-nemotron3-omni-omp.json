@@ -3,9 +3,9 @@
   "scaffold": "omp",
   "model_path": "sglang/nemotron3-omni",
   "total_predictions": 300,
-  "resolve_rate_pct": 12.0,
-  "resolved": 36,
-  "unresolved": 166,
+  "resolve_rate_pct": 12.3,
+  "resolved": 37,
+  "unresolved": 165,
   "error": 1,
   "empty_patch": 97,
   "incomplete": 0,
@@ -16,5 +16,16 @@
   "scaffold_output_budget": 32768,
   "rollout_network_mode": "none",
   "run_dir": "evals/swebench/runs/nemotron3-omni-omp-v8",
+  "rescored": [
+    {
+      "instances": [
+        "psf__requests-863"
+      ],
+      "from": "unresolved or error",
+      "to": "resolved",
+      "reason": "psf/requests tests call httpbin.org; scored again against the scorer's local httpbin (issue #51)",
+      "receipt": "benchmarks/quality/swebench-requests-rescore-2026-12-16.json"
+    }
+  ],
   "timestamp": "2026-12-16T04:08:47"
 }

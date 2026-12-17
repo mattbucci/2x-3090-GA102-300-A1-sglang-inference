@@ -89,15 +89,15 @@ leak audit at 0 exposed. **Only full-300 cells are compared.** Mechanics and rec
 
 | Preset | resolved/300 (opencode unless `omp`) |
 |--------|:--------:|
-| `qwen38` (Qwen3.8-27B) | **196/300 (65.3 %)** · `omp` **196** (tie, p = 1.0) |
-| `qwopus38` (Qwopus3.8-27B) | `omp` **190/300 (63.3 %)** (tie, p = 0.45) |
+| `qwen38` (Qwen3.8-27B) | **196/300 (65.3 %)** · `omp` **200** (tie, p = 0.60) |
+| `qwopus38` (Qwopus3.8-27B) | `omp` **194/300 (64.7 %)** (tie, p = 0.88) |
 | `qwen36-dense` (Qwen3.6-27B Dense) | **191/300 (63.7 %)** |
-| `flint` (Flint 40B) | **182/300 (60.7 %)** · `omp` **186** · v5 176 (ties) |
-| `qwen36` (Qwen3.6-35B-A3B) | **176/300 (58.7 %)** |
-| `qwen36-ream` (REAM of `qwen36`) | `omp` **176/300 (58.7 %)** |
-| `gemma4` (Gemma 4 26B MoE) | `omp` **136/300 (45.3 %)** |
-| `north-mini` (North-Mini-Code 1.0) | `omp` **111/300 (37.0 %)** |
-| `nemotron3-omni` | `omp` **36/300 (12.0 %)** |
+| `flint` (Flint 40B) | **187/300 (62.3 %)** · `omp` **189** · v5 180 (ties) |
+| `qwen36` (Qwen3.6-35B-A3B) | **180/300 (60.0 %)** |
+| `qwen36-ream` (REAM of `qwen36`) | `omp` **181/300 (60.3 %)** |
+| `gemma4` (Gemma 4 26B MoE) | `omp` **140/300 (46.7 %)** |
+| `north-mini` (North-Mini-Code 1.0) | `omp` **114/300 (38.0 %)** |
+| `nemotron3-omni` | `omp` **37/300 (12.3 %)** |
 
 The lanes tie within noise (McNemar, [detail](docs/swebench-bakeoff.md)); `omp` is the default lane as the cheapest.
 

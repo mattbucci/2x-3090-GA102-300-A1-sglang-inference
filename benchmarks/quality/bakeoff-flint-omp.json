@@ -3,9 +3,9 @@
   "scaffold": "omp",
   "model_path": "sglang/flint",
   "total_predictions": 300,
-  "resolve_rate_pct": 58.7,
-  "resolved": 176,
-  "unresolved": 107,
+  "resolve_rate_pct": 60.0,
+  "resolved": 180,
+  "unresolved": 103,
   "error": 0,
   "empty_patch": 17,
   "incomplete": 0,
@@ -16,5 +16,19 @@
   "scaffold_output_budget": 32768,
   "rollout_network_mode": "none",
   "run_dir": "evals/swebench/runs/flint-omp-v5",
+  "rescored": [
+    {
+      "instances": [
+        "psf__requests-1963",
+        "psf__requests-2317",
+        "psf__requests-2674",
+        "psf__requests-863"
+      ],
+      "from": "unresolved or error",
+      "to": "resolved",
+      "reason": "psf/requests tests call httpbin.org; scored again against the scorer's local httpbin (issue #51)",
+      "receipt": "benchmarks/quality/swebench-requests-rescore-2026-12-16.json"
+    }
+  ],
   "timestamp": "2026-11-11T17:35:45"
 }
