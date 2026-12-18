@@ -706,6 +706,12 @@ print("[10] wrapper whose forward requires pixel_values: text_forward_module -> 
 
 # [11] the command line, end to end (native) ------------------------------------------
 n_cli = check_cli(SRC, src_raw, native)
+# --pack-to: the same 6 samples in one forward each of up to 32 tokens; every MoE layer observed, survivors saved
+_out_pack = os.path.join(_TMP, "cli-packed")
+code, text = run_cli(*add_cli_inputs(SRC), "--save-path", _out_pack, "--save-mode", "reload", "--pack-to", "32")
+assert code == 0 and "packed 6 samples" in text and "stage=saved" in text, (code, text)
+_rep, _ = read_report(_out_pack)
+assert _rep["packed"]["to"] == 32 and 1 < _rep["packed"]["sequences"] < 6, _rep["packed"]
 GROUPED = os.path.join(_TMP, "grouped")
 shutil.copytree(SRC, GROUPED)
 gcfg = json.load(open(os.path.join(GROUPED, "config.json")))

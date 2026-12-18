@@ -1153,6 +1153,12 @@ def main():
                    help="Field name in the dataset for the prompt text. Default = auto-detect.")
     p.add_argument("--num-samples", type=int, default=1024)
     p.add_argument("--max-length", type=int, default=512)
+    p.add_argument("--pack-to", type=int, default=0, metavar="TOKENS",
+                   help="Concatenate the tokenized samples (EOS between them) into sequences of this many "
+                        "tokens and run one forward per sequence instead of one per sample. With CPU "
+                        "offload most of a forward is moving weights to the GPU, so this divides the "
+                        "observation time by about TOKENS / sample length. Same tokens, same routing "
+                        "statistics, except that a sample can attend to the ones before it. 0 = off.")
     p.add_argument("--max-memory-per-gpu", default="20GiB",
                    help="Per-GPU max memory for accelerate device_map (24GB 3090s: ~20GiB; "
                         "32GB R9700s: pass 28GiB)")
@@ -1358,7 +1364,45 @@ def main():
 
         t0 = time.time()
         n_processed = n_failed = 0
-        for i, sample in enumerate(ds):
+        if args.pack_to:
+            # One forward per packed sequence; see --pack-to.
+            eos = tokenizer.eos_token_id
+            stream, n_samples = [], 0
+            for sample in ds:
+                text = sample.get(text_field) or ""
+                if "output" in sample and sample.get("output"):
+                    text = f"{text}\n{sample['output']}"
+                if not isinstance(text, str) or not text.strip():
+                    continue
+                ids = tokenizer(text, max_length=args.max_length, truncation=True).input_ids
+                stream.extend(ids + ([eos] if eos is not None else []))
+                n_samples += 1
+            seqs = [stream[j:j + args.pack_to] for j in range(0, len(stream), args.pack_to)]
+            print(f"  packed {n_samples} samples, {len(stream)} tokens, into {len(seqs)} sequences of "
+                  f"up to {args.pack_to} tokens")
+            for k, seq in enumerate(seqs):
+                ids = torch.tensor([seq], dtype=torch.long, device=device)
+                try:
+                    with torch.no_grad():
+                        fwd(input_ids=ids, use_cache=False)
+                    n_processed += 1
+                except Exception as e:
+                    print(f"  WARN: sequence {k} failed ({type(e).__name__}: {e})")
+                    n_failed += 1
+                    if n_processed == 0 and n_failed >= 2:
+                        raise RuntimeError("the first 2 packed sequences both failed — lower --pack-to "
+                                           "or --max-memory-per-gpu") from e
+                    continue
+                elapsed = time.time() - t0
+                rate = (k + 1) / elapsed
+                print(f"  {k+1}/{len(seqs)} sequences  ({elapsed/60:.1f}min, ETA {(len(seqs)-k-1)/rate/60:.1f}min)",
+                      flush=True)
+            if n_failed:
+                raise RuntimeError(f"{n_failed} of {len(seqs)} packed sequences failed — refusing to prune "
+                                   f"on partial statistics")
+            packed_samples = n_samples
+            ds = seqs  # the summary line below counts sequences
+        for i, sample in enumerate(ds if not args.pack_to else []):
             text = sample.get(text_field) or ""
             # Some datasets pair instruction+output; concatenate if available
             if "output" in sample and sample.get("output"):
@@ -1398,7 +1442,9 @@ def main():
         survivors = tracker.survivors_per_layer(args.keep_experts)
         report["saliency_per_layer"] = {str(L): tracker.saliency[L].tolist() for L in tracker.saliency}
         report["routed_tokens_per_layer"] = {str(L): tracker.routed_tokens[L].tolist() for L in tracker.routed_tokens}
-        report["samples_observed"] = n_processed
+        report["samples_observed"] = packed_samples if args.pack_to else n_processed
+        if args.pack_to:
+            report["packed"] = {"to": args.pack_to, "sequences": n_processed}
         del model, tracker, fwd
         gc.collect()
         if torch.cuda.is_available():
