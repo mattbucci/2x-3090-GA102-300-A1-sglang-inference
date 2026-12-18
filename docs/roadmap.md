@@ -18,7 +18,7 @@ Detailed matrix + rebuild paths in the [MoE coverage matrix](../README.md#moe-co
 3. **`Qwen3.6-VL-30B-A3B`** native + REAM + in-house REAP — rebuild VL trio with vision tensors retained (current REAP-26B is atbender pre-pruned, vision-broken). ⚠ pre-flight: smoke a community AWQ first — sglang ships the `Qwen3VLMoeForConditionalGeneration` EntryClass natively now, but this loader has a history of silent breakage; verify before sinking calibration time.
 4. **`Qwen3-30B-Instruct-2507`** native + REAP — REAM exists (`qwen3-ream`, fastest preset at 107 tok/s); complete the trio.
 5. **`Qwen3.5-28B-A3B`** native + REAM — older DeltaNet+VL gen; only Cerebras REAP currently ships.
-6. **`Nemotron-3-Nano-Omni`** REAP + REAM — native AWQ now ships (6/6 caps, 256K-verified); `run_reap.py` now handles the Mamba2-hybrid layout (only the 23 MLP/MoE layers prune; validated on CPU only); the real prune is owed, and the REAM merge is not ported to Nemotron-H.
+6. **`Nemotron-3-Nano-Omni`** REAP + REAM — native AWQ now ships (6/6 caps, 256K-verified); **REAP run, not calibrated.** The 128 → 96 prune (`run_reap.py --pack-to 1024`, 64 min) raises held-out perplexity 3.0 to 7.3 % before any INT4 loss (worst on general chat; the REAP pass saw code only) and loses MMLU answer-letter accuracy 164 → 150 of 228 (25 lost, 11 gained, p = 0.03) against the BF16 base on the same instrument (`scripts/eval/lm_teacher_forced_compare.py`). The native AWQ already serves 262K, so the prune would buy only weight size. Receipt: `benchmarks/quality/nemotron-reap96-2026-12-18.json`. The REAM merge is not ported to Nemotron-H.
 
 ## Pipeline commands
 
@@ -48,7 +48,7 @@ python scripts/eval/check_awq_scales.py <awq_dst> --base <bf16_base_dir>        
 3. **`Qwen3.6-VL-30B-A3B-AWQ`** (native) + **`-REAM-AWQ`** + **in-house `-REAP-AWQ`** — multimodal A3B base. Current REAP (`Qwen3.6-VL-REAP-26B-A3B-AWQ`) was calibrated on atbender's pre-pruned BF16 which stripped the vision tower → vision broken. Need all three flavors from the upstream BF16 with vision tensors retained.
 4. **`Qwen3-30B-Instruct-2507-AWQ`** (native) + **`-REAP-AWQ`** — text generalist. REAM exists (69 tok/s @255K); native + REAP complete the trio.
 5. **`Qwen3.5-28B-A3B-AWQ`** (native, DeltaNet+VL) + **`-REAM-AWQ`** — older-gen hybrid. Only the Cerebras REAP currently ships.
-6. **`Nemotron-3-Nano-Omni-30B-A3B-REAP-AWQ`** + **`-REAM-AWQ`** — native AWQ ships (serves 6/6, 256K-verified); `run_reap.py` handles the Nemotron-H layout (only the 23 MLP/MoE layers are pruneable); the REAM merge is not ported to it.
+6. **`Nemotron-3-Nano-Omni-30B-A3B-REAP-AWQ`** + **`-REAM-AWQ`** — native AWQ ships (serves 6/6, 256K-verified); the REAP prune ran and was not calibrated (see the coverage-gap list above); the REAM merge is not ported to it.
 
 Each new ship is a 12-20 h CPU GPTQ calibration + CT→AWQ conversion + multimodal validation. Sequential under Rule 1 (no concurrent calibration + serving).
 

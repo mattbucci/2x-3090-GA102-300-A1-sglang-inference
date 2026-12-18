@@ -1,0 +1,48 @@
+{
+  "issue": 19,
+  "what": "Nemotron-3-Nano-Omni-30B-A3B-Reasoning BF16, REAP prune 128 -> 96 experts in each of the 23 MoE layers (run_reap.py, 1024 evol-codealpaca samples x 512 tokens packed into 417 sequences of 1024 tokens with --pack-to, 64 min at 17 GiB per card). Then base vs pruned on the same teacher-forced instrument in transformers, language model only (lm_compare.py): NLL per token over 24,528 held-out tokens per domain in 512-token forwards, and MMLU answer-letter accuracy (4 questions per subject, 228).",
+  "verdict": "not calibrated, not shipped: the prune raises held-out NLL in every domain (perplexity +3.0 to +7.3 %, worst on general chat, which the code-only REAP pass never saw) and loses 25 MMLU questions while gaining 11 (164 -> 150 of 228, paired sign test p = 0.03), before any INT4 loss. The shipped 128-expert AWQ already serves the full 262K window, so the prune would buy only weight size; the Gemma 4 REAM run the same week showed expert count does not set the decode rate on this stack.",
+  "nll_per_token": {
+    "code": {
+      "base": 1.5018,
+      "reap96": 1.5459,
+      "delta": 0.0441,
+      "perplexity_ratio": 1.0451
+    },
+    "math": {
+      "base": 0.9445,
+      "reap96": 0.9738,
+      "delta": 0.0293,
+      "perplexity_ratio": 1.0297
+    },
+    "chat": {
+      "base": 1.176,
+      "reap96": 1.2462,
+      "delta": 0.0702,
+      "perplexity_ratio": 1.0727
+    }
+  },
+  "nll_domains": {
+    "code": "evol-codealpaca rows 4096+ (the REAP pass saw rows 0-1023)",
+    "math": "NuminaMath-CoT problems + solutions",
+    "chat": "ShareGPT conversations"
+  },
+  "mmlu_letter": {
+    "base": "164/228",
+    "reap96": "150/228",
+    "lost": 25,
+    "gained": 11,
+    "same_answer": 179,
+    "sign_test_p": 0.0288
+  },
+  "prune": {
+    "samples_observed": 1024,
+    "packed": {
+      "to": 1024,
+      "sequences": 417
+    },
+    "kept_experts_per_layer": 96,
+    "original_num_experts": 128
+  },
+  "instrument_notes": "transformers' torch fallback for Mamba2 (no mamba_ssm in the quant env); its scratch grows with tokens per forward and pads rows to 128-token chunks, so forwards were capped at 512 padded tokens; both arms ran the identical script and placement caps."
+}
