@@ -16,7 +16,7 @@ import audit_leakage as al  # noqa: E402
 import audit_predictions as ap  # noqa: E402
 import docker_rollout as dr  # noqa: E402
 
-SCAFFOLDS = ["opencode", "opencode-dcp", "little-coder", "little-coder-rtk", "prime", "dcode"]
+SCAFFOLDS = ["opencode", "opencode-dcp", "little-coder", "little-coder-rtk", "prime", "dcode", "omp"]
 
 
 def test_default_network_mode_is_none():
