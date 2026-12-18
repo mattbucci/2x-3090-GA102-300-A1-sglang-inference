@@ -1,0 +1,83 @@
+{
+  "issue": 19,
+  "what": "Gemma 4 26B MoE, REAM merge 128 -> 96 experts (REAM 84a3030 + ream-patches/002, 1024 calibration rows c4+math+code, merging logits+weights), then INT4. Same gate, same day, same server build for every served arm.",
+  "verdict": "not shipped: MMLU 37/57 against 51/57 for the shipped 128-expert build on the same instrument, thinking twice as long, and no decode gain (the expert count does not set the decode rate here); the only gain is 4 GB of weights",
+  "arms": {
+    "shipped gemma4 (128 experts, QAT data-free pack)": {
+      "mmlu": "51/57",
+      "humaneval": "38/40",
+      "needle": 1.0,
+      "thinking_avg_tokens": 375.6,
+      "thinking_truncation_rate": 0.0,
+      "caps": "not rerun",
+      "tok_per_sec": {
+        "1024": 223.7,
+        "32768": 200.0,
+        "131072": 152.4,
+        "261916": 115.7
+      }
+    },
+    "REAM-96, GPTQ W4A16 thinking_vision_video_audio (512 rows, all experts)": {
+      "mmlu": "37/57",
+      "humaneval": "39/40",
+      "needle": 1.0,
+      "thinking_avg_tokens": 832.0,
+      "thinking_truncation_rate": 0.2,
+      "caps": "5/5",
+      "tok_per_sec": {
+        "1024": 224.2,
+        "32768": 200.0,
+        "131072": 152.4,
+        "261916": 115.9
+      }
+    },
+    "REAM-96, data-free INT4 pack": {
+      "mmlu": "13/57",
+      "humaneval": "28/40",
+      "needle": 0.13333333333333333,
+      "thinking_avg_tokens": 1605.6,
+      "thinking_truncation_rate": 0.6,
+      "caps": "4/5 (video fails)",
+      "tok_per_sec": {
+        "1024": 224.2,
+        "32768": 200.4,
+        "131072": 152.4,
+        "261916": 115.9
+      }
+    }
+  },
+  "transformers_16_question_thinking_check": {
+    "bf16": {
+      "ok": 15,
+      "n": 16,
+      "truncated": 1
+    },
+    "fake_rtn_int4_g32": {
+      "ok": 15,
+      "n": 16,
+      "truncated": 1
+    }
+  },
+  "served_16_question_check_768_tokens": {
+    "ream96-rtn": {
+      "ok": 0,
+      "n": 16,
+      "loops": 4,
+      "truncated": 16
+    },
+    "base-qat-rtn": {
+      "ok": 8,
+      "n": 16,
+      "loops": 0,
+      "truncated": 8
+    }
+  },
+  "costs": {
+    "merge": "53 min on one GPU, about 39 GB of swap at the peak on a 62 GB host",
+    "gptq": "15.5 h CPU (40 min of it paused)",
+    "sizes_gb": {
+      "REAM-96 BF16": 38,
+      "INT4": 13
+    }
+  }
+}
