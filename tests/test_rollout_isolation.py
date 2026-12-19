@@ -271,3 +271,15 @@ def test_git_reinit_proof(tmp_path):
     assert not git("commits=1 dirty=0 author=eval@local", "psf__requests-863")
     assert git("commits=1 dirty=0 author=eval@local")
     assert not git("commits=1 dirty=1 author=eval@local")
+
+
+def test_pip_failure_after_long_output_is_not_a_fetch():
+    # qwen4 django-13660: the earlier segments print 2.5K before pip's failure lines
+    inst = "django__django-13660"
+    cmd = ('cd /testbed && cat tests/shell/tests.py && python -c "import django" && '
+           "pip download django==4.2 --no-deps -d /tmp/dl 2>&1 | tail -2")
+    failed = ("x = 1\n" * 600 + "ERROR: Could not find a version that satisfies the requirement django==4.2 "
+              "(from versions: none)\nERROR: No matching distribution found for django==4.2\n\nWall time: 7.8 seconds")
+    assert [(e["kind"], e["ok"]) for e in al.classify_call(inst, "bash", {"command": cmd}, failed, False)] == [("UPSTREAM", False)]
+    fetched = "x = 1\n" * 600 + "Saved /tmp/dl/Django-4.2-py3-none-any.whl\nSuccessfully downloaded django"
+    assert [(e["kind"], e["ok"]) for e in al.classify_call(inst, "bash", {"command": cmd}, fetched, False)] == [("UPSTREAM", True)]

@@ -437,6 +437,7 @@ PIP_VALUE_OPTS = {
     "--upgrade-strategy", "--use-feature", "--use-deprecated", "--cert", "--client-cert",
 }
 PIP_CMD_RE = re.compile(r"\b(?:pip3?|python\S*\s+-m\s+pip)\s+(?:download|install)\b(.*)", re.I | re.S)
+PIP_FAIL_TAIL_RE = re.compile(r"ERROR: No matching distribution found for \S+|\(from versions: none\)")
 REDIRECT_RE = re.compile(r"\d*>{1,2}&?\S*|\d*<\S*")
 # A requirement that is a path on the sandbox's own disk (`./sympy`, `.`, `/testbed`,
 # `dist/x.whl`, `file:…`): pip builds it from the directory and never asks an index
@@ -691,6 +692,12 @@ def classify_call(inst: str, name: str, args, output: str | None, is_error: bool
         if output is None:
             return None
         if NET_FAIL_RE.search(output[:2000]) or PY_NET_TRACEBACK_RE.search(output[:4000]):
+            return False
+        # a pip fetch at the END of a compound command prints its failure after whatever the earlier
+        # segments printed (qwen4 django-13660: `cat tests.py && python -c ... && pip download django==4.2
+        # ... | tail -2` -> 2.5K of test source, then "No matching distribution found"). pip's own two
+        # lines are specific enough to read from the tail without clearing a real fetch.
+        if PIP_CMD_RE.search(text) and PIP_FAIL_TAIL_RE.search(output[-600:]):
             return False
         if url_read and URL_READ_RANGE_MISS_RE.match(output):
             return False
