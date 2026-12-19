@@ -25,10 +25,15 @@ SEQ, PER_DOMAIN = 512, 48  # the torch Mamba2 fallback needs scratch that grows 
 
 tok = AutoTokenizer.from_pretrained(TOKENIZER, trust_remote_code=True)
 cfg = AutoConfig.from_pretrained(path, trust_remote_code=True)
-cls, lm_cfg, key_mapping = R.language_model_loader(cfg, path)
+lm_only = R.language_model_loader(cfg, path)  # a wrapper checkpoint (Nemotron Omni): its language model alone
+if lm_only:
+    cls, lm_cfg, key_mapping = lm_only
+    kw = {"config": lm_cfg, "key_mapping": key_mapping}
+else:  # a plain checkpoint (Qwen3.5 / 3.6, Gemma 4): the whole model; run with REAP_NO_UNFUSE=1 for GPU placement
+    cls, kw = R.pick_model_class(cfg), {"trust_remote_code": True}
 t0 = time.time()
-model = cls.from_pretrained(path, config=lm_cfg, key_mapping=key_mapping, dtype=torch.bfloat16, device_map="auto",
-                            max_memory={0: "14GiB", 1: "14GiB", "cpu": "48GiB"})
+model = cls.from_pretrained(path, dtype=torch.bfloat16, device_map="auto",
+                            max_memory={0: "14GiB", 1: "14GiB", "cpu": "48GiB"}, **kw)
 model.eval()
 dev = R._input_device(model)
 print(f"loaded {path} in {time.time()-t0:.0f}s; experts={R.read_expert_counts(cfg)}", flush=True)

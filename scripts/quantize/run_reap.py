@@ -143,7 +143,10 @@ def resolve_patch_dir(repo_dir=_REPO_DIR):
     return None
 
 
-_PATCH_DIR = resolve_patch_dir()
+# REAP_NO_UNFUSE=1 leaves the Qwen expert stacks fused (the fused-stack observer handles them). Needed with GPU
+# placement: the unfuse bridge re-fuses on every state_dict() call, on the weights' own device, and accelerate's
+# dispatch calls state_dict() -- a second copy of every expert on a card already filled to its cap.
+_PATCH_DIR = None if os.environ.get("REAP_NO_UNFUSE") == "1" else resolve_patch_dir()
 if _PATCH_DIR is not None:
     sys.path.insert(0, _PATCH_DIR)
     # Qwen3Moe (Coder-30B etc.) — ships unfused per-expert weights on disk.
@@ -159,6 +162,22 @@ if _PATCH_DIR is not None:
         print("[run_reap] Qwen3_5MoeExperts → unfused per-expert ModuleList (fused-ckpt bridged)")
     except ImportError as e:
         print(f"[run_reap] note: qwen3_5moe unfuse patch not applied: {e}")
+    # transformers pre-sizes the GPU allocator from the checkpoint's key names (a speed-up only). With the
+    # unfuse bridge the model holds per-expert modules where the checkpoint has fused stacks, so that lookup
+    # raises on the first fused key and the load dies before reading a tensor: skip the warm-up then.
+    try:
+        import transformers.modeling_utils as _mu
+        _warmup = _mu.caching_allocator_warmup
+
+        def _warmup_or_skip(*a, **k):
+            try:
+                return _warmup(*a, **k)
+            except AttributeError as e:
+                print(f"[run_reap] allocator warm-up skipped ({str(e)[:90]})")
+
+        _mu.caching_allocator_warmup = _warmup_or_skip
+    except (ImportError, AttributeError):
+        pass
 else:
     print(f"[run_reap] note: no unfuse helper found under {_HELPER_DIRS} — Qwen experts stay fused stacks and "
           f"go through the fused-stack observer, not the shipped per-expert path (Gemma 4 / Nemotron-H need no helper)")
