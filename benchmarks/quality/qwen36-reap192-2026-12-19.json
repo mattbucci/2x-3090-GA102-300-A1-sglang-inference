@@ -1,0 +1,44 @@
+{
+  "issue": 19,
+  "what": "Qwen3.6-35B-A3B BF16: REAP prune 256 -> 192 experts in all 40 MoE layers (run_reap.py, REAP_NO_UNFUSE=1, 1024 evol-codealpaca samples packed into 210 sequences of 2048 tokens, 27 min at 18 GiB per card), then scripts/eval/lm_teacher_forced_compare.py on three BF16 checkpoints, same script and placement.",
+  "verdict": "not calibrated: REAP-192 loses 35 MMLU questions and gains 12 against the base (171 vs 194 of 228, sign test p = 0.001); the REAM merge at the same expert count, which already ships and ties the native on SWE-bench (181 vs 180 of 300), loses 23 and gains 11 (182, p = 0.06). A REAP build would cost a full calibration to land behind the build we already have.",
+  "arms": {
+    "base (256 experts)": {
+      "nll_per_token": {
+        "code": 1.5432,
+        "math": 0.80643,
+        "chat": 1.04169
+      },
+      "mmlu_letter": "194/228"
+    },
+    "REAP-192 (this run)": {
+      "nll_per_token": {
+        "code": 1.49107,
+        "math": 0.81334,
+        "chat": 1.05843
+      },
+      "mmlu_letter": "171/228"
+    },
+    "REAM-192 (the BF16 behind the shipped qwen36-ream)": {
+      "nll_per_token": {
+        "code": 1.36103,
+        "math": 0.82024,
+        "chat": 1.00461
+      },
+      "mmlu_letter": "182/228"
+    }
+  },
+  "mmlu_paired_vs_base": {
+    "reap": {
+      "lost": 35,
+      "gained": 12,
+      "p": 0.0011
+    },
+    "ream": {
+      "lost": 23,
+      "gained": 11,
+      "p": 0.0576
+    }
+  },
+  "open_question": "Both compressed checkpoints score a LOWER NLL than the base on held-out code (1.491 and 1.361 vs 1.543), and REAM on chat too. Not explained; the NLL columns are not used for the verdict. Note also that REAM's 12-question MMLU loss coexists with a SWE-bench tie, so this MMLU instrument overstates agentic damage."
+}
