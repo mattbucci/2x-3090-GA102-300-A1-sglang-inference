@@ -1,0 +1,40 @@
+{
+  "issue": 54,
+  "cell": "qwen4-omp-v9",
+  "resolved": 211,
+  "of": 300,
+  "empty_patch": 2,
+  "scorer_errors": 0,
+  "wall_endings": 6,
+  "rollout_seconds": {
+    "median": 220.1,
+    "mean": 336,
+    "total_hours": 28.0
+  },
+  "paired_vs": {
+    "qwen38-omp-v6": {
+      "other": 200,
+      "only_qwen4": 26,
+      "only_other": 15,
+      "p": 0.1173
+    },
+    "qwopus38-omp-v4": {
+      "other": 194,
+      "only_qwen4": 31,
+      "only_other": 14,
+      "p": 0.0161
+    }
+  },
+  "pairing_note": "other cells' verdicts include their local-httpbin rescore of the requests rows (issue #51)",
+  "leak_audit": {
+    "exposed": 0,
+    "attempted_network": "260 of 300 sessions (87 %), all blocked",
+    "isolation": "network none, refs stripped, mounts clean, git re-init on 300/300",
+    "classifier_fixes": [
+      "72ad628e",
+      "da6f5ed9",
+      "b5140900"
+    ]
+  },
+  "served": "qwen4 preset as shipped: community W4A16 INT4, Dec 7 MTP head draft, 262K window, bare serve from ~/sglang-qwen4"
+}

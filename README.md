@@ -22,7 +22,7 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 
 - **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 186 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 136 (195 with its default draft), `gemma4-31b` 45 (**97** with its default draft), `qwen4` 155 (**222**), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
 - **Cold prefill at 131K:** `qwen4` 12.4 s, `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
-- **SWE-bench Lite:** `qwen38` 65.3 %, `qwopus38` 63.3 %, `flint` 60.7 %; scaffolds tie within noise.
+- **SWE-bench Lite:** `qwen4` 70.3 %, `qwen38` 66.7 %, `qwopus38` 64.7 %; scaffolds tie.
 
 ### Single-user decode across the fleet
 
@@ -89,10 +89,11 @@ leak audit at 0 exposed. **Only full-300 cells are compared.** Mechanics and rec
 
 | Preset | resolved/300 (opencode unless `omp`) |
 |--------|:--------:|
-| `qwen38` (Qwen3.8-27B) | **196/300 (65.3 %)** · `omp` **200** (tie, p = 0.60) |
+| `qwen4` (Qwen4-35B-A3B) | `omp` **211/300 (70.3 %)** |
+| `qwen38` (Qwen3.8-27B) | **196/300 (65.3 %)** · `omp` **200** (tie) |
 | `qwopus38` (Qwopus3.8-27B) | `omp` **194/300 (64.7 %)** (tie, p = 0.88) |
 | `qwen36-dense` (Qwen3.6-27B Dense) | **191/300 (63.7 %)** |
-| `flint` (Flint 40B) | **187/300 (62.3 %)** · `omp` **189** · v5 180 (ties) |
+| `flint` (Flint 40B) | **187/300 (62.3 %)** · `omp` **189** (ties) |
 | `qwen36` (Qwen3.6-35B-A3B) | **180/300 (60.0 %)** |
 | `qwen36-ream` (REAM of `qwen36`) | `omp` **181/300 (60.3 %)** |
 | `gemma4` (Gemma 4 26B MoE) | `omp` **140/300 (46.7 %)** |
