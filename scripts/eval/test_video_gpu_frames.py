@@ -66,6 +66,8 @@ def main() -> int:
         stub._processor = None
         try:
             t = cls[0]._video_decoder_to_tensor(stub, vdw)
+            if isinstance(t, tuple):  # v1.0.1 returns (frames, VideoMetadata)
+                t = t[0]
             good = isinstance(t, torch.Tensor) and t.device.type == "cpu" and t.shape[1] == 3
             print(f"gemma4 _video_decoder_to_tensor -> {t.device} {tuple(t.shape)} {'PASS' if good else 'FAIL'}")
             ok &= good
