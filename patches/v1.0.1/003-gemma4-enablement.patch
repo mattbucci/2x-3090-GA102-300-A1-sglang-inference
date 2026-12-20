@@ -67,10 +67,22 @@ index a0b4113a9819f36ac3679b0db968a91b55b34e62..3a9874bb8e2644e88d12efbdb9dacfef
      pass
  
 diff --git a/python/sglang/srt/models/gemma4_causal.py b/python/sglang/srt/models/gemma4_causal.py
-index fecda1cc8adf2accda954fdb31156960b79885f6..632b5f6c85896248857a965718d81e2d91e6bf96 100644
+index fecda1cc8adf2accda954fdb31156960b79885f6..ca7f2b7cbdb30c40764f4e82ef4c88110338a868 100644
 --- a/python/sglang/srt/models/gemma4_causal.py
 +++ b/python/sglang/srt/models/gemma4_causal.py
-@@ -644,11 +644,37 @@ class Gemma4DecoderLayer(nn.Module):
+@@ -232,6 +232,11 @@ class Gemma4Router(nn.Module):
+             persistent=False,
+         )
+         # Project to expert logits; replicated across TP for consistent routing
++        # [3090 023] v1.0.1 builds the router projection through the quant config. Our native-AWQ
++        # ships keep router.proj in bf16 without naming it in modules_to_not_convert (no earlier
++        # SGLang quantized it), so a quantized layer here loads nothing and routes on NaN.
++        if quant_config is not None and str(quant_config.get_name()).startswith("awq"):
++            quant_config = None
+         self.proj = ReplicatedLinear(
+             self.hidden_size,
+             config.num_experts,
+@@ -644,11 +649,37 @@ class Gemma4DecoderLayer(nn.Module):
              2 if use_double_wide_mlp else 1
          )
  

@@ -65,7 +65,10 @@ from sglang.srt.models.qwen3_moe import (
     Qwen3MoeModel,
     Qwen3MoeSparseMoeBlock,
 )
-from sglang.srt.models.utils import apply_qk_norm
+try:  # SGLang v1.0.1 moved the QK-norm helpers out of models.utils
+    from sglang.srt.layers.qk_norm import apply_qk_norm
+except ImportError:  # v1.0.0 and the side trees
+    from sglang.srt.models.utils import apply_qk_norm
 from sglang.srt.runtime_context import get_exec, get_parallel
 from sglang.srt.utils import LazyValue
 from torch import nn

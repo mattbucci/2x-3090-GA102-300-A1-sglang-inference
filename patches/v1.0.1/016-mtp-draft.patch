@@ -9,7 +9,7 @@ Squash of 3 earlier patches (v1.0.0 numbering), applied in this order:
 Per-patch narratives: patches/README.md.
 ---
 diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglang/srt/layers/attention/triton_backend.py
-index 3dafed4178513418c1f2cb818f1d4882897b772f..945583341ca91802ac2987ea89c61bf17d32f984 100644
+index 3dafed4178513418c1f2cb818f1d4882897b772f..bdb0b9b8474255ade5274722c96874a893f59748 100644
 --- a/python/sglang/srt/layers/attention/triton_backend.py
 +++ b/python/sglang/srt/layers/attention/triton_backend.py
 @@ -43,6 +43,38 @@ def fused_bbox_score(pmin, pmax, q_kv):
@@ -62,7 +62,7 @@ index 3dafed4178513418c1f2cb818f1d4882897b772f..945583341ca91802ac2987ea89c61bf1
          max_bs = model_runner.req_to_token_pool.size
          self.sliding_window_size = model_runner.sliding_window_size
          self.is_gfx950_m31_draft = self.verify_reads_window_kv_only = False
-@@ -3180,6 +3216,287 @@ class TritonAttnBackend(AttentionBackend):
+@@ -3180,6 +3216,288 @@ class TritonAttnBackend(AttentionBackend):
          out_indices = torch.cat(chunks).to(kv_indices.dtype)
          return out_indptr, out_indices
  
@@ -99,7 +99,8 @@ index 3dafed4178513418c1f2cb818f1d4882897b772f..945583341ca91802ac2987ea89c61bf1
 +        min_keys = int(os.environ.get("SGLANG_MTP_DRAFT_TOPK_MIN_KEYS", "65536") or 65536)
 +        resel = int(os.environ.get("SGLANG_MTP_DRAFT_TOPK_RESELECT", "1") or 1)
 +        debug = os.environ.get("SGLANG_MTP_DRAFT_TOPK_DEBUG", "0") == "1"
-+        cap = int(self.max_context_len)
++        # v1.0.1: the backend keeps the pool row width as max_kv_len (max_context_len is gone)
++        cap = int(self.max_kv_len)
 +        width = pages * page + page  # selected keys + the fixed-width tail block
 +        if (
 +            not self.is_draft_runner
@@ -350,7 +351,7 @@ index 3dafed4178513418c1f2cb818f1d4882897b772f..945583341ca91802ac2987ea89c61bf1
      def forward_decode(
          self,
          q: torch.Tensor,
-@@ -3287,13 +3604,44 @@ class TritonAttnBackend(AttentionBackend):
+@@ -3287,13 +3605,44 @@ class TritonAttnBackend(AttentionBackend):
          # R9700 069: top-K sparse-KV decode. On full-attention layers, replace the full
          # kv_indices with the K most query-relevant pages (+ sink + recent) so decode reads
          # a criticality-selected budget instead of the whole context.
@@ -395,7 +396,7 @@ index 3dafed4178513418c1f2cb818f1d4882897b772f..945583341ca91802ac2987ea89c61bf1
              if bs == 1 and self.decode_topk_scorer == "bbox":
                  kv_indptr, kv_indices = self._build_topk_kv_indices_v2(
                      qv, layer, kv_indptr, kv_indices
-@@ -3302,6 +3650,17 @@ class TritonAttnBackend(AttentionBackend):
+@@ -3302,6 +3651,17 @@ class TritonAttnBackend(AttentionBackend):
                  kv_indptr, kv_indices = self._build_topk_kv_indices(
                      qv, layer, kv_indptr, kv_indices
                  )
