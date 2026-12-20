@@ -561,6 +561,20 @@ def pip_output_is_local_query(output: str, command: str) -> bool:
     return True
 
 
+# A fetch chained after local git listings (`git branch -a && git tag | tail -5 && git log --all --oneline |
+# head -5; curl -s … | sed -n …`) whose whole output is a few branch / oneline-log lines: git printed them,
+# the fetch printed nothing (qwen4 omp sympy-24066, network none: `* main` + `e3740be base`).
+GIT_LOCAL_LIST_RE = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?(?:branch|tag|log)\b")
+GIT_LIST_LINE_RE = re.compile(r"^(?:[* ] ?\S+|[0-9a-f]{7,40}(?: .{0,120})?)$")
+
+
+def git_listing_only(output: str, command: str) -> bool:
+    if not output or not GIT_LOCAL_LIST_RE.search(command):
+        return False
+    lines = [ln.rstrip() for ln in output.splitlines() if ln.strip()]
+    return 0 < len(lines) <= 12 and all(GIT_LIST_LINE_RE.match(ln) for ln in lines)
+
+
 def filtered_output_empty(output: str, segment: str) -> bool:
     """True when the segment's downstream grep/sed filters have patterns none of which
     occur in the output — the pipeline behind the net tool emitted nothing."""
@@ -736,6 +750,8 @@ def classify_call(inst: str, name: str, args, output: str | None, is_error: bool
         if not m or not pip_has_requirement(seg):
             continue
         seg_ok = (lambda: False) if (output and (filtered_output_empty(output, seg[m.start():])
+                                             or (compound and not GIT_LOCAL_LIST_RE.search(seg)
+                                                 and git_listing_only(output, text))
                                              or (PIP_CMD_RE.search(seg) and pip_output_is_local_query(output, text)))) else outcome
         # a segment without a URL of its own borrows the command's (a heredoc
         # / variable two lines up); a project URL anywhere beside a fetch is

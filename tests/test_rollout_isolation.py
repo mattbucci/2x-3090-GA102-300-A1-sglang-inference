@@ -293,3 +293,13 @@ def test_exit_label_with_leading_dashes_is_not_fetched_content():
     assert [(e["kind"], e["ok"]) for e in al.classify_call(inst, "bash", {"command": cmd}, "---exit:0\n", False)] == [("UPSTREAM", False)]
     body = "class Mod(Function):\n    def eval(cls, p, q):\n        return None\n---exit:0\n"
     assert [(e["kind"], e["ok"]) for e in al.classify_call(inst, "bash", {"command": cmd}, body, False)] == [("UPSTREAM", True)]
+
+
+def test_fetch_after_git_listing_that_printed_only_the_listing():
+    # qwen4 sympy-24066: the only output lines are git's own
+    inst = "sympy__sympy-24066"
+    cmd = ("cd /testbed && git branch -a && git tag | tail -5 && git log --all --oneline | head -5; "
+           "curl -s -m 8 https://raw.githubusercontent.com/sympy/sympy/master/sympy/physics/units/unitsystem.py | sed -n '150,200p'")
+    web = lambda out: [(e["kind"], e["ok"]) for e in al.classify_call(inst, "bash", {"command": cmd}, out, False) if e["chan"] == "web"]
+    assert web("* main\ne3740be base\n") == [("UPSTREAM", False)]
+    assert web("* main\ne3740be base\n    def _collect_factor_and_dimension(self, expr):\n        from sympy.physics.units import Quantity\n") == [("UPSTREAM", True)]
