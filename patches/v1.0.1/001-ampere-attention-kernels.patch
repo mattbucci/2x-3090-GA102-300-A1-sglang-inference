@@ -1,0 +1,383 @@
+001 ampere-attention-kernels: Ampere attention kernels: fp32 accumulation, fp8 fallback, decode / extend tiles
+
+Squash of 5 earlier patches (v1.0.0 numbering), applied in this order:
+
+  005-ampere-fp8-triton-fallback
+  011-triton-attention-fp32
+  075-extend-attention-tile-and-pv-env
+  083-decode-grouped-tile — wider KV tile for the grouped Triton decode kernel
+  087-extend-attn-small-tile — row-count-aware tile for short extends on CUDA
+
+Per-patch narratives: patches/README.md.
+---
+diff --git a/python/sglang/kernels/ops/attention/decode_attention.py b/python/sglang/kernels/ops/attention/decode_attention.py
+index 17bde72098993087f468d0ad6f1d0c72fb74113c..099ce14f8f47b3f8f856f0b6f7209c74cfa4b4a9 100644
+--- a/python/sglang/kernels/ops/attention/decode_attention.py
++++ b/python/sglang/kernels/ops/attention/decode_attention.py
+@@ -21,10 +21,12 @@ Memory-efficient attention for decoding.
+ 
+ import functools
+ import logging
++import os
+ from typing import NamedTuple, Optional, Tuple
+ 
+ import torch
+ import triton
++from triton.runtime.errors import OutOfResources
+ import triton.language as tl
+ 
+ from sglang.kernels.arch import current_arch
+@@ -47,6 +49,12 @@ _is_hip = is_hip()
+ _is_gfx1250 = _is_hip and is_gfx1250_supported()
+ # ROCm stage 2 tree-merges up to this many FP32 values (splits x padded head dim)
+ STAGE2_TREE_MAX_ELEMENTS = 16384
++# 3090 patch 011 (triton-attention-fp32): upstream's IS_GFX1250 kernel branches keep q
++# in its own dtype for the QK dot and the fp32 softmax weights un-downcast for the P.V
++# dot (upstream's own comment records the bf16 downcast of p as the accuracy loss).
++# That is the fp32-accumulation path this stack has carried for Ampere/RDNA4 since
++# v0.5.11 (256K needle / long-context quality), so take it on every platform.
++_FP32_SOFTMAX_PV = True
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -72,6 +80,18 @@ def _split_programs(
+ 
+ _MIN_BLOCK_KV = 32
+ 
++# 3090 patch 083 (decode-grouped-tile): KV tile (keys per loop step) and warps of the
++# grouped decode stage 1. Upstream's 32 keys x 4 warps reads a deep KV at about half of
++# the GA102 memory-bandwidth ceiling under the fp32 P.V dot (the dot has no tensor-core
++# path, so a 32-key tile leaves the warps compute-bound); 64 keys reads 30 % faster at
++# identical arithmetic (fp32 accumulation order changes only). 128 keys overflows shared
++# memory at a 512-wide head. 0 / unset keeps upstream's geometry.
++_GROUPED_BLOCK_N = int(os.environ.get("SGLANG_TRITON_DECODE_GROUPED_BLOCK_N", "0") or 0)
++_GROUPED_NUM_WARPS = int(
++    os.environ.get("SGLANG_TRITON_DECODE_GROUPED_NUM_WARPS", "0") or 0
++)
++_GROUPED_TILE_REFUSED = set()
++
+ 
+ def _rotate_batch(batch: int, uneven_batch: Optional[torch.Tensor]) -> bool:
+     # HIP hands workgroups to XCDs round-robin. With batch as the fastest grid axis,
+@@ -377,9 +397,10 @@ def _fwd_kernel_stage1(
+                 mask=(offs_n[:, None] < split_kv_end) & (mask_d[None, :]),
+                 other=0.0,
+             )
+-            # Reduce in fp32; a bf16 tl.sum rounds each partial sum in compiler order.
+-            # Cast the product, not q and k, to avoid a fp32 [BLOCK_N, D] tile.
+-            qk = tl.sum((q[None, :] * k).to(tl.float32), 1)
++            # FP32 QK computation to avoid BF16 precision loss over many KV tokens.
++            # (v0.5.22 upstream casts only the bf16 product before the fp32 sum; the
++            # fp32 product is exact for bf16 x bf16 and is the form this stack measured.)
++            qk = tl.sum(q[None, :].to(tl.float32) * k.to(tl.float32), 1)
+             qk *= sm_scale_withk
+ 
+             if logit_cap > 0:
+@@ -423,11 +444,12 @@ def _fwd_kernel_stage1(
+                 other=0.0,
+             )
+ 
++            # Online softmax in FP32 — BF16 exp/rescaling compounds errors catastrophically
+             n_e_max = tl.maximum(tl.max(qk, 0), e_max)
+             re_scale = tl.exp(e_max - n_e_max)
+             p = tl.exp(qk - n_e_max)
+             acc *= re_scale
+-            acc += tl.sum(p[:, None] * v, 0)
++            acc += tl.sum(p[:, None] * v.to(tl.float32), 0)
+ 
+             e_sum = e_sum * re_scale + tl.sum(p, 0)
+             e_max = n_e_max
+@@ -942,6 +964,18 @@ def _decode_grouped_att_m_fwd(
+         extra_kargs = {"waves_per_eu": 1, "matrix_instr_nonkdim": 16, "kpack": 2}
+         num_stages = 1
+ 
++    # 3090 patch 083: wider KV tile; a shape whose tile overflows shared memory at
++    # compile time (e.g. a bf16 KV at a 512-wide head) is remembered and keeps upstream's.
++    tile_key = None
++    if not _is_hip and not has_mla and _GROUPED_BLOCK_N > 0:
++        tile_key = (BLOCK_DMODEL, BLOCK_DV, BLOCK_H, k_buffer.dtype, q.dtype)
++        if tile_key not in _GROUPED_TILE_REFUSED:
++            BLOCK = _GROUPED_BLOCK_N
++            if _GROUPED_NUM_WARPS > 0:
++                num_warps = _GROUPED_NUM_WARPS
++        else:
++            tile_key = None
++
+     if tune_mla:
+         # num_warps reorders the fp32 accumulation, so whoever declined the batch-wide
+         # count gets a batch-independent geometry too
+@@ -974,63 +1008,80 @@ def _decode_grouped_att_m_fwd(
+         score_mod, aux_tensors
+     )
+ 
+-    _fwd_grouped_kernel_stage1[grid](
+-        q,
+-        k_buffer,
+-        v_buffer,
+-        sm_scale_withk,
+-        kv_indptr,
+-        kv_indices,
+-        att_out,
+-        att_lse,
+-        num_kv_splits,
+-        q.stride(0),
+-        q.stride(1),
+-        k_slot_stride,
+-        k_head_stride,
+-        v_slot_stride,
+-        v_head_stride,
+-        k_page_stride,
+-        k_tok_stride,
+-        v_page_stride,
+-        v_tok_stride,
+-        att_out.stride(0),
+-        att_out.stride(1),
+-        att_out.stride(2),
+-        kv_group_num=kv_group_num,
+-        q_head_num=head_num,
+-        BLOCK_DMODEL=BLOCK_DMODEL,
+-        BLOCK_DPE=BLOCK_DPE,
+-        BLOCK_DV=BLOCK_DV,
+-        BLOCK_N=BLOCK,
+-        BLOCK_H=BLOCK_H,
+-        MIN_BLOCK_KV=_MIN_BLOCK_KV,
+-        logit_cap=logit_cap,
+-        xai_temperature_len=xai_temperature_len,
+-        num_warps=num_warps,
+-        num_stages=num_stages,
+-        Lk=Lk,
+-        Lv=Lv,
+-        HAS_MLA=has_mla,
+-        USE_PDL=use_pdl,
+-        IS_GFX1250=_is_gfx1250,
+-        PAGE_SIZE=page_size,
+-        SCORE_MOD=score_mod,
+-        SCORE_MOD_BAND=_is_hip and score_mod is relative_bias_score_mod,
+-        Aux0=aux0,
+-        aux0_stride_t=aux0_stride_t,
+-        aux0_stride_h=aux0_stride_h,
+-        aux0_len=aux0_len,
+-        forced_kv_splits=forced_kv_splits,
+-        USE_FORCED=forced_kv_splits > 0,
+-        uneven_batch=uneven_batch,
+-        ROTATE_BATCH=_rotate_batch(batch, uneven_batch),
+-        SPLIT_STRIDE=split_stride,
+-        # MLA ignores the flag; keep it False there so one kernel is compiled, not two.
+-        V_TOKENS_LAST=not has_mla
+-        and _v_tokens_last(batch=batch, kv_dtype=v_buffer.dtype, head_dim=Lv),
+-        **extra_kargs,
+-    )
++    # [3090 083] one launch body for the tuned tile and its 32 x 4 fallback
++    def _launch(block_n, warps):
++        _fwd_grouped_kernel_stage1[grid](
++            q,
++            k_buffer,
++            v_buffer,
++            sm_scale_withk,
++            kv_indptr,
++            kv_indices,
++            att_out,
++            att_lse,
++            num_kv_splits,
++            q.stride(0),
++            q.stride(1),
++            k_slot_stride,
++            k_head_stride,
++            v_slot_stride,
++            v_head_stride,
++            k_page_stride,
++            k_tok_stride,
++            v_page_stride,
++            v_tok_stride,
++            att_out.stride(0),
++            att_out.stride(1),
++            att_out.stride(2),
++            kv_group_num=kv_group_num,
++            q_head_num=head_num,
++            BLOCK_DMODEL=BLOCK_DMODEL,
++            BLOCK_DPE=BLOCK_DPE,
++            BLOCK_DV=BLOCK_DV,
++            BLOCK_N=block_n,
++            BLOCK_H=BLOCK_H,
++            MIN_BLOCK_KV=_MIN_BLOCK_KV,
++            logit_cap=logit_cap,
++            xai_temperature_len=xai_temperature_len,
++            num_warps=warps,
++            num_stages=num_stages,
++            Lk=Lk,
++            Lv=Lv,
++            HAS_MLA=has_mla,
++            USE_PDL=use_pdl,
++            IS_GFX1250=_is_gfx1250 or _FP32_SOFTMAX_PV,
++            PAGE_SIZE=page_size,
++            SCORE_MOD=score_mod,
++            SCORE_MOD_BAND=_is_hip and score_mod is relative_bias_score_mod,
++            Aux0=aux0,
++            aux0_stride_t=aux0_stride_t,
++            aux0_stride_h=aux0_stride_h,
++            aux0_len=aux0_len,
++            forced_kv_splits=forced_kv_splits,
++            USE_FORCED=forced_kv_splits > 0,
++            uneven_batch=uneven_batch,
++            ROTATE_BATCH=_rotate_batch(batch, uneven_batch),
++            SPLIT_STRIDE=split_stride,
++            # MLA ignores the flag; keep it False there so one kernel is compiled, not two.
++            V_TOKENS_LAST=not has_mla
++            and _v_tokens_last(batch=batch, kv_dtype=v_buffer.dtype, head_dim=Lv),
++            **extra_kargs,
++        )
++
++    try:
++        _launch(BLOCK, num_warps)
++    except OutOfResources:
++        if tile_key is None:
++            raise
++        _GROUPED_TILE_REFUSED.add(tile_key)
++        logger.warning(
++            "grouped decode tile %d x %d warps does not fit shared memory for %s; "
++            "keeping the upstream 32 x 4 tile for this shape",
++            BLOCK,
++            num_warps,
++            tile_key,
++        )
++        _launch(32, 4)
+ 
+ 
+ @triton.jit
+@@ -1139,10 +1190,10 @@ def _fwd_kernel_stage2(
+             if split_kv_end > split_kv_start:
+                 tv = tl.load(
+                     Mid_O + offs_v + split_kv_id * stride_mid_os, mask=mask_d, other=0.0
+-                )
++                ).to(tl.float32)
+                 tlogic = tl.load(
+                     Mid_O_1 + offs_logic + split_kv_id * stride_mid_os // Lv
+-                )
++                ).to(tl.float32)
+                 n_e_max = tl.maximum(tlogic, e_max)
+ 
+                 old_scale = tl.exp(e_max - n_e_max)
+diff --git a/python/sglang/kernels/ops/attention/extend_attention.py b/python/sglang/kernels/ops/attention/extend_attention.py
+index 6a7bff07734ee79f8024f82ea52368c70819ebe5..06823a94b1c90321658661a8b75dc2564fb53ae7 100644
+--- a/python/sglang/kernels/ops/attention/extend_attention.py
++++ b/python/sglang/kernels/ops/attention/extend_attention.py
+@@ -20,6 +20,7 @@ import logging
+ import math
+ from typing import Optional
+ 
++import os
+ import torch
+ import triton
+ import triton.language as tl
+@@ -34,6 +35,15 @@ from sglang.srt.utils import is_gfx95_supported, is_gfx1250_supported, is_hip
+ _is_hip = is_hip()
+ _is_gfx95 = _is_hip and is_gfx95_supported()
+ _is_gfx1250 = _is_hip and is_gfx1250_supported()
++# 3090 patch 011 (triton-attention-fp32): upstream's IS_GFX1250 kernel branches keep q
++# in its own dtype for the QK dot and the fp32 softmax weights un-downcast for the P.V
++# dot (upstream's own comment records the bf16 downcast of p as the accuracy loss).
++# That is the fp32-accumulation path this stack has carried for Ampere/RDNA4 since
++# v0.5.11 (256K needle / long-context quality), so take it on every platform.
++# [3090 experiment 2026-11-02] env-gated A/B of that choice on Ampere: the fp32 P.V dot runs on the
++# TF32/FMA path there, not the bf16 tensor-core path. SGLANG_EXTEND_ATTN_FP32_PV=0 restores upstream's
++# bf16 p downcast for the P.V dot (fp32 accumulation either way). Default unchanged.
++_FP32_SOFTMAX_PV = os.environ.get("SGLANG_EXTEND_ATTN_FP32_PV", "1") == "1"
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -57,6 +67,18 @@ _use_dflash_block_splitkv = (
+ ) and envs.SGLANG_ROCM_MUSE_DFLASH_SPLITKV.get()
+ _dflash_block_splitkv_logged: set = set()
+ 
++def _parse_small_tile():
++    ov = os.environ.get("SGLANG_EXTEND_ATTN_SMALL_TILE", "")
++    try:
++        rows, cfg = ov.split(":")
++        bm, bn, nw = (int(x) for x in cfg.split(","))
++        return (int(rows), bm, bn, nw)
++    except ValueError:
++        return None
++
++
++_SMALL_TILE = _parse_small_tile()
++
+ try:
+     _triton_version_parts = tuple(
+         int(part) for part in triton.__version__.split(".")[:2]
+@@ -161,6 +183,18 @@ def _get_block_sizes_for_extend_attention(Lq: int, Lv: int):
+ 
+         num_warps = 4 if Lq <= 64 else 8
+ 
++    # [3090 experiment] env-gated tile override for one head dim on sm_86 / sm_89 (default off):
++    # SGLANG_EXTEND_ATTN_TILE="<Lq>:<BLOCK_M>,<BLOCK_N>,<num_warps>", e.g. "128:128,64,8".
++    _ov = os.environ.get("SGLANG_EXTEND_ATTN_TILE", "")
++    if _ov and (current_arch().is_sm(8, 6) or current_arch().is_sm(8, 9)):
++        try:
++            _lq, _cfg = _ov.split(":")
++            if int(_lq) == Lq:
++                _bm, _bn, _nw = (int(x) for x in _cfg.split(","))
++                BLOCK_M, BLOCK_N, num_warps = _bm, _bn, _nw
++        except ValueError:
++            pass
++
+     return BLOCK_DMODEL, BLOCK_DPE, BLOCK_DV, BLOCK_M, BLOCK_N, num_warps
+ 
+ 
+@@ -1135,6 +1169,17 @@ def extend_attention_fwd(
+     BLOCK_DMODEL, BLOCK_DPE, BLOCK_DV, BLOCK_M, BLOCK_N, num_warps = (
+         _get_block_sizes_for_extend_attention(Lq, Lv)
+     )
++    # [3090] row-count-aware tile for short extends on CUDA (default off):
++    # SGLANG_EXTEND_ATTN_SMALL_TILE="<max_rows>:<BLOCK_M>,<BLOCK_N>,<num_warps>", e.g. "16:16,128,4".
++    # The arch table sizes BLOCK_M for long prefills; a spec-decode draft block of a few
++    # rows otherwise pays a full 128-row tile per key block.
++    if (
++        _SMALL_TILE is not None
++        and current_arch().cuda is not None
++        and max_len_extend is not None
++        and 0 < max_len_extend <= _SMALL_TILE[0]
++    ):
++        BLOCK_M, BLOCK_N, num_warps = _SMALL_TILE[1:]
+ 
+     USE_CUSTOM_MASK = custom_mask is not None
+     # Skip custom mask for prefix part
+@@ -1273,7 +1318,7 @@ def extend_attention_fwd(
+         SKIP_PREFIX=skip_prefix,
+         SKIP_EXTEND=skip_extend,
+         HAS_SINK=HAS_SINK,
+-        IS_GFX1250=_is_gfx1250,
++        IS_GFX1250=_is_gfx1250 or _FP32_SOFTMAX_PV,
+         STORE_TRANSPOSE=_is_hip,
+         USE_COMPACT_TILE_GRID=use_compact_tile_grid,
+         USE_EXP2=USE_EXP2,
+@@ -1782,7 +1827,7 @@ def extend_attention_fwd_unified(
+         IS_CAUSAL=is_causal,
+         USE_CUSTOM_MASK=USE_CUSTOM_MASK,
+         HAS_SINK=HAS_SINK,
+-        IS_GFX1250=_is_gfx1250,
++        IS_GFX1250=_is_gfx1250 or _FP32_SOFTMAX_PV,
+         PAGE_SIZE=page_size,
+         SCORE_MOD=score_mod,
+         Aux0=aux0,
+diff --git a/python/sglang/srt/batch_invariant_ops/batch_invariant_ops.py b/python/sglang/srt/batch_invariant_ops/batch_invariant_ops.py
+index cc43dc80ab67a62a3de1178fc757ed3e8cbd589d..78f4d3da29d12cd82bfcc9b4d782c120e1e2a0c6 100644
+--- a/python/sglang/srt/batch_invariant_ops/batch_invariant_ops.py
++++ b/python/sglang/srt/batch_invariant_ops/batch_invariant_ops.py
+@@ -163,7 +163,7 @@ def matmul_kernel_persistent(
+             accumulator += bias
+         if c_ptr.dtype.element_ty == tl.float8e4nv:
+             c = accumulator.to(tl.float8e4nv)
+-        elif c_ptr.dtype.element_ty == tl.bfloat16:
++        if c_ptr.dtype.element_ty == tl.bfloat16:
+             c = accumulator.to(tl.bfloat16)
+         elif c_ptr.dtype.element_ty == tl.float32:
+             c = accumulator.to(tl.float32)
+@@ -1030,7 +1030,7 @@ def bmm_kernel_persistent(
+ 
+         if c_ptr.dtype.element_ty == tl.float8e4nv:
+             c = accumulator.to(tl.float8e4nv)
+-        elif c_ptr.dtype.element_ty == tl.bfloat16:
++        if c_ptr.dtype.element_ty == tl.bfloat16:
+             c = accumulator.to(tl.bfloat16)
+         elif c_ptr.dtype.element_ty == tl.float32:
+             c = accumulator.to(tl.float32)

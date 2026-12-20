@@ -1,0 +1,58 @@
+014 nemotron-h: NemotronH: Nano-Omni mamba radix cache and serial MoE path
+
+Squash of 2 earlier patches (v1.0.0 numbering), applied in this order:
+
+  074-nemotron-nano-omni-mamba-radix-cache
+  090-nemotron-moe-serial-path — env switch to run the NemotronH shared + routed experts serially
+
+Per-patch narratives: patches/README.md.
+---
+diff --git a/python/sglang/srt/arg_groups/overrides.py b/python/sglang/srt/arg_groups/overrides.py
+index 0bd336bf7c142ba92966c21d5e4124e251117f0c..77d70367b137d0e10325ea4e25317dfa244186fc 100644
+--- a/python/sglang/srt/arg_groups/overrides.py
++++ b/python/sglang/srt/arg_groups/overrides.py
+@@ -438,6 +438,10 @@ _MAMBA_RADIX_CACHE_ARCHS = frozenset(
+         "Lfm3AudioForConditionalGeneration",
+         "NemotronH_Nano_Omni_Reasoning_V3",
+         "NemotronH_Omni_Reasoning_V3",
++        # [3090 074] the Nano Omni checkpoint (models/nano_nemotron_vl.py) is the same
++        # Mamba2 hybrid; without it here the radix cache never tracks its state and
++        # every follow-up turn re-prefills up to a chunked-prefill size of tokens.
++        "NemotronH_Nano_Omni_Reasoning_V3",
+         "FalconH1ForCausalLM",
+         "JetNemotronForCausalLM",
+         "JetVLMForConditionalGeneration",
+@@ -477,6 +481,10 @@ _MAMBA_EXTRA_BUFFER_ARCHS = frozenset(
+         "Lfm3AudioForConditionalGeneration",
+         "NemotronH_Nano_Omni_Reasoning_V3",
+         "NemotronH_Omni_Reasoning_V3",
++        # [3090 074] the Nano Omni checkpoint (models/nano_nemotron_vl.py) is the same
++        # Mamba2 hybrid; without it here the radix cache never tracks its state and
++        # every follow-up turn re-prefills up to a chunked-prefill size of tokens.
++        "NemotronH_Nano_Omni_Reasoning_V3",
+         # KDA-based: same MambaPool ping-pong machinery as GDN; requires the
+         # KDA backend's track-snapshot writes (decode + extend) so donated
+         # slots hold real states for prefix-cache restores.
+diff --git a/python/sglang/srt/models/nemotron_h.py b/python/sglang/srt/models/nemotron_h.py
+index 7f61d61fae10d44e58b1fff8d0fd47aeae93aa54..cd787c30bcd3b6b2ac0b2e3e482bfeb89142519d 100644
+--- a/python/sglang/srt/models/nemotron_h.py
++++ b/python/sglang/srt/models/nemotron_h.py
+@@ -164,6 +164,9 @@ class NemotronHMLP(nn.Module):
+         return x
+ 
+ 
++import os as _os
++
++_MOE_STREAM_OVERLAP = _os.environ.get("SGLANG_NEMOTRON_MOE_STREAM_OVERLAP", "1") != "0"
+ _alt_stream = None
+ 
+ 
+@@ -388,7 +391,7 @@ class NemotronHMoE(nn.Module):
+             and is_sm120()
+         ):
+             return self._forward_core_prefill_overlap(hidden_states)
+-        if _is_cuda and (
++        if _is_cuda and _MOE_STREAM_OVERLAP and (
+             not self.moe_a2a_backend.is_flashinfer() or get_is_capture_mode()
+         ):
+             return self._forward_core_shared_routed_overlap(hidden_states)

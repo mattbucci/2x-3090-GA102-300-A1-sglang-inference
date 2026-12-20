@@ -1,0 +1,542 @@
+006 tool-call-and-api-fixes: Tool-call parser and API fixes: Mistral, Qwen3-Coder, Responses, tool_choice none
+
+Squash of 6 earlier patches (v1.0.0 numbering), applied in this order:
+
+  041-devstral-toolcall-omission-recovery
+  058-devstral-multitoken-toolname-prefix-holdback
+  063-qwen3-coder-stream-orphan-tag-text
+  065-qwen3-coder-stream-intercall-whitespace
+  066-responses-merge-assistant-turn-across-phase
+  100-tool-choice-none-keeps-tools
+
+Per-patch narratives: patches/README.md.
+---
+diff --git a/python/sglang/srt/entrypoints/openai/serving_chat.py b/python/sglang/srt/entrypoints/openai/serving_chat.py
+index 14ba705f5b66d7ff8b8248e8bd4ab967a815065e..4c66b5282fa2f2874106f33ed347afd0173e99b1 100644
+--- a/python/sglang/srt/entrypoints/openai/serving_chat.py
++++ b/python/sglang/srt/entrypoints/openai/serving_chat.py
+@@ -2,6 +2,7 @@ from __future__ import annotations
+ 
+ import copy
+ import json
++import os
+ import logging
+ import time
+ import uuid
+@@ -171,6 +172,38 @@ if TYPE_CHECKING:
+     from sglang.srt.managers.tokenizer_manager import TokenizerManager
+     from sglang.srt.parser.template_manager import TemplateManager
+ 
++
++# [3090 port of R9700 142 / M4 043] tool_choice "none" keeps the tools: agents compact under "none" (oh-my-pi's handoff),
++# and dropping the tools from the prompt there misses the cached conversation. =0 restores the drop.
++_TOOL_CHOICE_NONE_KEEPS_TOOLS = os.environ.get("SGLANG_TOOL_CHOICE_NONE_KEEPS_TOOLS", "1") != "0"
++# Additive logit; far below any logit gap, so the opener is never sampled.
++_TOOL_CALL_OPENER_BIAS = -10000.0
++
++
++def _tool_call_opener_ids(detector, tokenizer) -> list[int]:
++    """Added-token ids that open a call in this detector's format.
++
++    Empty when an opener starts with ordinary text: a ban on that token would also take it from prose, so those
++    formats keep dropping the tools.
++    """
++    openers = {
++        getattr(detector, "bot_token", "").strip(),
++        vars(detector).get("tool_call_start_token", "").strip(),
++    } - {""}
++    added = getattr(tokenizer, "added_tokens_decoder", None)
++    if not isinstance(added, dict) or not openers:
++        # MistralCommonBackend: a method that raises; control tokens never encode from text.
++        return []
++    ids = set()
++    for opener in openers:
++        first = tokenizer.encode(opener, add_special_tokens=False)[:1]
++        if not first or first[0] not in added:
++            return []
++        if not opener.startswith(tokenizer.decode(first)):
++            return []
++        ids.add(first[0])
++    return sorted(ids)
++
+ logger = logging.getLogger(__name__)
+ 
+ _MEDIA_CONTENT_PART_TYPES = frozenset({"image_url", "video_url", "audio_url"})
+@@ -649,6 +682,8 @@ class OpenAIServingChat(OpenAIServingBase):
+         self.template_manager = template_manager
+         self.tool_call_parser = self.tokenizer_manager.config_value("tool_call_parser")
+         self.reasoning_parser = self.tokenizer_manager.config_value("reasoning_parser")
++        # Per parser: the call-opener ids banned when tool_choice "none" keeps the tools.
++        self._tool_call_opener_cache: dict[str, list[int]] = {}
+         self.default_chat_template_kwargs = (
+             get_serving().default_chat_template_kwargs or {}
+         )
+@@ -2233,6 +2268,36 @@ class OpenAIServingChat(OpenAIServingBase):
+             and issubclass(tool_detector, ResponseTemplateToolDetector)
+         )
+ 
++    def _tools_kept_under_tool_choice_none(
++        self, request: ChatCompletionRequest
++    ) -> Optional[list[dict]]:
++        """The tools to render for a tool_choice "none" request, or None to drop them.
++
++        Kept tools hold the prompt on the cached conversation's prefix (an agent's handoff compaction is sent
++        under "none"); the format's call opener is banned through logit_bias so no call starts. Tool-call
++        parsing stays off, as upstream does for "none". Formats whose opener is ordinary text keep upstream's drop.
++        """
++        if not (_TOOL_CHOICE_NONE_KEEPS_TOOLS and self.tool_call_parser):
++            return None
++        detector_class = FunctionCallParser.ToolCallParserEnum.get(self.tool_call_parser)
++        if detector_class is None or issubclass(detector_class, ResponseTemplateToolDetector):
++            return None
++        if self.tool_call_parser not in self._tool_call_opener_cache:
++            detector = FunctionCallParser(
++                [], self.tool_call_parser, tokenizer=self.tokenizer_manager.tokenizer
++            ).detector
++            self._tool_call_opener_cache[self.tool_call_parser] = _tool_call_opener_ids(
++                detector, self.tokenizer_manager.tokenizer
++            )
++        opener_ids = self._tool_call_opener_cache[self.tool_call_parser]
++        if not opener_ids:
++            return None
++        bias = dict(request.logit_bias or {})
++        for token_id in opener_ids:
++            bias[str(token_id)] = _TOOL_CALL_OPENER_BIAS
++        request.logit_bias = bias
++        return [item.model_dump() for item in request.tools]
++
+     def _process_messages(
+         self,
+         request: ChatCompletionRequest,
+@@ -2266,6 +2331,10 @@ class OpenAIServingChat(OpenAIServingBase):
+                 if self.tool_call_parser == "muse" and request._template_tools:
+                     tools = request._template_tools
+ 
++        if request.tool_choice == "none" and request.tools:
++            # [3090 port of R9700 142 / M4 043] keep the tools for the cached prefix, opener banned
++            tools = self._tools_kept_under_tool_choice_none(request)
++
+         # When input_ids are provided, skip template tokenization entirely;
+         # only stop tokens and tool_call_constraint are needed.
+         if request.input_ids is not None:
+diff --git a/python/sglang/srt/entrypoints/openai/serving_responses.py b/python/sglang/srt/entrypoints/openai/serving_responses.py
+index b6a60b63a088ca7eb9a3b68a07706bd62ce5f905..b426027e8f86692103d46f2f581c5ebe92960990 100644
+--- a/python/sglang/srt/entrypoints/openai/serving_responses.py
++++ b/python/sglang/srt/entrypoints/openai/serving_responses.py
+@@ -2267,7 +2267,17 @@ class OpenAIServingResponses(OpenAIServingChat):
+     ) -> list:
+         """Collapse runs of consecutive ``assistant`` dicts into one entry,
+         joining ``content`` and concatenating ``tool_calls`` and
+-        ``reasoning_content`` so a logical turn renders as a single block."""
++        ``reasoning_content`` so a logical turn renders as a single block.
++
++        [3090 066] ``phase`` only lives on ``message`` items; the
++        ``function_call`` / ``reasoning`` items of the same turn are
++        normalised without one. Clients that round-trip ``phase`` (langchain-
++        openai forwards ``commentary`` on every assistant text block) therefore
++        used to get the text and its own tool call rendered as two assistant
++        turns — the model then learns in-context to end a turn after the
++        announcement text and never emit the call. A missing phase on either
++        side is compatible with anything; two *message* items with different
++        phases still stay apart."""
+         merged: list = []
+         for msg in messages:
+             if (
+@@ -2277,7 +2287,10 @@ class OpenAIServingResponses(OpenAIServingChat):
+                 and isinstance(merged[-1], dict)
+                 and merged[-1].get("role") == "assistant"
+                 and (
+-                    merged[-1].get("phase") == msg.get("phase")
++                    merged[-1].get("phase") is None
++                    or msg.get("phase") is None
++                    or merged[-1].get("phase") == msg.get("phase")
++                    # upstream v0.5.23: a reasoning-only item merges regardless
+                     or set(merged[-1]) == {"role", "reasoning_content"}
+                     or (
+                         merged[-1].get("phase") == "commentary"
+@@ -2286,8 +2299,8 @@ class OpenAIServingResponses(OpenAIServingChat):
+                 )
+             ):
+                 prev = merged[-1] = dict(merged[-1])
+-                if msg.get("phase") is not None:
+-                    prev["phase"] = msg["phase"]
++                if prev.get("phase") is None and msg.get("phase") is not None:
++                    prev["phase"] = msg.get("phase")
+                 # Lift mixed str/list content to list parts so non-text parts
+                 # (e.g. image_url) survive when the two sides differ in shape.
+                 new_content = msg.get("content")
+diff --git a/python/sglang/srt/function_call/mistral_detector.py b/python/sglang/srt/function_call/mistral_detector.py
+index c56a7bca761bebed303f4246f3f4de03ceaad185..0ae54e68ef1a7e8d7a3f3755ac3666db6d2c7072 100644
+--- a/python/sglang/srt/function_call/mistral_detector.py
++++ b/python/sglang/srt/function_call/mistral_detector.py
+@@ -1,6 +1,7 @@
+ import functools
+ import json
+ import logging
++import re
+ from typing import Any, List, Optional, Tuple
+ 
+ from sglang.srt.entrypoints.openai.protocol import Tool
+@@ -36,6 +37,14 @@ class MistralDetector(BaseFormatDetector):
+        `[TOOL_CALLS]tool_name[ARGS]{...}`
+        (also tolerates missing delimiters like `]` after `[TOOL_CALLS` and/or `[ARGS]` while streaming)
+ 
++    3) [TOOL_CALLS]-omission recovery (R9700 patch): Devstral-Small-2 / Mistral-3
++       intermittently emit the compact call WITHOUT the leading `[TOOL_CALLS]`
++       special token — `tool_name[ARGS]{...}` — especially at higher temperature.
++       Without recovery the whole call is leaked as assistant text, so an agent
++       (e.g. opencode) sees no tool call and ends the episode with an empty diff.
++       We recover such calls only when the identifier before `[ARGS]` is a KNOWN
++       tool and the JSON payload is complete & valid (no false positives on prose).
++
+     Reference: https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3?chat_template=default
+     """
+ 
+@@ -46,6 +55,8 @@ class MistralDetector(BaseFormatDetector):
+         self.bot_token = "[TOOL_CALLS] ["
+         # Common marker shared by both JSON-array and compact formats.
+         self._tool_calls_marker = "[TOOL_CALLS"
++        # Args marker — also the anchor for [TOOL_CALLS]-omission recovery.
++        self._args_marker = "[ARGS"
+         self.eot_token = "]"
+         self.tool_call_separator = ", "
+         # Models whose tokenizer has [ARGS] (Mistral tokenizer v11+) were trained on
+@@ -56,8 +67,16 @@ class MistralDetector(BaseFormatDetector):
+         self._array_close_pending = False
+ 
+     def has_tool_call(self, text: str) -> bool:
+-        """Return True if the text contains either supported tool-call marker."""
+-        return self._tool_calls_marker in text
++        """Return True if the text contains a supported tool-call marker.
++
++        Also returns True for the [TOOL_CALLS]-less compact form `name[ARGS]{...}`
++        so the omission-recovery path in detect_and_parse runs. The marker alone
++        is a gate; detect_and_parse still validates the tool name + JSON, so a
++        stray "[ARGS" in prose never produces a spurious tool call.
++        """
++        if self._tool_calls_marker in text:
++            return True
++        return bool(re.search(r"\[ARGS\]?\s*[{\[]", text))
+ 
+     def detect_and_parse(self, text: str, tools: List[Tool]) -> StreamingParseResult:
+         """
+@@ -69,6 +88,18 @@ class MistralDetector(BaseFormatDetector):
+         """
+         marker_idx = text.find(self._tool_calls_marker)
+         if marker_idx == -1:
++            # [TOOL_CALLS] omitted — try to recover a bare `name[ARGS]{json}` call.
++            argsonly = self._try_parse_argsonly_format(text, tools)
++            if argsonly:
++                normal_before, func_name, args_obj, consumed = argsonly
++                calls = self.parse_base_json(
++                    {"name": func_name, "arguments": args_obj}, tools
++                )
++                trailing = text[consumed:].strip()
++                normal_text = normal_before.strip()
++                if trailing:
++                    normal_text = (normal_text + " " + trailing).strip()
++                return StreamingParseResult(normal_text=normal_text, calls=calls)
+             return StreamingParseResult(normal_text=text, calls=[])
+ 
+         normal_text = text[:marker_idx].strip()
+@@ -141,7 +172,69 @@ class MistralDetector(BaseFormatDetector):
+ 
+         # No marker: either flush as normal text or keep buffering a partial marker.
+         if self._tool_calls_marker not in current_text:
++            if not hasattr(self, "_tool_indices"):
++                self._tool_indices = self._get_tool_indices(tools)
++            # [TOOL_CALLS]-omission recovery: the model may emit `name[ARGS]{json}`
++            # with no leading [TOOL_CALLS]. Anchor on [ARGS] when it's in the buffer.
++            # Only acts on a KNOWN tool + valid JSON, so prose with "[ARGS" is never
++            # misparsed.
++            if self._args_marker in current_text:
++                argsonly = self._try_parse_argsonly_format(current_text, tools)
++                if argsonly:
++                    normal_before, func_name, args_obj, consumed = argsonly
++                    if self.current_tool_id == -1:
++                        self.current_tool_id = 0
++                        self.prev_tool_call_arr = []
++                        self.streamed_args_for_tool = []
++                    args_json = json.dumps(args_obj, ensure_ascii=False)
++                    tool_id = self.current_tool_id
++                    while len(self.prev_tool_call_arr) <= tool_id:
++                        self.prev_tool_call_arr.append({})
++                    while len(self.streamed_args_for_tool) <= tool_id:
++                        self.streamed_args_for_tool.append("")
++                    self.prev_tool_call_arr[tool_id] = {
++                        "name": func_name,
++                        "arguments": args_obj,
++                    }
++                    self.streamed_args_for_tool[tool_id] = args_json
++                    calls = [
++                        ToolCallItem(tool_index=tool_id, name=func_name, parameters=""),
++                        ToolCallItem(tool_index=tool_id, name=None, parameters=args_json),
++                    ]
++                    self._buffer = current_text[consumed:]
++                    self.current_tool_id += 1
++                    self.current_tool_name_sent = False
++                    return StreamingParseResult(normal_text=normal_before, calls=calls)
++                # [ARGS] present, known tool, but JSON still streaming: hold the
++                # `name[ARGS…` tail in the buffer (flush only the text before it)
++                # so a partial tool call is never leaked as assistant content.
++                ap = current_text.find(self._args_marker)
++                kk = ap
++                while kk > 0 and (
++                    current_text[kk - 1].isalnum() or current_text[kk - 1] in "_.-"
++                ):
++                    kk -= 1
++                if current_text[kk:ap] in self._tool_indices:
++                    if kk > 0:
++                        self._buffer = current_text[kk:]
++                        return StreamingParseResult(normal_text=current_text[:kk])
++                    return StreamingParseResult()
+             if not self._ends_with_partial_token(self._buffer, self._tool_calls_marker):
++                # Hold back a trailing KNOWN tool name: SGLang streams the name
++                # token before the [ARGS] token, so without this the name would be
++                # flushed as content and an omitted-[TOOL_CALLS] call could never be
++                # recovered. Only exact tool names are held (prose words are not), so
++                # normal text is not truncated.
++                hold = self._trailing_known_tool_name_len(self._buffer)
++                if 0 < hold < len(self._buffer):
++                    flush = self._buffer[:-hold]
++                    self._buffer = self._buffer[-hold:]
++                    if self.eot_token in flush:
++                        flush = flush.replace(self.eot_token, "")
++                    return StreamingParseResult(normal_text=flush)
++                if hold and hold == len(self._buffer):
++                    # entire buffer is a tool name — hold it, waiting for [ARGS]
++                    return StreamingParseResult()
+                 normal_text = self._buffer
+                 self._buffer = ""
+                 if self._array_close_pending and normal_text.strip():
+@@ -215,6 +308,92 @@ class MistralDetector(BaseFormatDetector):
+         # Otherwise, keep buffering.
+         return StreamingParseResult()
+ 
++    def _trailing_known_tool_name_len(self, buffer: str) -> int:
++        """Length of a trailing run that is a known tool name OR a PREFIX of one.
++
++        Used by streaming [TOOL_CALLS]-omission recovery: when the buffer ends
++        with a bare known tool name (e.g. ``…\\n\\ntask``), it may be the name of
++        a call whose [TOOL_CALLS] marker was dropped and whose [ARGS] token has
++        not streamed in yet, so it is held back rather than flushed as content.
++        Returns 0 when the trailing identifier is not an exact tool name (so
++        ordinary prose — including words that merely contain a tool name — is
++        flushed normally and never truncated).
++        """
++        indices = getattr(self, "_tool_indices", None)
++        if not indices:
++            return 0
++        k = len(buffer)
++        while k > 0 and (buffer[k - 1].isalnum() or buffer[k - 1] in "_.-"):
++            k -= 1
++        trailing = buffer[k:]
++        if not trailing:
++            return 0
++        # Match a trailing *prefix* of any known tool name (an exact name is a
++        # prefix of itself). Exact-match alone (patch 041) only covers
++        # single-token names; a MULTI-token name (``todowrite`` -> ``todo``+
++        # ``write``, ``webfetch`` -> ``web``+``fetch``) streams in pieces, so the
++        # first piece is not an exact name and was flushed as content, splitting
++        # the name across the flush boundary and defeating [TOOL_CALLS]-omission
++        # recovery. Holding the partial name keeps the full identifier in the
++        # buffer until [ARGS] arrives. A prose word that is a tool-name prefix is
++        # held at most until the next increment disambiguates it (never dropped)
++        # — same delay-then-flush tradeoff 040 already accepted (R9700 2026-06-15).
++        for name in indices:
++            if name.startswith(trailing):
++                return len(trailing)
++        return 0
++
++    def _try_parse_argsonly_format(
++        self, text: str, tools: List[Tool]
++    ) -> Optional[Tuple[str, str, Any, int]]:
++        """Recover a tool call whose leading `[TOOL_CALLS]` marker was OMITTED:
++            `tool_name[ARGS]{...}`   (also tolerates a missing `]` after `[ARGS`)
++
++        Observed intermittently on Devstral-Small-2 / Mistral-3, more often at
++        higher temperature. To rule out false positives on prose, this only
++        succeeds when ALL hold:
++          * an `[ARGS` marker is present,
++          * the identifier run immediately before it is a KNOWN tool name, and
++          * the JSON payload after `[ARGS]` is complete and valid.
++
++        Returns (normal_text_before, tool_name, arguments_obj, consumed_end) or None.
++        """
++        args_pos = text.find(self._args_marker)
++        if args_pos == -1:
++            return None
++
++        # Tool name = the identifier run immediately preceding "[ARGS".
++        k = args_pos
++        while k > 0 and (text[k - 1].isalnum() or text[k - 1] in "_.-"):
++            k -= 1
++        func_name = text[k:args_pos]
++        if not func_name:
++            return None
++
++        if not hasattr(self, "_tool_indices"):
++            self._tool_indices = self._get_tool_indices(tools)
++        if func_name not in self._tool_indices:
++            return None
++
++        # JSON payload after "[ARGS" (tolerate a missing "]" like the compact path).
++        j = args_pos + len(self._args_marker)
++        if j < len(text) and text[j] == "]":
++            j += 1
++        while j < len(text) and text[j].isspace():
++            j += 1
++        if j >= len(text) or text[j] not in "{[":
++            return None
++
++        json_str, end_idx = self._extract_json_value(text, j)
++        if not json_str or not _is_complete_json(json_str):
++            return None
++        try:
++            args_obj = json.loads(json_str)
++        except json.JSONDecodeError:
++            return None
++
++        return text[:k], func_name, args_obj, end_idx
++
+     def _try_parse_compact_args_format(
+         self, text: str
+     ) -> Optional[Tuple[str, Any, int]]:
+diff --git a/python/sglang/srt/function_call/qwen3_coder_detector.py b/python/sglang/srt/function_call/qwen3_coder_detector.py
+index 29c95cad29d235174064b606227e5b7165444ea8..133f2ca6fd40cc13ef0d56cb3acb4b4534be30b1 100644
+--- a/python/sglang/srt/function_call/qwen3_coder_detector.py
++++ b/python/sglang/srt/function_call/qwen3_coder_detector.py
+@@ -255,6 +255,29 @@ class Qwen3CoderDetector(BaseFormatDetector):
+             logger.error(f"Error in detect_and_parse: {e}")
+             return StreamingParseResult(normal_text=text)
+ 
++    def _emit_text(self, chunks: List[str], segment: str) -> None:
++        """Queue ``segment`` as normal text for this increment.
++
++        Whitespace that sits between two tool calls (the ``\n`` after
++        ``</tool_call>``) is dropped once a call has been emitted in this
++        stream.  The one-shot parser never returns it, and in streaming it is
++        actively harmful: an increment that spans the end of call N and the
++        start of call N+1 yields ONE result whose ``normal_text`` the server
++        sends BEFORE the result's tool-call deltas, so the client sees a
++        content delta between call N's name and its closing ``}`` (or its
++        whole argument body).  Clients that track the "current block" rather
++        than ``index`` (pi-ai 0.68 / little-coder 1.1) then open a fresh,
++        nameless tool call for the orphaned deltas: a phantom ``{}`` call that
++        the agent executes ("Your tool call had an empty name"), and when the
++        whole body lands after the text, the real call goes out with ``{}``
++        and the phantom carries its arguments.  Seen in 8.9 % of multi-call
++        turns (168/1898) on the qwen38 little-coder lane under DSpark spec,
++        where multi-token increments make the span routine.
++        """
++        if self.current_tool_id >= 0 and not segment.strip():
++            return
++        chunks.append(segment)
++
+     def parse_streaming_increment(
+         self, new_text: str, tools: List[Tool]
+     ) -> StreamingParseResult:
+@@ -318,6 +341,17 @@ class Qwen3CoderDetector(BaseFormatDetector):
+             # 3. Parameter: <parameter=name>value...
+             # -------------------------------------------------------
+             if current_slice.startswith(self.parameter_prefix):
++                if self.current_func_name is None:
++                    # Orphan tag: no <function=...> is open, so this is prose
++                    # (or a malformed call). The one-shot parser treats it as
++                    # text; do the same instead of emitting an argument delta
++                    # with tool_index=-1 and no id/name, which OpenAI-SDK
++                    # clients reject ("Expected 'id' to be a string.") and
++                    # then drop the whole stream.
++                    if not self.is_inside_tool_call:
++                        normal_text_chunks.append(self.parameter_prefix)
++                    self.parsed_pos += len(self.parameter_prefix)
++                    continue
+                 name_end = current_slice.find(">")
+                 if name_end != -1:
+                     value_start_idx = name_end + 1
+@@ -406,6 +440,12 @@ class Qwen3CoderDetector(BaseFormatDetector):
+             # 4. Function End: </function>
+             # -------------------------------------------------------
+             if current_slice.startswith(self.function_end_token):
++                if self.current_func_name is None:
++                    # Orphan </function> (see the <parameter= case above).
++                    if not self.is_inside_tool_call:
++                        normal_text_chunks.append(self.function_end_token)
++                    self.parsed_pos += len(self.function_end_token)
++                    continue
+                 if not self.json_started:
+                     calls.append(
+                         ToolCallItem(tool_index=self.current_tool_id, parameters="{")
+@@ -439,7 +479,7 @@ class Qwen3CoderDetector(BaseFormatDetector):
+             if next_open_angle == -1:
+                 # This entire segment is plain text
+                 if not self.is_inside_tool_call:
+-                    normal_text_chunks.append(current_slice)
++                    self._emit_text(normal_text_chunks, current_slice)
+                 # [FIX] If inside tool call, discard this text (usually \n), don't append
+                 self.parsed_pos += len(current_slice)
+                 continue
+@@ -467,7 +507,7 @@ class Qwen3CoderDetector(BaseFormatDetector):
+                 else:
+                     # Just a plain '<' symbol
+                     if not self.is_inside_tool_call:
+-                        normal_text_chunks.append("<")
++                        self._emit_text(normal_text_chunks, "<")
+                     self.parsed_pos += 1
+                     continue
+ 
+@@ -475,7 +515,7 @@ class Qwen3CoderDetector(BaseFormatDetector):
+                 # '<' is in the middle
+                 text_segment = current_slice[:next_open_angle]
+                 if not self.is_inside_tool_call:
+-                    normal_text_chunks.append(text_segment)
++                    self._emit_text(normal_text_chunks, text_segment)
+                 # [FIX] If inside tool call, discard whitespace/text before Tag
+                 self.parsed_pos += next_open_angle
+                 continue
+diff --git a/test/registered/unit/entrypoints/openai/test_serving_chat.py b/test/registered/unit/entrypoints/openai/test_serving_chat.py
+index 073def083e71461d4c0d2f840c62a9461062aae3..3dea9011bc88cf69f1eb7279e07675e41623461a 100644
+--- a/test/registered/unit/entrypoints/openai/test_serving_chat.py
++++ b/test/registered/unit/entrypoints/openai/test_serving_chat.py
+@@ -502,6 +502,41 @@ class ServingChatTestCase(CustomTestCase):
+         self.fastapi_request = Mock(spec=Request)
+         self.fastapi_request.headers = {}
+ 
++    def test_tool_choice_none_keeps_tools_and_bans_an_added_call_opener(self):
++        """A tool_choice "none" request (an agent's handoff compaction) keeps its tools in the
++        prompt when the parser's call opener is one added token, which logit_bias rules out;
++        an opener that starts with ordinary text keeps upstream's drop."""
++        self.template_manager.chat_template_name = None
++        self.template_manager.jinja_template_content_format = "string"
++        self.tm.tokenizer.apply_chat_template.return_value = [1, 2, 3]
++        tools = [{"type": "function", "function": {"name": "lookup"}}]
++        user = [{"role": "user", "content": "Summarize."}]
++        opener_id = 151657
++        for added, keeps in (({opener_id: "<tool_call>"}, True), ({}, False)):
++            with self.subTest(added_opener=bool(added)):
++                self.chat._tool_call_opener_cache.clear()
++                self.chat.tool_call_parser = "qwen3_coder"
++                self.tm.tokenizer.added_tokens_decoder = added
++                self.tm.tokenizer.encode.return_value = [opener_id]
++                self.tm.tokenizer.decode.return_value = "<tool_call>"
++                request = ChatCompletionRequest(
++                    model="x",
++                    messages=user,
++                    tools=tools,
++                    tool_choice="none",
++                    logit_bias={"7": 1.5},
++                )
++                processed = self.chat._process_messages(request, is_multimodal=False)
++                kwargs = self.tm.tokenizer.apply_chat_template.call_args.kwargs
++                self.assertEqual(bool(kwargs.get("tools")), keeps)
++                self.assertIsNone(processed.tool_call_constraint)
++                bias = request.logit_bias or {}
++                self.assertEqual(bias.get("7"), 1.5)
++                self.assertEqual(str(opener_id) in bias, keeps)
++                if keeps:
++                    self.assertLess(bias[str(opener_id)], -1000)
++                self.assertFalse(self.chat._tool_call_parsing_active(request))
++
+     def test_root_message_tools_are_effective_tools(self):
+         request = ChatCompletionRequest(
+             model="x",

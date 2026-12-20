@@ -1,0 +1,660 @@
+008 cohere2-moe-north-mini: Cohere2 MoE (North-Mini-Code): 256K enablement, RMSNorm, SWA window, tool-call recovery
+
+Squash of 2 earlier patches (v1.0.0 numbering), applied in this order:
+
+  051-cohere2moe-256k-enablement
+  106-cohere2moe-rmsnorm-swa-window-toolcall-recovery
+
+Per-patch narratives: patches/README.md.
+---
+diff --git a/python/sglang/srt/configs/model_config.py b/python/sglang/srt/configs/model_config.py
+index 2dcfce018f21652c63d5985b95640b2074299407..986ae6fe6a8bc40d999a38c7af8e5dd9a75ba4eb 100644
+--- a/python/sglang/srt/configs/model_config.py
++++ b/python/sglang/srt/configs/model_config.py
+@@ -3372,6 +3372,13 @@ def _is_listed_hybrid_swa_model(
+         "InklingForConditionalGeneration",
+         "InklingForConditionalGenerationMTP",
+         "UnlimitedOCRForCausalLM",
++        # Cohere2Moe (North-Mini-Code) — 1:3 full:sliding (window 4096). Upstream has
++        # native cohere2_moe but does NOT classify it hybrid-SWA, so model_runner
++        # never sets sliding_window_size → triton SWA decode gets window_kv_indptr=None
++        # → AttributeError at cuda-graph capture. (Rebased from the v0.5.12 cohere2moe
++        # graft; the rest of that graft is subsumed by native cohere2_moe support.
++        # Cross-team: R9700 patch 062.)
++        "Cohere2MoeForCausalLM",
+     }
+     if any(arch in hybrid_swa_archs for arch in model_architectures):
+         if "BeamForCausalLM" in model_architectures and hf_text_config is not None:
+@@ -3424,6 +3431,20 @@ def get_hybrid_layer_ids(
+         full_attention_layer_ids = [
+             i for i, x in enumerate(layer_types) if x == "full_attention"
+         ]
++    elif "Cohere2MoeForCausalLM" in model_architectures:
++        # North-Mini-Code (cohere2_moe): Cohere2MoeConfig.__post_init__ materializes
++        # layer_types (full_attention / sliding_attention) from sliding_window_pattern.
++        # Upstream has native cohere2_moe but no get_hybrid_layer_ids branch → returned
++        # None → adjust_hybrid_swa_layers_for_pp iterated None. (Companion to the
++        # is_hybrid_swa allowlist add above; both rebased from the v0.5.12 graft.
++        # Cross-team: R9700 patch 062.)
++        layer_types = getattr(hf_text_config, "layer_types", [])
++        swa_attention_layer_ids = [
++            i for i, x in enumerate(layer_types) if x == "sliding_attention"
++        ]
++        full_attention_layer_ids = [
++            i for i, x in enumerate(layer_types) if x == "full_attention"
++        ]
+     elif any(arch in MIMO_V2_MODEL_ARCHS for arch in model_architectures):
+         hybrid_layer_pattern = getattr(hf_text_config, "hybrid_layer_pattern", None)
+         swa_attention_layer_ids = [
+diff --git a/python/sglang/srt/function_call/cohere_command4_detector.py b/python/sglang/srt/function_call/cohere_command4_detector.py
+index f90d7430170612473dca4dfce5593aedb891f9ec..8165ae0376c0044a5f8b2f12b29bd61ebd96e946 100644
+--- a/python/sglang/srt/function_call/cohere_command4_detector.py
++++ b/python/sglang/srt/function_call/cohere_command4_detector.py
+@@ -33,11 +33,12 @@ class CohereCommand4Detector(BaseFormatDetector):
+         return self.bot_token in text
+ 
+     @staticmethod
+-    def _normalize_calls(arr) -> List[dict]:
++    def _normalize_calls(arr, exposed_tool_names: set[str]) -> List[dict]:
+         """Translate Cohere's per-item shape ``{tool_call_id, tool_name,
+         parameters}`` into the shape ``parse_base_json`` expects (``name`` /
+-        ``parameters``). Drops ``tool_call_id`` since the OpenAI Chat
+-        Completions schema assigns its own id."""
++        ``parameters``). Recover a missing name only when ``tool_call_id`` or
++        a string ``function`` field is itself an exposed function name, then
++        drop the id since OpenAI Chat Completions assigns its own."""
+         if isinstance(arr, dict):
+             arr = [arr]
+         if not isinstance(arr, list):
+@@ -47,6 +48,29 @@ class CohereCommand4Detector(BaseFormatDetector):
+             if not isinstance(act, dict):
+                 continue
+             normalized = dict(act)
++            if "name" not in normalized and "tool_name" not in normalized:
++                tool_call_id = normalized.get("tool_call_id")
++                # Canonical Cohere actions use numeric ids such as "0". Only
++                # recover the malformed North variant that copied an exact,
++                # exposed function name into the id while omitting both name
++                # fields. Do not coerce, trim, case-fold, or override fields.
++                if (
++                    isinstance(tool_call_id, str)
++                    and not tool_call_id.isdecimal()
++                    and tool_call_id in exposed_tool_names
++                ):
++                    normalized["name"] = tool_call_id
++            if "name" not in normalized and "tool_name" not in normalized:
++                function = normalized.get("function")
++                # Second malformed North variant, observed at depth: the name
++                # is carried under a ``function`` key with no name/tool_name
++                # field. Recover only an exact, exposed name; membership is the
++                # whole guard, since no canonical shape puts an id here. The
++                # OpenAI nested ``{"function": {"name": ...}}`` object is a
++                # different shape and is deliberately left untouched.
++                if isinstance(function, str) and function in exposed_tool_names:
++                    normalized["name"] = function
++                    normalized.pop("function", None)
+             if "name" not in normalized and "tool_name" in normalized:
+                 normalized["name"] = normalized.pop("tool_name")
+             normalized.pop("tool_call_id", None)
+@@ -80,7 +104,7 @@ class CohereCommand4Detector(BaseFormatDetector):
+                 )
+                 return StreamingParseResult(normal_text=normal_text)
+ 
+-        normalized = self._normalize_calls(arr)
++        normalized = self._normalize_calls(arr, set(self._get_tool_indices(tools)))
+         return StreamingParseResult(
+             normal_text=normal_text,
+             calls=self.parse_base_json(normalized, tools),
+diff --git a/python/sglang/srt/models/cohere2_moe.py b/python/sglang/srt/models/cohere2_moe.py
+index 2a409820c57fa0da70e51372e9ff3e8ba201811e..4c1aec0698039d9f6b6100e1eb99b93c7202d60b 100644
+--- a/python/sglang/srt/models/cohere2_moe.py
++++ b/python/sglang/srt/models/cohere2_moe.py
+@@ -20,6 +20,7 @@ from sglang.srt.layers.linear import (
+     ReplicatedLinear,
+     RowParallelLinear,
+ )
++from sglang.srt.layers.layernorm import RMSNorm
+ from sglang.srt.layers.logits_processor import LogitsProcessor
+ from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
+ from sglang.srt.layers.moe.topk import TopK
+@@ -50,6 +51,26 @@ class Cohere2MoeLayerNorm(nn.Module):
+         return layer_norm_func(hidden_states, self.weight, self.variance_epsilon)
+ 
+ 
++def select_norm_impl(config: PretrainedConfig) -> nn.Module:
++    """Select the checkpoint's normalization semantics.
++
++    North-Mini-Code sets ``rms_norm_eps`` and was trained with RMSNorm. Older
++    Cohere2-MoE checkpoints omit it and retain centered LayerNorm.
++    """
++    rms_norm_eps = getattr(config, "rms_norm_eps", None)
++    if rms_norm_eps is not None:
++        return RMSNorm(config.hidden_size, eps=rms_norm_eps)
++    return Cohere2MoeLayerNorm(
++        config.hidden_size, eps=getattr(config, "layer_norm_eps", 1e-5)
++    )
++
++
++def get_attention_sliding_window_size(config: PretrainedConfig) -> Optional[int]:
++    """Translate Hugging Face's inclusive window to SGLang's exclusive one."""
++    sliding_window = getattr(config, "sliding_window", None)
++    return sliding_window - 1 if sliding_window is not None else None
++
++
+ def cohere2_sigmoid_topk(
+     hidden_states: torch.Tensor,
+     gating_output: torch.Tensor,
+@@ -173,7 +194,7 @@ class Cohere2MoeAttention(nn.Module):
+             and prefix_dense_sliding_window_pattern == 1
+             and layer_id < first_k_dense_replace
+         )
+-        sliding_window = getattr(config, "sliding_window", None)
++        sliding_window = get_attention_sliding_window_size(config)
+         self.sliding_window_size = (
+             sliding_window if (self.is_sliding and sliding_window is not None) else -1
+         )
+@@ -396,8 +417,7 @@ class Cohere2MoeDecoderLayer(nn.Module):
+                 prefix=add_prefix("mlp", prefix),
+             )
+ 
+-        norm_eps = getattr(config, "layer_norm_eps", 1e-5)
+-        self.input_layernorm = Cohere2MoeLayerNorm(config.hidden_size, eps=norm_eps)
++        self.input_layernorm = select_norm_impl(config)
+         self.tp_size = get_parallel().tp_size
+ 
+         # The parallel block makes attn(norm(x)) and mlp(norm(x)) independent, so
+@@ -471,8 +491,7 @@ class Cohere2MoeModel(nn.Module):
+             ),
+             prefix=add_prefix("layers", prefix),
+         )
+-        norm_eps = getattr(config, "layer_norm_eps", 1e-5)
+-        self.norm = Cohere2MoeLayerNorm(config.hidden_size, eps=norm_eps)
++        self.norm = select_norm_impl(config)
+ 
+     def get_input_embeddings(self, input_ids: Optional[torch.Tensor] = None):
+         """Return the embedding module, or the embedded tensor if ``input_ids``
+@@ -526,6 +545,9 @@ class Cohere2MoeForCausalLM(nn.Module):
+             return self.model.embed_tokens
+         return self.model.get_input_embeddings(input_ids)
+ 
++    def get_attention_sliding_window_size(self) -> Optional[int]:
++        return get_attention_sliding_window_size(self.config)
++
+     @torch.no_grad()
+     def forward(
+         self,
+diff --git a/test/registered/unit/function_call/test_cohere_command4_detector.py b/test/registered/unit/function_call/test_cohere_command4_detector.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3314fd1036d45f53c2ebdc19781ff0d73d911bb7
+--- /dev/null
++++ b/test/registered/unit/function_call/test_cohere_command4_detector.py
+@@ -0,0 +1,326 @@
++import json
++import unittest
++
++from sglang.srt.entrypoints.openai.protocol import Function, Tool
++from sglang.srt.environ import envs
++from sglang.srt.function_call.cohere_command4_detector import (
++    CohereCommand4Detector,
++)
++from sglang.test.ci.ci_register import register_cpu_ci
++
++register_cpu_ci(est_time=4, suite="base-a-test-cpu")
++
++
++class TestCohereCommand4MalformedActionRecovery(unittest.TestCase):
++    def setUp(self):
++        self.tools = [
++            Tool(
++                function=Function(
++                    name=name,
++                    parameters={"type": "object", "properties": {}},
++                )
++            )
++            for name in ("get_weather", "search", "0")
++        ]
++        self.detector = CohereCommand4Detector()
++
++    @staticmethod
++    def _body(action):
++        return json.dumps([action], separators=(",", ":"))
++
++    def _parse(self, action):
++        text = (
++            self.detector.bot_token
++            + self._body(action)
++            + self.detector.eot_token
++        )
++        with envs.SGLANG_FORWARD_UNKNOWN_TOOLS.override(False):
++            return self.detector.detect_and_parse(text, self.tools).calls
++
++    def test_recovers_exact_exposed_name_from_string_id(self):
++        calls = self._parse(
++            {
++                "tool_call_id": "get_weather",
++                "parameters": {"city": "Paris"},
++            }
++        )
++
++        self.assertEqual(len(calls), 1)
++        self.assertEqual(calls[0].name, "get_weather")
++        self.assertEqual(calls[0].tool_index, 0)
++        self.assertEqual(json.loads(calls[0].parameters), {"city": "Paris"})
++
++    def test_canonical_numeric_id_with_tool_name_is_unchanged(self):
++        calls = self._parse(
++            {
++                "tool_call_id": "0",
++                "tool_name": "get_weather",
++                "parameters": {"city": "Paris"},
++            }
++        )
++
++        self.assertEqual(len(calls), 1)
++        self.assertEqual(calls[0].name, "get_weather")
++        self.assertEqual(calls[0].tool_index, 0)
++
++    def test_buffered_streaming_uses_the_same_recovery(self):
++        first = self.detector.parse_streaming_increment(
++            "prefix" + self.detector.bot_token, self.tools
++        )
++        second = self.detector.parse_streaming_increment(
++            self._body(
++                {
++                    "tool_call_id": "search",
++                    "parameters": {"query": "RDNA4"},
++                }
++            )
++            + self.detector.eot_token,
++            self.tools,
++        )
++
++        self.assertEqual(first.normal_text, "prefix")
++        self.assertEqual(first.calls, [])
++        self.assertEqual(len(second.calls), 1)
++        self.assertEqual(second.calls[0].name, "search")
++        self.assertEqual(
++            json.loads(second.calls[0].parameters), {"query": "RDNA4"}
++        )
++
++    def test_numeric_and_non_string_ids_are_not_names(self):
++        # The exposed function named "0" proves that the numeric-id guard is
++        # independent of the exposed-name membership check.
++        for tool_call_id in ("0", 0):
++            with self.subTest(tool_call_id=tool_call_id):
++                self.assertEqual(
++                    self._parse(
++                        {"tool_call_id": tool_call_id, "parameters": {}}
++                    ),
++                    [],
++                )
++
++    def test_unknown_or_inexact_string_ids_are_rejected(self):
++        for tool_call_id in (
++            "unknown",
++            " get_weather ",
++            "GET_WEATHER",
++            "functions.get_weather:0",
++            "call_get_weather",
++        ):
++            with self.subTest(tool_call_id=tool_call_id):
++                self.assertEqual(
++                    self._parse(
++                        {"tool_call_id": tool_call_id, "parameters": {}}
++                    ),
++                    [],
++                )
++
++    def test_explicit_name_fields_are_never_overridden(self):
++        accepted = [
++            (
++                {
++                    "name": "search",
++                    "tool_call_id": "get_weather",
++                    "parameters": {},
++                },
++                "search",
++            ),
++            (
++                {
++                    "tool_name": "search",
++                    "tool_call_id": "get_weather",
++                    "parameters": {},
++                },
++                "search",
++            ),
++            (
++                {
++                    "name": "search",
++                    "tool_name": "get_weather",
++                    "tool_call_id": "get_weather",
++                    "parameters": {},
++                },
++                "search",
++            ),
++        ]
++        for action, expected_name in accepted:
++            with self.subTest(action=action):
++                calls = self._parse(action)
++                self.assertEqual(len(calls), 1)
++                self.assertEqual(calls[0].name, expected_name)
++
++        rejected = [
++            {
++                "name": "unknown",
++                "tool_call_id": "get_weather",
++                "parameters": {},
++            },
++            {
++                "tool_name": "unknown",
++                "tool_call_id": "get_weather",
++                "parameters": {},
++            },
++            {
++                "name": None,
++                "tool_call_id": "get_weather",
++                "parameters": {},
++            },
++            {
++                "tool_name": "",
++                "tool_call_id": "get_weather",
++                "parameters": {},
++            },
++        ]
++        for action in rejected:
++            with self.subTest(action=action):
++                self.assertEqual(self._parse(action), [])
++
++
++class TestCohereCommand4FunctionKeyRecovery(unittest.TestCase):
++    """The second malformed North variant: the name arrives under a string
++    ``function`` key with no ``name``/``tool_name``/``tool_call_id`` field.
++    Observed at 64801 rendered tokens in the post-094 profile A/B, where a
++    semantically correct action was dropped and its raw markup leaked into
++    ``content`` with ``finish_reason == "stop"``.
++    """
++
++    def setUp(self):
++        self.tools = [
++            Tool(
++                function=Function(
++                    name=name,
++                    parameters={"type": "object", "properties": {}},
++                )
++            )
++            for name in ("lookup_record", "get_weather", "search")
++        ]
++        self.detector = CohereCommand4Detector()
++
++    def _parse(self, action):
++        text = (
++            self.detector.bot_token
++            + json.dumps([action], separators=(",", ":"))
++            + self.detector.eot_token
++        )
++        with envs.SGLANG_FORWARD_UNKNOWN_TOOLS.override(False):
++            return self.detector.detect_and_parse(text, self.tools).calls
++
++    def test_recovers_exact_exposed_name_from_string_function(self):
++        calls = self._parse(
++            {"function": "lookup_record", "parameters": {"id": "BANANA42"}}
++        )
++
++        self.assertEqual(len(calls), 1)
++        self.assertEqual(calls[0].name, "lookup_record")
++        self.assertEqual(calls[0].tool_index, 0)
++        self.assertEqual(json.loads(calls[0].parameters), {"id": "BANANA42"})
++
++    def test_verbatim_depth_regression_payload(self):
++        # Byte-for-byte the content the server dropped in
++        # north-mini-tooluse-profile-ab-post094-2026-07-19.json (seed 1).
++        text = (
++            '<|START_ACTION|>[\n    {"function": "lookup_record", '
++            '"parameters": {"id": "BANANA42"}}\n]<|END_ACTION|>'
++        )
++        with envs.SGLANG_FORWARD_UNKNOWN_TOOLS.override(False):
++            result = self.detector.detect_and_parse(text, self.tools)
++
++        self.assertEqual(len(result.calls), 1)
++        self.assertEqual(result.calls[0].name, "lookup_record")
++        self.assertEqual(
++            json.loads(result.calls[0].parameters), {"id": "BANANA42"}
++        )
++        self.assertEqual(result.normal_text, "")
++
++    def test_recovered_function_key_does_not_leak_into_parameters(self):
++        calls = self._parse(
++            {"function": "search", "parameters": {"query": "RDNA4"}}
++        )
++
++        self.assertEqual(len(calls), 1)
++        self.assertNotIn("function", json.loads(calls[0].parameters))
++
++    def test_unknown_or_inexact_function_strings_are_rejected(self):
++        for function in (
++            "unknown",
++            " lookup_record ",
++            "LOOKUP_RECORD",
++            "functions.lookup_record",
++            "lookup_record:0",
++            "",
++        ):
++            with self.subTest(function=function):
++                self.assertEqual(
++                    self._parse({"function": function, "parameters": {}}), []
++                )
++
++    def test_non_string_function_values_are_not_names(self):
++        # The OpenAI nested object is a different shape and must not be
++        # coerced; neither may a list or a bare null.
++        for function in (
++            {"name": "lookup_record", "arguments": "{}"},
++            ["lookup_record"],
++            None,
++            0,
++        ):
++            with self.subTest(function=function):
++                self.assertEqual(
++                    self._parse({"function": function, "parameters": {}}), []
++                )
++
++    def test_explicit_name_fields_win_over_function(self):
++        for action, expected in (
++            (
++                {
++                    "name": "search",
++                    "function": "lookup_record",
++                    "parameters": {},
++                },
++                "search",
++            ),
++            (
++                {
++                    "tool_name": "search",
++                    "function": "lookup_record",
++                    "parameters": {},
++                },
++                "search",
++            ),
++        ):
++            with self.subTest(action=action):
++                calls = self._parse(action)
++                self.assertEqual(len(calls), 1)
++                self.assertEqual(calls[0].name, expected)
++
++    def test_tool_call_id_recovery_still_wins_over_function(self):
++        calls = self._parse(
++            {
++                "tool_call_id": "search",
++                "function": "lookup_record",
++                "parameters": {},
++            }
++        )
++
++        self.assertEqual(len(calls), 1)
++        self.assertEqual(calls[0].name, "search")
++
++    def test_streaming_uses_the_same_recovery(self):
++        first = self.detector.parse_streaming_increment(
++            "prefix" + self.detector.bot_token, self.tools
++        )
++        with envs.SGLANG_FORWARD_UNKNOWN_TOOLS.override(False):
++            second = self.detector.parse_streaming_increment(
++                json.dumps(
++                    [{"function": "search", "parameters": {"query": "gfx1201"}}],
++                    separators=(",", ":"),
++                )
++                + self.detector.eot_token,
++                self.tools,
++            )
++
++        self.assertEqual(first.normal_text, "prefix")
++        self.assertEqual(len(second.calls), 1)
++        self.assertEqual(second.calls[0].name, "search")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/test/registered/unit/models/test_cohere2_moe_norm.py b/test/registered/unit/models/test_cohere2_moe_norm.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..dbcd6938b9017f2d38a3e08afd7609a9914e9087
+--- /dev/null
++++ b/test/registered/unit/models/test_cohere2_moe_norm.py
+@@ -0,0 +1,54 @@
++import unittest
++from types import SimpleNamespace
++
++import torch
++
++from sglang.srt.layers.layernorm import RMSNorm
++from sglang.srt.models.cohere2_moe import (
++    Cohere2MoeLayerNorm,
++    select_norm_impl,
++)
++from sglang.test.ci.ci_register import register_cpu_ci
++
++register_cpu_ci(est_time=4, suite="base-a-test-cpu")
++
++
++class TestCohere2MoeNormSelection(unittest.TestCase):
++    def test_rms_norm_config_uses_rms_semantics_and_epsilon(self):
++        config = SimpleNamespace(
++            hidden_size=4,
++            layer_norm_eps=1e-5,
++            rms_norm_eps=1e-6,
++        )
++
++        norm = select_norm_impl(config)
++
++        self.assertIsInstance(norm, RMSNorm)
++        self.assertEqual(norm.variance_epsilon, config.rms_norm_eps)
++
++        hidden_states = torch.tensor([[1.0, 2.0, 4.0, 8.0]])
++        expected = hidden_states * torch.rsqrt(
++            hidden_states.pow(2).mean(dim=-1, keepdim=True) + config.rms_norm_eps
++        )
++        torch.testing.assert_close(
++            norm.forward_native(hidden_states), expected, rtol=1e-6, atol=1e-6
++        )
++
++    def test_legacy_config_keeps_centered_layer_norm(self):
++        config = SimpleNamespace(
++            hidden_size=4,
++            layer_norm_eps=2e-5,
++            rms_norm_eps=None,
++        )
++
++        norm = select_norm_impl(config)
++
++        self.assertIsInstance(norm, Cohere2MoeLayerNorm)
++        self.assertEqual(norm.variance_epsilon, config.layer_norm_eps)
++
++        hidden_states = torch.tensor([[1.0, 2.0, 4.0, 8.0]])
++        centered = hidden_states - hidden_states.mean(dim=-1, keepdim=True)
++        expected = centered * torch.rsqrt(
++            centered.pow(2).mean(dim=-1, keepdim=True) + config.layer_norm_eps
++        )
++        torch.testing.assert_close(norm(hidden_states), expected, rtol=1e-6, atol=1e-6)
+diff --git a/test/registered/unit/models/test_cohere2_moe_sliding_window.py b/test/registered/unit/models/test_cohere2_moe_sliding_window.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..44fdf27d67636274fbab4b10b17ae58c99e8aaf2
+--- /dev/null
++++ b/test/registered/unit/models/test_cohere2_moe_sliding_window.py
+@@ -0,0 +1,77 @@
++import unittest
++from types import SimpleNamespace
++from unittest.mock import patch
++
++from torch import nn
++
++from sglang.srt.models.cohere2_moe import (
++    Cohere2MoeAttention,
++    Cohere2MoeForCausalLM,
++    get_attention_sliding_window_size,
++)
++from sglang.test.ci.ci_register import register_cpu_ci
++
++register_cpu_ci(est_time=4, suite="base-a-test-cpu")
++
++
++class _StubLinear(nn.Module):
++    def __init__(self, *args, **kwargs):
++        super().__init__()
++
++
++class _StubAttention(nn.Module):
++    def __init__(self, *args, sliding_window_size, **kwargs):
++        super().__init__()
++        self.sliding_window_size = sliding_window_size
++
++
++class TestCohere2MoeSlidingWindow(unittest.TestCase):
++    @staticmethod
++    def _config():
++        return SimpleNamespace(
++            hidden_size=16,
++            num_attention_heads=2,
++            num_key_value_heads=1,
++            head_dim=8,
++            max_position_embeddings=8192,
++            rope_theta=50000.0,
++            layer_types=["sliding_attention", "full_attention"],
++            first_k_dense_replace=0,
++            prefix_dense_sliding_window_pattern=1,
++            sliding_window=4096,
++        )
++
++    def test_hf_inclusive_window_is_converted_to_exclusive_distance(self):
++        config = self._config()
++
++        self.assertEqual(get_attention_sliding_window_size(config), 4095)
++        self.assertIsNone(get_attention_sliding_window_size(SimpleNamespace()))
++
++    def test_only_sliding_layers_receive_the_converted_window(self):
++        config = self._config()
++        module = "sglang.srt.models.cohere2_moe"
++        with (
++            patch(f"{module}.get_parallel", return_value=SimpleNamespace(tp_size=1)),
++            patch(f"{module}.QKVParallelLinear", _StubLinear),
++            patch(f"{module}.RowParallelLinear", _StubLinear),
++            patch(f"{module}.RadixAttention", _StubAttention),
++            patch(f"{module}.get_rope", return_value=nn.Identity()),
++        ):
++            sliding = Cohere2MoeAttention(config, layer_id=0)
++            full = Cohere2MoeAttention(config, layer_id=1)
++
++        self.assertEqual(sliding.sliding_window_size, 4095)
++        self.assertEqual(sliding.attn.sliding_window_size, 4095)
++        self.assertEqual(full.sliding_window_size, -1)
++        self.assertEqual(full.attn.sliding_window_size, -1)
++
++    def test_model_exposes_the_same_window_to_attention_backends(self):
++        model = Cohere2MoeForCausalLM.__new__(Cohere2MoeForCausalLM)
++        nn.Module.__init__(model)
++        model.config = self._config()
++
++        self.assertEqual(model.get_attention_sliding_window_size(), 4095)
++
++
++if __name__ == "__main__":
++    unittest.main()

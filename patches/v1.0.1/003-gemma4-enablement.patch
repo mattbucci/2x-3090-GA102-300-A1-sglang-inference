@@ -1,0 +1,201 @@
+003 gemma4-enablement: Gemma 4 enablement: causal-LM gate, quant-config detection, vision pooler, per-frame video, unified alias
+
+Squash of 5 earlier patches (v1.0.0 numbering), applied in this order:
+
+  004-gemma4-causal-lm-fix
+  023-gemma4-quant-config-detection
+  025-gemma4-vision-pooler-padding-fp32
+  026-gemma4-mm-video-per-frame-batching — From: 3090 team <noreply@anthropic.com>
+  060-gemma4-unified-config-alias-native-tx
+
+Per-patch narratives: patches/README.md.
+---
+diff --git a/python/sglang/srt/configs/model_config.py b/python/sglang/srt/configs/model_config.py
+index 2b9faa135f47d83595e64126e279c1914c5dfece..2dcfce018f21652c63d5985b95640b2074299407 100644
+--- a/python/sglang/srt/configs/model_config.py
++++ b/python/sglang/srt/configs/model_config.py
+@@ -1106,9 +1106,16 @@ class ModelConfig:
+             self.hf_config.model_type == "deepseek_v41"
+             and self.hf_config.vision_n_layers > 0
+         )
++        # CausalLM architectures are text-only even if the config class has
++        # vision/audio attributes (e.g. Gemma4ForCausalLM uses Gemma4Config
++        # which always defines vision_config/audio_config as class defaults)
++        is_causal_lm_only = any(
++            "ForCausalLM" in arch for arch in self.hf_config.architectures
++        ) and not is_multimodal_model(self.hf_config.architectures)
+         self.is_multimodal = (
+             enable_multimodal
+             and not self.is_lm_only
++            and not is_causal_lm_only
+             and (
+                 is_multimodal_model(self.hf_config.architectures)
+                 or has_multimodal_subconfig
+diff --git a/python/sglang/srt/hf_transformers/common.py b/python/sglang/srt/hf_transformers/common.py
+index a0b4113a9819f36ac3679b0db968a91b55b34e62..3a9874bb8e2644e88d12efbdb9dacfef71fc3645 100644
+--- a/python/sglang/srt/hf_transformers/common.py
++++ b/python/sglang/srt/hf_transformers/common.py
+@@ -302,12 +302,24 @@ except ImportError:
+ 
+ 
+ try:
+-    from transformers import Gemma4Config as _HFGemma4Config
+-
+-    class _Gemma4UnifiedConfigAlias(_HFGemma4Config):
+-        model_type = "gemma4_unified"
+-
+-    _CONFIG_REGISTRY["gemma4_unified"] = _Gemma4UnifiedConfigAlias
++    import transformers as _hf_transformers_gemma4u
++
++    # [3090 060] Only alias gemma4_unified -> plain Gemma4Config when transformers
++    # lacks the native family (tx < 5.12). On tx >= 5.12 the alias is strictly
++    # harmful: config.py's registry-first reload re-parses the checkpoint through
++    # plain Gemma4Config, whose vision_config becomes plain Gemma4VisionConfig —
++    # missing the model_patch_size property (= patch_size * pooling_kernel_size)
++    # that Gemma4UnifiedVisionEmbedder reads at construction -> AttributeError at
++    # boot for every gemma4_unified checkpoint. Native tx Gemma4UnifiedConfig
++    # (registered with AutoConfig by transformers itself) builds the correct
++    # Gemma4UnifiedVisionConfig. Mirrors upstream's own Mellum fallback pattern.
++    if getattr(_hf_transformers_gemma4u, "Gemma4UnifiedConfig", None) is None:
++        from transformers import Gemma4Config as _HFGemma4Config
++
++        class _Gemma4UnifiedConfigAlias(_HFGemma4Config):
++            model_type = "gemma4_unified"
++
++        _CONFIG_REGISTRY["gemma4_unified"] = _Gemma4UnifiedConfigAlias
+ except ImportError:
+     pass
+ 
+diff --git a/python/sglang/srt/models/gemma4_causal.py b/python/sglang/srt/models/gemma4_causal.py
+index fecda1cc8adf2accda954fdb31156960b79885f6..632b5f6c85896248857a965718d81e2d91e6bf96 100644
+--- a/python/sglang/srt/models/gemma4_causal.py
++++ b/python/sglang/srt/models/gemma4_causal.py
+@@ -644,11 +644,37 @@ class Gemma4DecoderLayer(nn.Module):
+             2 if use_double_wide_mlp else 1
+         )
+ 
++        # On MoE-block layers (parallel dense+MoE Gemma 4, e.g. 26B), the dense
++        # MLP branch may ship PLAIN BF16 (mlp.{gate,up,down}_proj.weight) when
++        # the calibration recipe kept it BF16. Passing quant_config then makes
++        # the AWQ loader feed the BF16 weight into the qweight slot → NaN
++        # cascade → <pad> spam. Detect from quantization_config.ignore: if an
++        # entry matches `mlp.*proj`, the recipe kept the dense MLP BF16 → use
++        # quant_config=None. Otherwise (fully-quantized ship) keep quant_config.
++        _enable_moe = getattr(config, "enable_moe_block", False)
++        _mlp_quant_config = quant_config
++        if _enable_moe and quant_config is not None:
++            import re as _re
++
++            qc = getattr(config, "quantization_config", None) or {}
++            _ignore = (
++                qc.get("ignore", [])
++                if isinstance(qc, dict)
++                else getattr(qc, "ignore", []) or []
++            )
++            _mlp_kept_bf16 = any(
++                _re.search(r"\.mlp\.(gate|up|down)_proj", str(x))
++                or _re.search(r"^mlp\.(gate|up|down)_proj", str(x))
++                for x in _ignore
++            )
++            if _mlp_kept_bf16:
++                _mlp_quant_config = None
++
+         self.mlp = Gemma4MLP(
+             hidden_size=self.hidden_size,
+             intermediate_size=layer_intermediate_size,
+             hidden_activation=config.hidden_activation,
+-            quant_config=quant_config,
++            quant_config=_mlp_quant_config,
+             prefix=add_prefix("mlp", prefix),
+             reduce_results=False,
+         )
+diff --git a/python/sglang/srt/models/gemma4_mm.py b/python/sglang/srt/models/gemma4_mm.py
+index 0700dab7d8ff7c5f5a7b43e9e30ff747343d7401..5ec22285129c12447fdb97b3371716d2af500c5e 100644
+--- a/python/sglang/srt/models/gemma4_mm.py
++++ b/python/sglang/srt/models/gemma4_mm.py
+@@ -200,27 +200,34 @@ class Gemma4ForConditionalGeneration(PreTrainedModel):
+             self.audio_tower = None
+             self.embed_audio = None
+         elif self.pp_group.is_first_rank:
++            # Gemma 4 calibration recipes keep the multimodal towers in BF16
++            # (recipe ignore: re:.*vision_tower.*, re:.*embed_vision.*,
++            # re:.*audio_tower.*, re:.*embed_audio.*) — the checkpoint stores
++            # them as plain `.weight` tensors with no qweight/scales. Passing
++            # quant_config here makes the AWQ loader allocate weight_packed slots
++            # the BF16 keys silently fail to fill → tower stays at random init
++            # (vision PASSes round/circle but hallucinates content). Pass None.
+             self.vision_tower = Gemma4VisionEncoder(
+                 config=config.vision_config,
+-                quant_config=quant_config,
++                quant_config=None,
+                 prefix=add_prefix("vision_tower", prefix),
+             )
+             self.embed_vision = Gemma4MultimodalEmbedder(
+                 config.vision_config,
+                 config.text_config,
+-                quant_config=quant_config,
++                quant_config=None,
+                 prefix=add_prefix("embed_vision", prefix),
+             )
+             if getattr(config, "audio_config", None) is not None:
+                 self.audio_tower = Gemma4AudioEncoder(
+                     config=config.audio_config,
+-                    quant_config=quant_config,
++                    quant_config=None,
+                     prefix=add_prefix("audio_tower", prefix),
+                 )
+                 self.embed_audio = Gemma4MultimodalEmbedder(
+                     config.audio_config,
+                     config.text_config,
+-                    quant_config=quant_config,
++                    quant_config=None,
+                     prefix=add_prefix("embed_audio", prefix),
+                 )
+             else:
+@@ -592,10 +599,26 @@ class Gemma4ForConditionalGeneration(PreTrainedModel):
+                 pv = pv.to(device=vt.device, dtype=self.language_model.dtype())
+                 pp = pp.to(device=vt.device)
+ 
+-                pooled, pooler_mask = vt(pv, pp)
+-
+-                for hs, mask in zip(pooled, pooler_mask):
+-                    real_tokens = hs[mask]
++                # Process frames one-at-a-time instead of as a single batch.
++                # The batched call (pv shape [num_frames, num_patches, ...])
++                # materializes a one_hot tensor of size num_frames *
++                # num_patches * 2 * position_embedding_size in
++                # Gemma4VisionPatchEmbedder._position_embeddings (~1.24 GB
++                # for 12 frames at pooling_kernel_size=3 / 10240 classes /
++                # bf16), which OOMs on Ampere TP=1 after the LM weights +
++                # KV pool are loaded. Per-frame keeps that allocation at
++                # 1/num_frames the size with the same total throughput
++                # cost (vt is the bottleneck either way at video time).
++                # Also avoids the bsz==1 assertion at attention/vision.py:
++                # 254 that the RDNA4 stack hit on the same model — single-
++                # batch calls satisfy both constraints. Validated 2026-05-04
++                # via gemma4 preset port 23355 — patch 026.
++                num_frames = pv.shape[0]
++                for f in range(num_frames):
++                    pooled_f, mask_f = vt(pv[f : f + 1], pp[f : f + 1])
++                    # pooled_f: [1, output_len, hidden]
++                    # mask_f:   [1, output_len]
++                    real_tokens = pooled_f[0][mask_f[0]]
+                     all_embeds.append(
+                         self.embed_vision(
+                             inputs_embeds=real_tokens.unsqueeze(0)
+diff --git a/python/sglang/srt/models/gemma4_vision.py b/python/sglang/srt/models/gemma4_vision.py
+index c1eab3a5e4023b5fa4009494b0f3a49309fb0507..00e78ddb64620f82dbe448722fbfe541923beed4 100644
+--- a/python/sglang/srt/models/gemma4_vision.py
++++ b/python/sglang/srt/models/gemma4_vision.py
+@@ -497,7 +497,10 @@ class Gemma4VisionPooler(nn.Module):
+         kernel_idxs = kernel_idxs[..., 0] + (max_x // k) * kernel_idxs[..., 1]
+ 
+         weights = F.one_hot(kernel_idxs.long(), length).float() / k_squared
+-        output = weights.transpose(1, 2).to(x.dtype) @ x
++        # Match HF reference: accumulate the avg-pool in FP32, then cast back.
++        # BF16 accumulation over k**2 = 9 patches at hidden_size=1152 loses
++        # precision proportional to bucket variance; FP32 keeps the sum clean.
++        output = (weights.transpose(1, 2) @ x.float()).to(x.dtype)
+         mask = torch.logical_not((weights == 0).all(dim=1))
+         return output, mask
+ 

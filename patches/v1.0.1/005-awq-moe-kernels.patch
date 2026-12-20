@@ -1,0 +1,678 @@
+005 awq-moe-kernels: AWQ MoE kernels: loaders, non-gated experts, zero-point fetch, tuned Triton configs, INT4 GEMV
+
+Squash of 7 earlier patches (v1.0.0 numbering), applied in this order:
+
+  030-fused-moe-w2-presharded-detect
+  052-moe-wna16-nongated-moe
+  067-marlin-moe-zp-multigroup-fetch
+  068-moe-wna16-skipped-embedding-method
+  093-nemotron-moe-triton-config — tuned M=1 Triton MoE config for Nemotron-3-Nano int4 w4a16 on RTX 3090
+  094-gemma4-moe-triton-config — tuned M=1 Triton MoE config for the Gemma 4 MoE int4 w4a16 shape on RTX 3090
+  095-moe-gemv-int4 — decode-time int4 MoE GEMV for the plain GPTQ/AWQ (moe_wna16) Triton path
+
+Per-patch narratives: patches/README.md.
+---
+diff --git a/python/sglang/kernels/jit/csrc/gemm/marlin_moe/marlin_template.h b/python/sglang/kernels/jit/csrc/gemm/marlin_moe/marlin_template.h
+index 688563dbbeb1c1ca88857a930a16b8d705c9599c..dd8a5f0856049f4a0025c1ff87c55827aae2569c 100644
+--- a/python/sglang/kernels/jit/csrc/gemm/marlin_moe/marlin_template.h
++++ b/python/sglang/kernels/jit/csrc/gemm/marlin_moe/marlin_template.h
+@@ -805,16 +805,28 @@ __global__ void Marlin(
+   bool s_sh_wr_pred = threadIdx.x < s_sh_stage;
+ 
+   // Zero-points
++  // Zero-points follow the scales' layout: when a k-tile spans several groups
++  // (group_blocks < thread_k_blocks, e.g. group_size 32 with thread_k 64/128, or
++  // group_size 64 with thread_k 128) every stage holds zp_tb_groups rows and each
++  // thread fetches one int4 of one row (row = threadIdx.x / zp_sh_stride) -- the
++  // same scheme s_gl_rd / s_sh_wr_pred use above. fetch_zp_to_registers() already
++  // reads `sh_zp_stage + cur_group_id * zp_sh_stride`; before this fix only row 0
++  // was ever written (pred `< zp_sh_stride`, no row term) and the global pointer
++  // then skipped zp_tb_groups rows, so groups 1..n of every tile dequantized with
++  // stale zero points (Flint g32 AWQ MoE served token salad at TP=1 and TP=2).
+   int zp_gl_rd;
+   if constexpr (has_zp) {
+     if constexpr (group_blocks == -1) {
+       zp_gl_rd = zp_sh_stride * slice_col + threadIdx.x;
+-    } else {
++    } else if constexpr (group_blocks >= thread_k_blocks) {
+       zp_gl_rd = zp_gl_stride * ((thread_k_blocks * slice_row) / group_blocks) + zp_sh_stride * slice_col + threadIdx.x;
++    } else {
++      zp_gl_rd = zp_gl_stride * ((thread_k_blocks * slice_row) / group_blocks + threadIdx.x / zp_sh_stride) +
++                 zp_sh_stride * slice_col + threadIdx.x % zp_sh_stride;
+     }
+   }
+   auto zp_sh_wr = threadIdx.x;
+-  bool zp_sh_wr_pred = threadIdx.x < zp_sh_stride;
++  bool zp_sh_wr_pred = threadIdx.x < zp_sh_stage;
+ 
+   // We use a different scale layout for grouped and column-wise quantization as
+   // we scale a `half2` tile in column-major layout in the former and in
+diff --git a/python/sglang/kernels/jit/csrc/gemm/marlin_moe/moe_wna16_marlin.cuh b/python/sglang/kernels/jit/csrc/gemm/marlin_moe/moe_wna16_marlin.cuh
+index 4c02faea9728620a7d32e0182ae6785eb7c357a2..972c15ab38a94b11d89ddd7f4f82bea7af6a5e27 100644
+--- a/python/sglang/kernels/jit/csrc/gemm/marlin_moe/moe_wna16_marlin.cuh
++++ b/python/sglang/kernels/jit/csrc/gemm/marlin_moe/moe_wna16_marlin.cuh
+@@ -27,6 +27,10 @@
+ 
+ #include "kernel.h"
+ #include "marlin_template.h"
++// [3090 067] marlin_template.h: zero-point fetch covers every group of a k-tile when
++// group_blocks < thread_k_blocks (group 32 AWQ MoE, group 64 at thread_k 128). This line
++// exists so the JIT build key (which digests this translation unit, not its headers)
++// changes with that header fix.
+ 
+ namespace sglang {
+ 
+diff --git a/python/sglang/kernels/ops/moe/fused_moe_triton_kernels.py b/python/sglang/kernels/ops/moe/fused_moe_triton_kernels.py
+index 713cffed6be5fe09b45e4f53728b7f995104dc54..5ca91e9833c843b796c5e1efefa6e220ccf5950f 100644
+--- a/python/sglang/kernels/ops/moe/fused_moe_triton_kernels.py
++++ b/python/sglang/kernels/ops/moe/fused_moe_triton_kernels.py
+@@ -310,6 +310,81 @@ def fused_moe_kernel_gptq_awq(
+     tl.store(c_ptrs, accumulator, mask=c_mask)
+ 
+ 
++
++# [3090 095] Decode-time int4 (moe_wna16 / AWQ layout) MoE GEMV: one program per routed row and
++# N block, no padded BLOCK_SIZE_M rows and no per-element scale / zero-point gathers. Used for
++# M <= SGLANG_MOE_GEMV_INT4 tokens (0 = off) on the plain GPTQ/AWQ path.
++import os as _os
++
++_MOE_GEMV_INT4_MAX_M = int(_os.environ.get("SGLANG_MOE_GEMV_INT4", "0"))
++
++
++@triton.jit
++def moe_gemv_int4_kernel(a_ptr, b_ptr, c_ptr, s_ptr, z_ptr, w_ptr, ids_ptr,
++                         N, K, stride_am, stride_be, stride_bn, stride_cm,
++                         stride_se, stride_sn, stride_ze, stride_zn,
++                         top_k: tl.constexpr, G: tl.constexpr, NG: tl.constexpr,
++                         BLOCK_N: tl.constexpr, MUL_W: tl.constexpr, HAS_ZP: tl.constexpr):
++    r = tl.program_id(0)
++    pid_n = tl.program_id(1)
++    e = tl.load(ids_ptr + r).to(tl.int64)
++    offs_n = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)
++    nmask = offs_n < N
++    if e < 0:
++        tl.store(c_ptr + r * stride_cm + offs_n, tl.zeros((BLOCK_N,), dtype=c_ptr.dtype.element_ty), mask=nmask)
++        return
++    row = r // top_k
++    BK: tl.constexpr = NG * G           # k per iteration
++    HB: tl.constexpr = BK // 2          # packed bytes per iteration
++    offs_g = tl.arange(0, NG)
++    offs_h = tl.arange(0, G // 2)
++    acc = tl.zeros((BLOCK_N,), dtype=tl.float32)
++    for k0 in range(0, K, BK):
++        g0 = k0 // G
++        # packed weights [BLOCK_N, NG, G//2]
++        boff = offs_n[:, None, None] * stride_bn + (k0 // 2 + offs_g[None, :, None] * (G // 2) + offs_h[None, None, :])
++        kvalid = (k0 + offs_g[None, :, None] * G) < K
++        byt = tl.load(b_ptr + e * stride_be + boff, mask=nmask[:, None, None] & kvalid, other=0).to(tl.int32)
++        lo = (byt & 0xF).to(tl.float32)
++        hi = (byt >> 4).to(tl.float32)
++        gmask = (g0 + offs_g) < (K // G)
++        sc = tl.load(s_ptr + e * stride_se + offs_n[:, None] * stride_sn + (g0 + offs_g)[None, :],
++                     mask=nmask[:, None] & gmask[None, :], other=0.0).to(tl.float32)
++        if HAS_ZP:
++            zb = tl.load(z_ptr + e * stride_ze + (offs_n[:, None] // 2) * stride_zn + (g0 + offs_g)[None, :],
++                         mask=nmask[:, None] & gmask[None, :], other=0).to(tl.int32)
++            zp = ((zb >> ((offs_n[:, None] % 2) * 4)) & 0xF).to(tl.float32)
++        else:
++            zp = tl.full((BLOCK_N, NG), 8.0, tl.float32)
++        # activations: even / odd k within each group
++        ka = k0 + offs_g[:, None] * G + offs_h[None, :] * 2
++        amask = ka < K
++        ae = tl.load(a_ptr + row * stride_am + ka, mask=amask, other=0.0).to(tl.float32)
++        ao = tl.load(a_ptr + row * stride_am + ka + 1, mask=amask, other=0.0).to(tl.float32)
++        part = tl.sum(lo * ae[None, :, :] + hi * ao[None, :, :], axis=2)        # [BLOCK_N, NG] sum_k q*a
++        asum = tl.sum(ae + ao, axis=1)                                             # [NG]  sum_k a
++        acc += tl.sum(sc * (part - zp * asum[None, :]), axis=1)
++    if MUL_W:
++        acc = acc * tl.load(w_ptr + r).to(tl.float32)
++    tl.store(c_ptr + r * stride_cm + offs_n, acc.to(c_ptr.dtype.element_ty), mask=nmask)
++
++
++def _moe_gemv_int4(A, B, C, S, Z, topk_weights, topk_ids, top_k, mul_w, G):
++    R = topk_ids.numel()
++    N = B.shape[1]
++    K = A.shape[1]
++    block_n = 32 if mul_w else 16
++    ng = max(1, min(8, K // G))
++    grid = (R, triton.cdiv(N, block_n))
++    moe_gemv_int4_kernel[grid](
++        A, B, C, S, Z if Z is not None else S, topk_weights.reshape(-1), topk_ids.reshape(-1),
++        N, K, A.stride(0), B.stride(0), B.stride(1), C.stride(-2), S.stride(0), S.stride(1),
++        Z.stride(0) if Z is not None else 0, Z.stride(1) if Z is not None else 0,
++        top_k=top_k, G=G, NG=ng, BLOCK_N=block_n, MUL_W=mul_w, HAS_ZP=Z is not None,
++        num_warps=2, num_stages=3,
++    )
++
++
+ @triton.jit
+ def fused_moe_kernel(
+     # Pointers to matrices
+@@ -1014,6 +1089,18 @@ def invoke_fused_moe_kernel(
+                 f"Expected {num_groups} zero-point groups for K={A.shape[1]} "
+                 f"and group_size={group_size}, got {B_zp.shape[2]}"
+             )
++        if (
++            use_int4_w4a16
++            and 0 < topk_ids.shape[0] <= _MOE_GEMV_INT4_MAX_M
++            and not (c_sorted or fuse_add_to_output or mask_output or lora_preserve_base)
++            and A.shape[1] % block_shape[1] == 0
++            and A.shape[1] == 2 * B.shape[2]
++        ):
++            _moe_gemv_int4(
++                A, B, C, B_scale, B_zp, topk_weights, topk_ids, top_k,
++                mul_routed_weight, block_shape[1],
++            )
++            return
+         fused_moe_kernel_gptq_awq[grid](
+             A,
+             B,
+diff --git a/python/sglang/srt/layers/moe/fused_moe_triton/layer.py b/python/sglang/srt/layers/moe/fused_moe_triton/layer.py
+index 7b3345f49a3f8c3b8c7929151203ddd3055e1162..298c62c1a10e6991e8ed3e031d4c4fbd40d52757 100644
+--- a/python/sglang/srt/layers/moe/fused_moe_triton/layer.py
++++ b/python/sglang/srt/layers/moe/fused_moe_triton/layer.py
+@@ -1057,12 +1057,24 @@ class FusedMoE(torch.nn.Module):
+                     not self.use_presharded_weights,
+                 )
+             elif not is_bias and not self.use_presharded_weights:
+-                # Derive shard size from the loaded weight so padded buffers
+-                # do not cause out-of-bounds indexing into the checkpoint.
+-                loaded_shard_size = loaded_weight.shape[shard_dim] // self.moe_tp_size
+-                loaded_weight = loaded_weight.narrow(
+-                    shard_dim, loaded_shard_size * self.moe_tp_rank, loaded_shard_size
+-                )
++                # CT-format MoE checkpoints pre-shard w2 to per-rank size
++                # before invoking weight_loader (the CT loader does the
++                # global -> per-rank slice on disk read). Native AWQ ships
++                # at full global size. Detect the already-presharded case
++                # and copy through unchanged; otherwise narrow as before.
++                # Without this, CT MoE at TP>=2 silently half-loads w2 on
++                # every rank (upstream's derived loaded_shard_size splits
++                # the already-local slice again and the padded-buffer copy
++                # below masks the size mismatch) — patch 030 narrative.
++                if loaded_weight.shape[shard_dim] != shard_size:
++                    # Derive shard size from the loaded weight so padded buffers
++                    # do not cause out-of-bounds indexing into the checkpoint.
++                    loaded_shard_size = (
++                        loaded_weight.shape[shard_dim] // self.moe_tp_size
++                    )
++                    loaded_weight = loaded_weight.narrow(
++                        shard_dim, loaded_shard_size * self.moe_tp_rank, loaded_shard_size
++                    )
+ 
+         # w2, down_proj: Load into only logical weight of w2.
+         loaded_weight = _maybe_copy_weight_view_before_h2d(loaded_weight)
+diff --git a/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=176,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16.json b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=176,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..75ea5169a0859c6cf845f9271f8a622166f137b7
+--- /dev/null
++++ b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=176,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16.json
+@@ -0,0 +1,88 @@
++{
++    "1": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 16,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1,
++        "num_warps": 1,
++        "num_stages": 2
++    },
++    "2": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "4": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "8": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "16": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "32": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "64": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "128": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "256": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "512": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "1024": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "2048": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "4096": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "8192": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    }
++}
+\ No newline at end of file
+diff --git a/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=176,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16_down.json b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=176,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16_down.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..87a18a556dd7fe352ce7ef92c2d279227b961cb7
+--- /dev/null
++++ b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=176,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16_down.json
+@@ -0,0 +1,88 @@
++{
++    "1": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 16,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 1,
++        "num_warps": 2,
++        "num_stages": 4
++    },
++    "2": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "4": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "8": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "16": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "32": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "64": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "128": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "256": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "512": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "1024": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "2048": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "4096": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "8192": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    }
++}
+\ No newline at end of file
+diff --git a/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=464,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16.json b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=464,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f52503185f2c002638ac637735494499b8a6977
+--- /dev/null
++++ b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=464,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16.json
+@@ -0,0 +1,88 @@
++{
++    "1": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 16,
++        "BLOCK_SIZE_K": 256,
++        "GROUP_SIZE_M": 1,
++        "num_warps": 4,
++        "num_stages": 2
++    },
++    "2": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "4": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "8": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "16": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "32": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "64": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "128": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "256": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "512": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "1024": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "2048": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "4096": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "8192": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    }
++}
+\ No newline at end of file
+diff --git a/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=464,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16_down.json b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=464,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16_down.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..75a41be8ad3ea63dc3438ef21ac20d84c96547ed
+--- /dev/null
++++ b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_8_0/E=128,N=464,device_name=NVIDIA_GeForce_RTX_3090,dtype=int4_w4a16_down.json
+@@ -0,0 +1,88 @@
++{
++    "1": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 16,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 1,
++        "num_warps": 1,
++        "num_stages": 4
++    },
++    "2": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "4": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "8": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "16": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "32": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "64": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "128": {
++        "BLOCK_SIZE_M": 16,
++        "BLOCK_SIZE_N": 32,
++        "BLOCK_SIZE_K": 64,
++        "GROUP_SIZE_M": 1
++    },
++    "256": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "512": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "1024": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "2048": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "4096": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    },
++    "8192": {
++        "BLOCK_SIZE_M": 64,
++        "BLOCK_SIZE_N": 64,
++        "BLOCK_SIZE_K": 32,
++        "GROUP_SIZE_M": 8
++    }
++}
+\ No newline at end of file
+diff --git a/python/sglang/srt/layers/quantization/moe_wna16.py b/python/sglang/srt/layers/quantization/moe_wna16.py
+index 958dcaacfd7e222de1e68f4e1034e0f40592733f..d66a8b66dfbe16cc6e9beffbe2bb22f23b0685bd 100644
+--- a/python/sglang/srt/layers/quantization/moe_wna16.py
++++ b/python/sglang/srt/layers/quantization/moe_wna16.py
+@@ -212,10 +212,17 @@ class MoeWNA16Config(QuantizationConfig):
+         from sglang.srt.layers.linear import LinearBase
+         from sglang.srt.layers.moe.fused_moe_triton.layer import FusedMoE
+ 
++        # [3090 068] Only Linear / FusedMoE layers take a quant method here. A skipped prefix
++        # that is an embedding (e.g. modules_to_not_convert = [lm_head, embed_tokens])
++        # must fall through to None so VocabParallelEmbedding picks its own
++        # UnquantizedEmbeddingMethod — returning UnquantizedLinearMethod for it
++        # raised NotImplementedError('must implement the embedding method').
+         if is_layer_skipped_quant(prefix, self.modules_to_not_convert):
+             if isinstance(layer, FusedMoE):
+                 return UnquantizedFusedMoEMethod()
+-            return UnquantizedLinearMethod()
++            if isinstance(layer, LinearBase):
++                return UnquantizedLinearMethod()
++            return None
+         elif isinstance(layer, LinearBase):
+             if self.linear_quant_method == "gptq":
+                 return self._get_gptq_config().get_quant_method(layer, prefix)
+@@ -295,6 +302,13 @@ class MoeWNA16Method(FusedMoEMethodBase):
+         layer.group_size = group_size
+         layer.group_size_div_factor = group_size_div_factor
+ 
++        # Non-gated MoE (e.g. NemotronH squared-ReLU) has only up_proj, no gate,
++        # so the fused gate_up param is 1x intermediate (not 2x). The base
++        # FusedMoE layer already carries is_gated on moe_runner_config; respect it
++        # here too (moe_wna16 previously hardcoded the gated 2x layout).
++        is_gated = getattr(layer.moe_runner_config, "is_gated", True)
++        gate_up_mult = 2 if is_gated else 1
++
+         strategy = FusedMoeWeightScaleSupported.GROUP.value
+         extra_weight_attrs.update({"quant_method": strategy, "is_transposed": False})
+ 
+@@ -307,7 +321,7 @@ class MoeWNA16Method(FusedMoEMethodBase):
+         w13_qweight = torch.nn.Parameter(
+             torch.empty(
+                 num_experts,
+-                2 * intermediate_size_per_partition,
++                gate_up_mult * intermediate_size_per_partition,
+                 hidden_size // bit8_pack_factor,
+                 dtype=torch.uint8,
+             ),
+@@ -332,7 +346,7 @@ class MoeWNA16Method(FusedMoEMethodBase):
+         w13_scales = torch.nn.Parameter(
+             torch.zeros(
+                 num_experts,
+-                2 * intermediate_size_per_partition,
++                gate_up_mult * intermediate_size_per_partition,
+                 hidden_size // group_size,
+                 dtype=params_dtype,
+             ),
+@@ -357,7 +371,7 @@ class MoeWNA16Method(FusedMoEMethodBase):
+             w13_qzeros = torch.nn.Parameter(
+                 torch.zeros(
+                     num_experts,
+-                    2 * intermediate_size_per_partition // bit8_pack_factor,
++                    gate_up_mult * intermediate_size_per_partition // bit8_pack_factor,
+                     hidden_size // group_size,
+                     dtype=torch.uint8,
+                 ),
+@@ -417,9 +431,14 @@ class MoeWNA16Method(FusedMoEMethodBase):
+         layer: torch.nn.Module,
+         dispatch_output: StandardDispatchOutput,
+     ) -> CombineInput:
+-        assert self.moe_runner_config.activation == "silu", (
+-            "Only SiLU activation is supported."
+-        )
++        # Gated MoE: SiLU (Qwen/Mixtral) + GeLU (Gemma 4 gelu_pytorch_tanh) are
++        # wired here. Non-gated MoE (is_gated=False, e.g. NemotronH squared-ReLU)
++        # lets the Triton MoE runner handle the activation (relu2) — added
++        # upstream for non-gated archs.
++        assert (
++            not self.moe_runner_config.is_gated
++            or self.moe_runner_config.activation in ("silu", "gelu")
++        ), "Only SiLU/GELU activation is supported for gated MoE."
+ 
+         quant_info = self.get_triton_quant_info(layer)
+         return self.runner.run(dispatch_output, quant_info)
+@@ -530,7 +549,10 @@ class MoeWNA16Method(FusedMoEMethodBase):
+                     layer.moe_tp_size, -1, loaded_weight.size(1)
+                 )[moe_tp_rank]
+                 for local_expert_id in _local_expert_ids(layer, expert_id):
+-                    if shard_id == "w1":
++                    if not getattr(layer.moe_runner_config, "is_gated", True):
++                        # Non-gated: single up_proj fills the whole (1x) w13_qzeros.
++                        param.data[local_expert_id] = tensor
++                    elif shard_id == "w1":
+                         param.data[local_expert_id, : shard_size // 2] = tensor
+                     else:
+                         param.data[local_expert_id, shard_size // 2 :] = tensor

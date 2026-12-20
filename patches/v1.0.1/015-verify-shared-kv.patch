@@ -1,0 +1,425 @@
+015 verify-shared-kv: Shared-KV verify kernels: sinks, SWA, tiles, split count, stages, token-block index
+
+Squash of 6 earlier patches (v1.0.0 numbering), applied in this order:
+
+  081-verify-shared-kv-cuda-sinks — grouped (GQA) target verify for DFlash on CUDA
+  082-verify-shared-kv-swa — sliding-window layers on the grouped target-verify kernel
+  085-verify-shared-kv-tile — stage-1 tile override for the grouped target-verify kernel
+  086-verify-shared-kv-max-splits — env bound for the stage-1 split grid of the grouped verify kernel
+  088-verify-mla-stage1-num-stages — pipeline depth knob for the shared-KV verify kernel
+  089-kv-index-token-blocks — block-parallel KV index gather for every pack_read_stream caller
+
+Per-patch narratives: patches/README.md.
+---
+diff --git a/python/sglang/kernels/ops/attention/verify_mla.py b/python/sglang/kernels/ops/attention/verify_mla.py
+index 14d6ea97469285a55c1594a68da940d39923ef82..1dbcb2a2b56e7e3c63adc4177699ff74e9508bf2 100644
+--- a/python/sglang/kernels/ops/attention/verify_mla.py
++++ b/python/sglang/kernels/ops/attention/verify_mla.py
+@@ -12,13 +12,53 @@ score(h,i,t) = q_nope[i,h] · c_KV[t]  +  q_pe[i,h] · k_pe[t]      # 512 dot +
+ out(h,i)     = Σ_t softmax_t · c_KV[t]                            # V = c_KV
+ """
+ 
++import os
++
+ import torch
+ import triton
+ import triton.language as tl
++from triton.runtime.errors import OutOfResources
+ 
+ from sglang.kernels.ops.attention.verify_splitkv import _AMD_LAUNCH_KWARGS
++# [3090 081] Ampere has no fp8 tensor-core dot: keep q/p in the model dtype and upcast K/V.
++from sglang.kernels.ops.attention.verify_splitkv import _UPCAST_K
++
++_VERIFY_SWA = os.environ.get("SGLANG_VERIFY_SHARED_KV_SWA", "1") != "0"
++
++
++def _env_stage1_num_stages(default=1):
++    """[3090 088] SGLANG_VERIFY_SHARED_KV_STAGES: Triton pipeline depth of the stage-1 KV loop.
++
++    The loop gathers K/V through the page table, so a deeper software pipeline overlaps the
++    loads of the next tiles with the dots of the current one. Unset / malformed = 1.
++    """
++    raw = os.environ.get("SGLANG_VERIFY_SHARED_KV_STAGES", "").strip()
++    try:
++        return min(max(int(raw), 1), 4) if raw else default
++    except ValueError:
++        return default
++
++
++_STAGE1_NUM_STAGES = _env_stage1_num_stages()
++
++
++def _env_max_splits(default=32):
++    """[3090 086] SGLANG_VERIFY_SHARED_KV_MAX_SPLITS: upper bound of the stage-1 split grid.
++
++    With one head block per launch (TP-split GQA heads on a wide BLOCK_H) the upstream
++    bound of 32 leaves most SMs idle; ~1 program per SM is the optimum on GA102 (82 SMs).
++    """
++    raw = os.environ.get("SGLANG_VERIFY_SHARED_KV_MAX_SPLITS", "").strip()
++    if not raw:
++        return default
++    try:
++        val = int(raw)
++    except ValueError:
++        return default
++    return val if 1 <= val <= 512 else default
++
+ 
+-MAX_N_SPLITS = 32  # Grid split dim upper bound
++MAX_N_SPLITS = _env_max_splits()  # Grid split dim upper bound
+ TARGET_PROGRAMS = 512  # Target total stage-1 programs
+ 
+ DEFAULT_BLOCK_H = (
+@@ -34,11 +74,35 @@ _BLOCK_CONFIG = {
+ }
+ 
+ 
++
++def _env_tile():
++    """SGLANG_VERIFY_SHARED_KV_TILE="BLOCK_H,BLOCK_N,num_warps" overrides the
++    stage-1 tile for every head_dim (unset / malformed = the table above)."""
++    raw = os.environ.get("SGLANG_VERIFY_SHARED_KV_TILE", "").strip()
++    if not raw:
++        return None
++    try:
++        block_h, block_n, num_warps = (int(x) for x in raw.split(","))
++    except ValueError:
++        return None
++    if block_h < 1 or block_h & (block_h - 1) or block_n < 1 or num_warps < 1:
++        return None
++    return (block_h, block_n, num_warps)
++
++
++_ENV_TILE = _env_tile()
++# head_dims whose env tile overflowed shared memory at compile time (e.g. a
++# 256-key tile over a bf16 KV); they keep the table tile for the process.
++_ENV_TILE_OVERFLOW = set()
++
++
+ def block_config(head_dim):
+     """
+     Return (BLOCK_H, BLOCK_N, num_warps) for a head_dim; default for untuned
+     dims. BLOCK_H must be a power of 2 (heads beyond H_Q are masked).
+     """
++    if _ENV_TILE is not None and head_dim not in _ENV_TILE_OVERFLOW:
++        return _ENV_TILE
+     return _BLOCK_CONFIG.get(
+         head_dim, (DEFAULT_BLOCK_H, DEFAULT_BLOCK_N, DEFAULT_NUM_WARPS)
+     )
+@@ -93,9 +157,12 @@ def _verify_mla_prefix_stage1(
+     BLOCK_DV: tl.constexpr,
+     BLOCK_N: tl.constexpr,
+     SLIDING_WINDOW_SIZE: tl.constexpr,
++    UPCAST_K: tl.constexpr = False,
+ ):
+     cur_batch = tl.program_id(0)
+     head_block = tl.program_id(1)
++    # [3090 081] compute dtype: the model dtype when upcasting an fp8 cache, else the cache dtype.
++    CDT: tl.constexpr = Q.dtype.element_ty if UPCAST_K else K_Buffer.dtype.element_ty
+     split_kv_id = tl.program_id(2)
+ 
+     # row tile size for each workgroup
+@@ -146,13 +213,13 @@ def _verify_mla_prefix_stage1(
+             Q + q_row[:, None] + offs_dn[None, :],
+             mask=row_mask[:, None] & (offs_dn[None, :] < NOPE_DIM),
+             other=0.0,
+-        ).to(K_Buffer.dtype.element_ty)
++        ).to(CDT)
+         if PE_DIM > 0:
+             q_pe = tl.load(
+                 Q + q_row[:, None] + (NOPE_DIM + offs_dp)[None, :],
+                 mask=row_mask[:, None] & (offs_dp[None, :] < PE_DIM),
+                 other=0.0,
+-            ).to(K_Buffer.dtype.element_ty)
++            ).to(CDT)
+ 
+         if SLIDING_WINDOW_SIZE > 0:
+             # extend_attention_fwd's rule on the pre-windowed prefix list: draft query
+@@ -176,14 +243,14 @@ def _verify_mla_prefix_stage1(
+                 K_Buffer + base + offs_dn[:, None],
+                 mask=(offs_dn[:, None] < NOPE_DIM) & n_mask[None, :],
+                 other=0.0,
+-            )
++            ).to(CDT)
+             qk = tl.dot(q_nope, k_nope)
+             if PE_DIM > 0:
+                 k_pe = tl.load(
+                     K_Buffer + base + (NOPE_DIM + offs_dp)[:, None],
+                     mask=(offs_dp[:, None] < PE_DIM) & n_mask[None, :],
+                     other=0.0,
+-                )
++                ).to(CDT)
+                 qk += tl.dot(q_pe, k_pe)
+             qk *= sm_scale * k_scale
+             qk = tl.where(n_mask[None, :], qk, float("-inf"))
+@@ -201,7 +268,7 @@ def _verify_mla_prefix_stage1(
+                 + offs_dv[None, :],
+                 mask=n_mask[:, None] & (offs_dv[None, :] < V_HEAD_DIM),
+                 other=0.0,
+-            )
++            ).to(CDT)
+             n_e_max = tl.maximum(tl.max(qk, 1), e_max)
+             if SLIDING_WINDOW_SIZE > 0:
+                 # a row whose keys so far are all outside the window stays at -inf
+@@ -254,6 +321,7 @@ def _verify_mla_combine_stage2(
+     V_Extend,
+     O_Out,
+     sm_scale,
++    Sinks,  # [3090 081] [H_Q] learned per-head sink logits (read only when HAS_SINKS)
+     qo_indptr,
+     kv_indptr,
+     num_splits,
+@@ -281,6 +349,7 @@ def _verify_mla_combine_stage2(
+     KV_GROUP_NUM: tl.constexpr,
+     HAS_KV_HEADS: tl.constexpr,
+     IS_CAUSAL: tl.constexpr,
++    HAS_SINKS: tl.constexpr = False,
+ ):
+     cur_batch = tl.program_id(0)
+     cur_head = tl.program_id(1)
+@@ -382,9 +451,17 @@ def _verify_mla_combine_stage2(
+ 
+     # ---- (c) final LSE merge (prefix vs draft) ----------------------------
+     mm = tl.maximum(lse_prefix, lse_draft)
++    if HAS_SINKS:
++        # [3090 081] a learned sink is a per-head logit with no value: it joins the
++        # softmax denominator only (extend_attention: deno += exp(sink - e_max)).
++        cur_sink = tl.load(Sinks + cur_head).to(tl.float32)
++        mm = tl.maximum(mm, cur_sink)
+     wp = tl.exp(lse_prefix - mm)
+     wd = tl.exp(lse_draft - mm)
+-    o = (o_prefix * wp[:, None] + o_draft * wd[:, None]) / (wp + wd)[:, None]
++    den = wp + wd
++    if HAS_SINKS:
++        den += tl.exp(cur_sink - mm)
++    o = (o_prefix * wp[:, None] + o_draft * wd[:, None]) / den[:, None]
+ 
+     offs_oo = (
+         (cur_q_start + offs_l)[:, None] * stride_oobs
+@@ -400,7 +477,8 @@ def _verify_mla_combine_stage2(
+ 
+ class VerifyMLA:
+     block_config = staticmethod(block_config)
+-    prefix_num_stages = 1
++    # [3090 088] SGLANG_VERIFY_SHARED_KV_STAGES (unset = upstream's 1)
++    prefix_num_stages = _STAGE1_NUM_STAGES
+ 
+     def __init__(
+         self,
+@@ -515,6 +593,7 @@ class VerifyMLA:
+             BLOCK_DV=triton.next_power_of_2(self.v_head_dim),
+             BLOCK_N=self.block_n,
+             SLIDING_WINDOW_SIZE=sliding_window_size,
++            UPCAST_K=_UPCAST_K,
+             num_warps=self.num_warps,
+             num_stages=self.prefix_num_stages,
+             **_AMD_LAUNCH_KWARGS,
+@@ -532,6 +611,7 @@ class VerifyMLA:
+         kv_indptr,
+         sm_scale,
+         is_causal=True,
++        sinks=None,
+     ):
+         grid = (bs, self.h_q)
+         _verify_mla_combine_stage2[grid](
+@@ -542,6 +622,7 @@ class VerifyMLA:
+             v_extend,
+             o_out,
+             sm_scale,
++            sinks if sinks is not None else qo_indptr,  # dummy pointer when HAS_SINKS is False
+             qo_indptr,
+             kv_indptr,
+             num_splits,
+@@ -569,6 +650,7 @@ class VerifyMLA:
+             KV_GROUP_NUM=self.kv_group_num,
+             HAS_KV_HEADS=self.has_kv_heads,
+             IS_CAUSAL=is_causal,
++            HAS_SINKS=sinks is not None,
+             num_warps=4,
+             num_stages=1,
+         )
+@@ -589,6 +671,7 @@ class VerifyMLA:
+         v_scale=1.0,
+         is_causal=True,
+         sliding_window_size=-1,
++        sinks=None,
+     ):
+         if o_out is None:
+             o_out = torch.empty(
+@@ -624,6 +707,7 @@ class VerifyMLA:
+             kv_indptr,
+             sm_scale,
+             is_causal=is_causal,
++            sinks=sinks,
+         )
+         return o_out
+ 
+@@ -704,11 +788,26 @@ def can_handle(
+     (TritonAttnBackend does: ``use_verify_shared_kv = ... and self.topk == 1``).
+     At topk > 1 the tree is not causal and this path must stay disabled."""
+     # No exotic features.
+-    if sinks is not None:
++    # [3090 081] learned sinks ARE handled: a [H_Q] tensor joins the final LSE merge.
++    if sinks is not None and (
++        not torch.is_tensor(sinks) or sinks.dim() != 1 or sinks.shape[0] != q_extend.shape[1]
++    ):
+         return False
+     has_window = sliding_window_size is not None and sliding_window_size > 0
++    if has_window and is_causal:
++        # [3090 082] a causal sliding-window layer (target verify) is served by the plain
++        # causal combine: the prefix kernel masks the rows' expired keys, and a draft block
++        # no wider than the window needs no mask among its own rows.
++        # SGLANG_VERIFY_SHARED_KV_SWA=0 restores the fallback.
++        if not _VERIFY_SWA:
++            return False
++        try:
++            if int(max_len_extend) > min(int(sliding_window_size), 64):
++                return False
++        except (TypeError, ValueError):
++            return False
+     # the windowed combine serves the DSpark draft's non-causal block only
+-    if has_window and (not allow_sliding_window or is_causal):
++    elif has_window and not allow_sliding_window:
+         return False
+     if logit_cap and logit_cap > 0:
+         return False
+@@ -850,37 +949,52 @@ def verify_shared_kv_fwd(
+     if max_bs is None or max_bs < bs:
+         max_bs = bs
+     windowed = sliding_window_size is not None and sliding_window_size > 0
+-    if windowed:
++    # [3090 082] a causal windowed layer keeps the plain combine (see can_handle)
++    if windowed and not is_causal:
+         # verify_mla_window subclasses VerifyMLA, so it imports this module
+         from sglang.kernels.ops.attention.verify_mla_window import WindowedVerifyMLA
+ 
+         vmla_cls = WindowedVerifyMLA
+     else:
+         vmla_cls = VerifyMLA
+-    vk = _get_vmla(
+-        max_bs,
+-        h_q,
+-        head_dim,
+-        v_head_dim,
+-        l_ext,
+-        q_extend.device,
+-        kv_group_num,
+-        vmla_cls,
+-    )
+-    vk(
+-        q_extend,
+-        _unit_stride_rows(k_extend),
+-        _unit_stride_rows(v_extend),
+-        k_buffer,
+-        v_buffer,
+-        qo_indptr,
+-        kv_indptr,
+-        kv_indices,
+-        sm_scale,
+-        o_out=o_extend,
+-        k_scale=k_scale,
+-        v_scale=v_scale,
+-        is_causal=is_causal,
+-        sliding_window_size=sliding_window_size if windowed else -1,
+-    )
++
++    def _launch():
++        vk = _get_vmla(
++            max_bs,
++            h_q,
++            head_dim,
++            v_head_dim,
++            l_ext,
++            q_extend.device,
++            kv_group_num,
++            vmla_cls,
++        )
++        vk(
++            q_extend,
++            _unit_stride_rows(k_extend),
++            _unit_stride_rows(v_extend),
++            k_buffer,
++            v_buffer,
++            qo_indptr,
++            kv_indptr,
++            kv_indices,
++            sm_scale,
++            o_out=o_extend,
++            k_scale=k_scale,
++            v_scale=v_scale,
++            is_causal=is_causal,
++            sliding_window_size=sliding_window_size if windowed else -1,
++            sinks=sinks,
++        )
++
++    # 3090 patch 085: an env tile that overflows shared memory at compile time is
++    # remembered for this head_dim and the table tile serves from then on.
++    try:
++        _launch()
++    except OutOfResources:
++        if _ENV_TILE is None or head_dim in _ENV_TILE_OVERFLOW:
++            raise
++        _ENV_TILE_OVERFLOW.add(head_dim)
++        _VMLA_CACHE.clear()
++        _launch()
+     return True
+diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglang/srt/layers/attention/triton_backend.py
+index 58be8233e21dd0763f809de71fa211f4bbd4902d..3dafed4178513418c1f2cb818f1d4882897b772f 100644
+--- a/python/sglang/srt/layers/attention/triton_backend.py
++++ b/python/sglang/srt/layers/attention/triton_backend.py
+@@ -168,6 +168,16 @@ def _mla_decode_kv_splits_cap(
+ 
+ 
+ def _should_use_verify_shared_kv(model_config, topk, use_mla, use_verify_splitkv):
++    # [3090 081] CUDA GQA opt-in: the grouped kernel reads each KV head's prefix once per
++    # head block instead of once per query head (Flint TP=2: 16 Q / 2 KV per rank, 8x).
++    # Sinks merge in stage 2; SWA layers still fall back (can_handle).
++    if (
++        _is_cuda
++        and topk == 1
++        and not use_mla
++        and os.environ.get("SGLANG_VERIFY_SHARED_KV_CUDA", "0") == "1"
++    ):
++        return use_verify_splitkv
+     if not is_gfx95_supported() or topk != 1:
+         return False
+     if use_mla:
+diff --git a/python/sglang/srt/mem_cache/kv/alloc/runner_ids.py b/python/sglang/srt/mem_cache/kv/alloc/runner_ids.py
+index 8f872dea67d2f5bbb370391b591e756a3b753948..aefcec60fe73e41eec8188b150809d25a70ac29a 100644
+--- a/python/sglang/srt/mem_cache/kv/alloc/runner_ids.py
++++ b/python/sglang/srt/mem_cache/kv/alloc/runner_ids.py
+@@ -62,6 +62,7 @@ DCP index kernels select them.
+ from __future__ import annotations
+ 
+ import functools
++import os
+ from typing import Dict, Optional, Tuple
+ 
+ import msgspec
+@@ -89,6 +90,14 @@ from sglang.srt.utils import is_npu
+ 
+ _is_npu = is_npu()
+ 
++# [3090 089] block-parallel KV index gather for every pack_read_stream caller
++_KV_INDEX_TOKEN_BLOCKS = os.environ.get("SGLANG_KV_INDEX_TOKEN_BLOCKS", "0").strip().lower() in (
++    "1",
++    "true",
++    "yes",
++    "on",
++)
++
+ 
+ def _localized(name: str, space: IdSpace, localize) -> IdSpace:
+     """``space`` behind an NPU DCP rank's localization of the write window."""
+@@ -742,6 +751,11 @@ class RunnerIds:
+         falls back to the table width). The packed-table build path has its
+         own parallelism and ignores the count."""
+         bs = int(seq_lens.numel())
++        # [3090 089] SGLANG_KV_INDEX_TOKEN_BLOCKS=1: callers that still ask for the serial
++        # one-program-per-request gather (DFlash verify/draft, the triton backend's decode
++        # stream) get the token-block grid EAGLE already uses. Any block count is correct.
++        if num_token_blocks == 1 and _KV_INDEX_TOKEN_BLOCKS:
++            num_token_blocks = None
+         if num_token_blocks is None:
+             num_token_blocks = spec_kv_index_token_blocks(
+                 table_width=self.req_to_token.size(1),

@@ -1,0 +1,224 @@
+007 load-pool-and-prefill-guards: Load, KV-pool and prefill guards: load timeout, pool sizing, graph quant config, unit-scale skip, NaN abort
+
+Squash of 5 earlier patches (v1.0.0 numbering), applied in this order:
+
+  049-tp-load-timeout-cold-cache — From: 3090 team <noreply@anthropic.com>
+  062-kv-pool-sizing-gc
+  073-prefill-graph-quant-config-resolve
+  091-kv-skip-unit-scale — skip the divide-by-1.0 on the fp8 KV write
+  103-prefill-nan-logits-abort-no-cache — a prefill whose sampled row holds NaN is aborted and never cached
+
+Per-patch narratives: patches/README.md.
+---
+diff --git a/python/sglang/srt/layers/logits_processor.py b/python/sglang/srt/layers/logits_processor.py
+index 401b9176260bb688ad16691ae5bb49d1efa5f77a..a53512f78ddafa9f21c51dcef6a4cc1504d260b3 100644
+--- a/python/sglang/srt/layers/logits_processor.py
++++ b/python/sglang/srt/layers/logits_processor.py
+@@ -260,6 +260,10 @@ class LogitsProcessorOutput:
+     # The last hidden layers
+     hidden_states: Optional[torch.Tensor] = None
+ 
++    # RDNA4: per-row "the sampled logits hold NaN" flag of a prefill, set by
++    # ModelRunner.sample before the sampler sanitizes the row.
++    nan_rows: Optional[torch.Tensor] = None
++
+     # Original flattened token indices when only a subset of hidden rows is captured.
+     hidden_states_token_indices: Optional[torch.Tensor] = None
+     # None means next_token_logits is the full [rows, V] logits.
+diff --git a/python/sglang/srt/managers/scheduler_components/batch_result_processor.py b/python/sglang/srt/managers/scheduler_components/batch_result_processor.py
+index c571573e2a43014c81a1e8e75097c88b3dc6375f..527b498fe81930adac1e1937b9fdad981ecd9254 100644
+--- a/python/sglang/srt/managers/scheduler_components/batch_result_processor.py
++++ b/python/sglang/srt/managers/scheduler_components/batch_result_processor.py
+@@ -480,9 +480,33 @@ class SchedulerBatchResultProcessor:
+             # Check finish conditions
+             logprob_pt = 0
+ 
++            nan_rows = getattr(logits_output, "nan_rows", None)
++            nan_rows = nan_rows.tolist() if nan_rows is not None else None
++            if nan_rows is not None and len(nan_rows) != len(batch.reqs):
++                nan_rows = None
++
+             for i, (req, next_token_id) in enumerate(zip(batch.reqs, next_token_ids)):
+                 is_middle_chunk = req is batch.chunked_req
+                 should_commit_output = still_in_batch_rows[i] and not is_middle_chunk
++                if (
++                    nan_rows is not None
++                    and nan_rows[i]
++                    and should_commit_output
++                    and req.discard_output_reason is None
++                ):
++                    # RDNA4: do not sample from, or cache, a broken prefill.
++                    logger.error(
++                        "Prefill of request %s returned NaN logits "
++                        "(%d prompt tokens, %d cached); aborted, not cached.",
++                        req.rid,
++                        len(req.origin_input_ids),
++                        req.cached_tokens,
++                    )
++                    req.skip_radix_cache_insert = True
++                    req.discard_output_reason = FINISH_ABORT(
++                        "Prefill returned non-finite logits; retry the request",
++                        HTTPStatus.INTERNAL_SERVER_ERROR,
++                    )
+                 # A reason here finishes the request without committing this
+                 # forward's output: a failed KV load or an unusable sampling mask.
+                 discard_finish_reason = (
+diff --git a/python/sglang/srt/mem_cache/memory_pool.py b/python/sglang/srt/mem_cache/memory_pool.py
+index 9d14d186c3bfa098ada53780b5806ec8a67a23e0..97492b3ee4f5aa5e0a3ec431a40a5e2b137ce5af 100644
+--- a/python/sglang/srt/mem_cache/memory_pool.py
++++ b/python/sglang/srt/mem_cache/memory_pool.py
+@@ -113,6 +113,9 @@ if TYPE_CHECKING:
+ 
+ logger = logging.getLogger(__name__)
+ 
++# SGLANG_KV_SKIP_UNIT_SCALE=0 restores the unconditional fp8 KV scale divide.
++_SKIP_UNIT_KV_SCALE = os.environ.get("SGLANG_KV_SKIP_UNIT_SCALE", "1") != "0"
++
+ # Debug-only invariant in the Mamba slot-donation path calls tensor.item(), which
+ # forces a per-request cudaStreamSynchronize on the scheduler thread and can stall
+ # the scheduler under load. Off by default; set SGLANG_MAMBA_DEBUG_ASSERTS=1 to
+@@ -3385,9 +3388,10 @@ class MHATokenToKVPool(KVCache, MHAKVView):
+             return
+ 
+         if cache_k.dtype != self.dtype:
+-            if k_scale is not None:
++            # SWAKVPool forwards a default scale of exactly 1.0: skip the divide-by-one launch.
++            if k_scale is not None and not (_SKIP_UNIT_KV_SCALE and type(k_scale) is float and k_scale == 1.0):
+                 cache_k.div_(k_scale)
+-            if v_scale is not None:
++            if v_scale is not None and not (_SKIP_UNIT_KV_SCALE and type(v_scale) is float and v_scale == 1.0):
+                 cache_v.div_(v_scale)
+             cache_k = cache_k.to(self.dtype)
+             cache_v = cache_v.to(self.dtype)
+diff --git a/python/sglang/srt/model_executor/model_runner.py b/python/sglang/srt/model_executor/model_runner.py
+index c766f4aae4f4b4fd85ca19b764b530326b390276..2a2947f8494b9e38c17c1adcb8c3253e215d6c47 100644
+--- a/python/sglang/srt/model_executor/model_runner.py
++++ b/python/sglang/srt/model_executor/model_runner.py
+@@ -17,9 +17,11 @@ from __future__ import annotations
+ 
+ import contextlib
+ import functools
++import gc
+ import inspect
+ import logging
+ import math
++import os
+ import time
+ from dataclasses import dataclass
+ from typing import Callable, List, Optional, Union
+@@ -322,6 +324,12 @@ elif current_platform.is_out_of_tree():
+ 
+ logger = logging.getLogger(__name__)
+ 
++# RDNA4: SGLANG_RDNA4_PREFILL_NAN_GUARD=0 restores the upstream behaviour (sanitize
++# and continue). SGLANG_RDNA4_PREFILL_NAN_INJECT=N poisons row 0 of the Nth
++# prefill sample of the process, for the gate only.
++_PREFILL_NAN_GUARD = os.environ.get("SGLANG_RDNA4_PREFILL_NAN_GUARD", "1") != "0"
++_prefill_nan_inject_at = int(os.environ.get("SGLANG_RDNA4_PREFILL_NAN_INJECT", "0"))
++
+ 
+ @dataclass(frozen=True)
+ class SamplingPrewarmResult:
+@@ -1723,6 +1731,15 @@ class ModelRunner:
+ 
+         self.dtype = self.model_config.dtype
+ 
++        # Collect load-path garbage BEFORE measuring: the v0.5.18 loader's
++        # nested weights_iterator generators leave reference cycles holding GPU
++        # staging tensors (~5.3 GB/rank on the Llava/Pixtral path). torch's
++        # graph capture would free them later via its internal gc.collect() —
++        # i.e. AFTER the KV pool is sized from live free memory, so the pool
++        # inherits the loss permanently (devstral: 342K -> 199K tokens; the
++        # get_available_gpu_memory(empty_cache=True) below releases the
++        # collected blocks back to the driver).
++        gc.collect()
+         after_avail_memory = get_available_gpu_memory(self.device, self.gpu_id)
+         self.weight_load_mem_usage = before_avail_memory - after_avail_memory
+         self.weight_load_time = time.perf_counter() - tic_total
+@@ -2512,6 +2529,24 @@ class ModelRunner:
+         # runners may reuse backing objects. Never leak an auxiliary result from
+         # a previous replay into a request with no observer state.
+         logits_output.auxiliary_device_output = None
++        # RDNA4: a prefill whose sampled row holds NaN is aborted by the scheduler
++        # and never reaches the prefix cache (the sampler would otherwise sanitize
++        # the row and the cache would serve the broken state to later requests).
++        logits_output.nan_rows = None
++        if (
++            _PREFILL_NAN_GUARD
++            and forward_batch.forward_mode.is_extend()
++            and logits_output.next_token_logits is not None
++            and logits_output.next_token_logits.dim() == 2
++        ):
++            global _prefill_nan_inject_at
++            if _prefill_nan_inject_at > 0:
++                _prefill_nan_inject_at -= 1
++                if _prefill_nan_inject_at == 0:
++                    logits_output.next_token_logits[0].fill_(float("nan"))
++            logits_output.nan_rows = torch.isnan(logits_output.next_token_logits).any(
++                dim=-1
++            )
+         next_token_ids = self.sampling_pipeline.sample(
+             logits_output,
+             forward_batch,
+diff --git a/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py b/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py
+index b0cf9b198fefa26b2b576a06ccd9f007ea08b803..8411de829d7ddae464d4e08508524bfd55044153 100644
+--- a/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py
++++ b/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py
+@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
+ _is_npu = is_npu()
+ 
+ 
+-UNBALANCED_MODEL_LOADING_TIMEOUT_S = 480  # leave more time for post data processing
++UNBALANCED_MODEL_LOADING_TIMEOUT_S = 1800  # [3090 049] cold-page-cache TP2 loads of 30-62 GB checkpoints exceed upstream 480s rank-skew window (R9700 finding); leave more time for post data processing
+ 
+ 
+ def reserve_rope_cache_for_long_sequences(model, model_config):
+diff --git a/python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py b/python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py
+index 60c5494b70a78f9d12f5849507a1944dbcb3ae07..2122e52270dc47c1990159f512bd8f31345a9453 100644
+--- a/python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py
++++ b/python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py
+@@ -345,6 +345,35 @@ def _refresh_deepstack_replay_slot(
+     slot[num_rows:].zero_()
+ 
+ 
++def _resolve_model_quant_config(model):
++    """[3090 073] The piecewise forward context carries the model's quant config and
++    ``unified_apply_gptq_marlin_gemm`` reads ``quant_type`` from it, so a ``None`` here
++    crashes the prefill-graph capture inside the first Marlin GEMM. Multimodal proxy
++    classes (``Mistral3ForConditionalGeneration`` -> ``LlavaForConditionalGeneration``
++    -> ``language_model``) expose no top-level ``quant_config``; walk the usual wrapper
++    attributes, then fall back to the first quantized module's method."""
++    seen = []
++    for obj in (
++        model,
++        getattr(model, "language_model", None),
++        getattr(model, "inner", None),
++        getattr(getattr(model, "inner", None), "language_model", None),
++    ):
++        if obj is None or any(obj is x for x in seen):
++            continue
++        seen.append(obj)
++        qc = getattr(obj, "quant_config", None)
++        if qc is not None:
++            return qc
++    modules = getattr(model, "modules", None)
++    if callable(modules):
++        for mod in modules():
++            qc = getattr(getattr(mod, "quant_method", None), "quant_config", None)
++            if qc is not None:
++                return qc
++    return None
++
++
+ @dataclass(frozen=True)
+ class _ChunkedPrefixCaptureBuffers:
+     """Runner-owned tensors shared by every prefix and token-bucket variant.
+@@ -454,7 +483,7 @@ class PrefillCudaGraphRunner(BaseCudaGraphRunner):
+             prefill_attn_backend, "fa_impl_ver", None
+         ) == 4 or getattr(prefill_attn_backend, "fa3_upgrades_to_fa4", False)
+         # --- model flags ----------------------------------------------
+-        self.quant_config = getattr(model_runner.model, "quant_config", None)
++        self.quant_config = _resolve_model_quant_config(model_runner.model)
+         self.is_multimodal = model_runner.model_config.is_multimodal
+         self.is_dsv41_model = (
+             model_runner.model_config.hf_config.model_type == "deepseek_v41"

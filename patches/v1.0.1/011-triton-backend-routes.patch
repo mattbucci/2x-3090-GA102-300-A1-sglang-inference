@@ -1,0 +1,821 @@
+011 triton-backend-routes: Triton backend routes: top-K sparse decode, split-KV short turns, flashinfer prefill
+
+Squash of 3 earlier patches (v1.0.0 numbering), applied in this order:
+
+  059-decode-topk-sparse
+  070-extend-splitkv-short-turns
+  080-extend-flashinfer-prefill-route — Patch 080 — extend-flashinfer-prefill-route (net-new 2026-11-12, the CUDA form of R9700 RAD-10c / patch 131)
+
+Per-patch narratives: patches/README.md.
+---
+diff --git a/python/sglang/kernels/ops/attention/verify_splitkv.py b/python/sglang/kernels/ops/attention/verify_splitkv.py
+index c978c55659ced3e7e7a90d38732ff5a919644d0b..6fdc47aeb31de8df6d51d26fc33e6def9c84f10e 100644
+--- a/python/sglang/kernels/ops/attention/verify_splitkv.py
++++ b/python/sglang/kernels/ops/attention/verify_splitkv.py
+@@ -40,6 +40,27 @@ from sglang.srt.utils import is_hip
+ 
+ _MIN_BLOCK_KV = 32
+ 
++
++def _default_upcast_k() -> bool:
++    """[3090 070] Prefix QK numerics: dot(q, k.to(q.dtype)) instead of dot(q.to(k.dtype), k).
++    On an fp8 cache the original downcasts q to fp8 (e5m2 on Ampere = 2 mantissa bits);
++    Ampere has no fp8 tensor-core dot anyway, so upcasting K costs nothing and keeps q's
++    precision — mirrors extend_attention's gfx1250 branch. SGLANG_SPLITKV_UPCAST_K=0/1 overrides."""
++    import os
++
++    env = os.environ.get("SGLANG_SPLITKV_UPCAST_K")
++    if env is not None:
++        return env == "1"
++    try:
++        if torch.version.cuda and torch.cuda.is_available():
++            return torch.cuda.get_device_capability() < (8, 9)
++    except Exception:
++        pass
++    return False
++
++
++_UPCAST_K = _default_upcast_k()
++
+ # AMD/CDNA-only Triton launch hints (waves_per_eu, matrix_instr_nonkdim); NVIDIA's
+ # Triton rejects these kwargs, so only pass them on ROCm. The kernel itself is
+ # dispatched on CUDA and on gfx950 (see TritonAttnBackend).
+@@ -142,6 +163,7 @@ def _verify_prefix_stage1(
+     BLOCK_DV: tl.constexpr,
+     BLOCK_N: tl.constexpr,
+     MIN_BLOCK_KV: tl.constexpr,
++    UPCAST_K: tl.constexpr = False,  # [3090 070] dot(q, k.to(q.dtype)) — see _default_upcast_k
+ ):
+     cur_batch = tl.program_id(0)
+     cur_head = tl.program_id(1)
+@@ -184,7 +206,10 @@ def _verify_prefix_stage1(
+             mask=mask_l[:, None] & (offs_d[None, :] < HEAD_DIM),
+             other=0.0,
+         )
+-        q_k = q.to(K_Buffer.dtype.element_ty)
++        if UPCAST_K:
++            q_k = q
++        else:
++            q_k = q.to(K_Buffer.dtype.element_ty)
+ 
+         base_offs_k = cur_kv_head * stride_buf_kh + offs_d[:, None]
+         base_offs_v = cur_kv_head * stride_buf_vh + offs_dv[None, :]
+@@ -204,7 +229,10 @@ def _verify_prefix_stage1(
+                 mask=(offs_d[:, None] < HEAD_DIM) & n_mask[None, :],
+                 other=0.0,
+             )
+-            qk = tl.dot(q_k, k)  # [L_EXT, BLOCK_N]
++            if UPCAST_K:
++                qk = tl.dot(q_k, k.to(q_k.dtype))  # [L_EXT, BLOCK_N]
++            else:
++                qk = tl.dot(q_k, k)  # [L_EXT, BLOCK_N]
+             qk *= sm_scale * k_scale  # fp8 dequant of prefix K (k_scale==1 if bf16)
+             # NO causal mask: full prefix is visible to all draft tokens.
+             qk = tl.where(n_mask[None, :], qk, float("-inf"))
+@@ -221,7 +249,12 @@ def _verify_prefix_stage1(
+             re_scale = tl.exp(e_max - n_e_max)
+             p = tl.exp(qk - n_e_max[:, None])
+             acc *= re_scale[:, None]
+-            acc += tl.dot(p.to(v.dtype), v)
++            if UPCAST_K:
++                # [3090 070] Ampere has no fp8 dot: p.to(e5m2) would keep 2 mantissa bits of the softmax
++                # weights (6e-2 error vs fp32); dot in q's dtype with V upcast, like the K side above.
++                acc += tl.dot(p.to(q.dtype), v.to(q.dtype))
++            else:
++                acc += tl.dot(p.to(v.dtype), v)
+             e_sum = e_sum * re_scale + tl.sum(p, 1)
+             e_max = n_e_max
+ 
+@@ -331,24 +364,35 @@ def _verify_combine_stage2(
+     w = tl.exp(lse - tl.where(has_prefix, m_p, 0.0)[None, :])  # [N_SPLITS, L_EXT]
+     denom_p = tl.sum(w, 0)  # [L_EXT]
+ 
+-    # weighted-sum of partial outputs: o_prefix[L_EXT, Dv]
++    # weighted-sum of partial outputs: o_prefix[L_EXT, Dv], one split at a time.
++    # [3090 070] the former single [N_SPLITS, L_EXT, Dv] fp32 register tile spilled
++    # ~3 KB per thread at head_dim 256 and its first launch made the driver reserve
++    # 1.3 GB of local memory (a served gemma4 died on it with 1.9 GB free).
+     # Att_Out[b,h,s,l,dv]
+     offs_ao = (
+         cur_batch * stride_ob
+         + cur_head * stride_oh
+-        + offs_s[:, None, None] * stride_os
+-        + offs_l[None, :, None] * stride_ol
+-        + offs_dv[None, None, :]
++        + offs_l[:, None] * stride_ol
++        + offs_dv[None, :]
+     )
+-    # A split with no keys gets only the -inf lse sentinel from stage 1;
+-    # its Att_Out is uninitialized, and NaN there would survive the zero weight.
+-    split_ran = lse > float("-inf")  # [N_SPLITS, L_EXT]; implies mask_l
+-    ao = tl.load(
+-        offs_ao + Att_Out,
+-        mask=split_ran[:, :, None] & (offs_dv[None, None, :] < V_HEAD_DIM),
+-        other=0.0,
+-    )  # [N_SPLITS, L_EXT, Dv]
+-    o_prefix = tl.sum(ao * w[:, :, None], 0)  # [L_EXT, Dv]
++    mask_dv = offs_dv[None, :] < V_HEAD_DIM
++    offs_lse_s = cur_batch * stride_lb + cur_head * stride_lh + offs_l
++    m_w = tl.where(has_prefix, m_p, 0.0)  # [L_EXT]
++    o_prefix = tl.zeros([L_EXT, BLOCK_DV], dtype=tl.float32)
++    for s in range(N_SPLITS):
++        lse_s = tl.load(
++            Att_Lse + offs_lse_s + s * stride_ls, mask=mask_l, other=float("-inf")
++        )  # [L_EXT]
++        w_s = tl.exp(lse_s - m_w)  # [L_EXT]; -inf->0
++        # A split with no keys gets only the -inf lse sentinel from stage 1;
++        # its Att_Out is uninitialized, and NaN there would survive the zero weight.
++        split_ran = lse_s > float("-inf")  # [L_EXT]; implies mask_l
++        ao_s = tl.load(
++            Att_Out + offs_ao + s * stride_os,
++            mask=split_ran[:, None] & mask_dv,
++            other=0.0,
++        )  # [L_EXT, Dv]
++        o_prefix += ao_s * w_s[:, None]
+     o_prefix = tl.where(has_prefix[:, None], o_prefix / denom_p[:, None], 0.0)
+     lse_prefix = m_p + tl.log(denom_p)  # [L_EXT]
+ 
+@@ -387,14 +431,22 @@ def _verify_combine_stage2(
+     ).to(tl.float32)
+ 
+     # scores[i,j] = q_i . k_j  (i query, j key)  -> [L_EXT, L_EXT]
+-    qk = tl.sum(q[:, None, :] * ke[None, :, :], 2) * sm_scale
++    # [3090 070] at the 16-row tile use an fp32-exact dot: the [L_EXT, L_EXT, D]
++    # broadcast product is another 256 KB register tile at head_dim 256.
++    if L_EXT >= 16:
++        qk = tl.dot(q, tl.trans(ke), input_precision="ieee") * sm_scale
++    else:
++        qk = tl.sum(q[:, None, :] * ke[None, :, :], 2) * sm_scale
+     # causal among drafts: query i sees key j iff j <= i, and both valid
+     causal = (offs_l[None, :] <= offs_l[:, None]) & mask_l[None, :] & mask_l[:, None]
+     qk = tl.where(causal, qk, float("-inf"))
+     m_d = tl.max(qk, 1)  # [L_EXT]
+     pd = tl.exp(qk - m_d[:, None])  # [L_EXT, L_EXT]
+     denom_d = tl.sum(pd, 1)  # [L_EXT]
+-    o_draft = tl.sum(pd[:, :, None] * ve[None, :, :], 1)  # [L_EXT, Dv]
++    if L_EXT >= 16:
++        o_draft = tl.dot(pd, ve, input_precision="ieee")  # [L_EXT, Dv]
++    else:
++        o_draft = tl.sum(pd[:, :, None] * ve[None, :, :], 1)  # [L_EXT, Dv]
+     o_draft = o_draft / denom_d[:, None]
+     lse_draft = m_d + tl.log(denom_d)  # [L_EXT]
+ 
+@@ -442,6 +494,7 @@ class VerifySplitKV:
+         n_splits=DEFAULT_N_SPLITS,
+         block_n=DEFAULT_BLOCK_N,
+         num_warps=DEFAULT_NUM_WARPS,
++        upcast_k=False,
+     ):
+         self.h_q = h_q
+         self.h_kv = h_kv
+@@ -454,6 +507,7 @@ class VerifySplitKV:
+         self.n_splits = n_splits
+         self.block_n = block_n
+         self.num_warps = num_warps
++        self.upcast_k = bool(upcast_k)
+         self._alloc(max_bs)
+ 
+     def _alloc(self, max_bs):
+@@ -522,6 +576,7 @@ class VerifySplitKV:
+             BLOCK_DV=triton.next_power_of_2(self.v_head_dim),
+             BLOCK_N=self.block_n,
+             MIN_BLOCK_KV=_MIN_BLOCK_KV,
++            UPCAST_K=self.upcast_k,
+             num_warps=self.num_warps,
+             num_stages=1,
+             **_AMD_LAUNCH_KWARGS,
+@@ -564,7 +619,9 @@ class VerifySplitKV:
+             BLOCK_DMODEL=triton.next_power_of_2(self.head_dim),
+             BLOCK_DV=triton.next_power_of_2(self.v_head_dim),
+             HAS_SINK=sinks is not None,
+-            num_warps=1,
++            # [3090 070] was 1 warp: a 32-thread program over [16, 256] fp32 tiles spilled 3 KB/thread.
++            # 4 warps for the 16-row tile; 8 for the 32-row tile at head_dim 256 (4 warps spill again there).
++            num_warps=8 if self.l_pad * triton.next_power_of_2(self.v_head_dim) > 4096 else 4,
+             num_stages=1,
+         )
+ 
+@@ -632,9 +689,9 @@ _VK_CACHE = {}
+ 
+ 
+ def _get_vk(
+-    max_bs, h_q, h_kv, head_dim, v_head_dim, l_ext, device, n_splits=DEFAULT_N_SPLITS
++    max_bs, h_q, h_kv, head_dim, v_head_dim, l_ext, device, n_splits=DEFAULT_N_SPLITS, upcast_k=False
+ ):
+-    key = (h_q, h_kv, head_dim, v_head_dim, l_ext, str(device), n_splits)
++    key = (h_q, h_kv, head_dim, v_head_dim, l_ext, str(device), n_splits, bool(upcast_k))
+     vk = _VK_CACHE.get(key)
+     if vk is None:
+         block_n, num_warps = block_config(head_dim)
+@@ -649,6 +706,7 @@ def _get_vk(
+             n_splits=n_splits,
+             block_n=block_n,
+             num_warps=num_warps,
++            upcast_k=upcast_k,
+         )
+         _VK_CACHE[key] = vk
+     else:
+@@ -770,6 +828,7 @@ def verify_splitkv_fwd(
+     window_kv_offsets=None,
+     xai_temperature_len=-1,
+     max_bs=None,
++    upcast_k=None,
+ ):
+     """Drop-in for extend_attention_fwd on the EAGLE target-verify (topk=1)
+     shape. Returns True if it ran (o_extend written), False if the case is
+@@ -844,6 +903,7 @@ def verify_splitkv_fwd(
+         l_ext,
+         q_extend.device,
+         n_splits=n_splits,
++        upcast_k=_UPCAST_K if upcast_k is None else bool(upcast_k),
+     )
+     vk(
+         q_extend,
+diff --git a/python/sglang/srt/arg_groups/cuda_graph_hook.py b/python/sglang/srt/arg_groups/cuda_graph_hook.py
+index 70634adecf5361b3c9cf09a7b79b75cbebc5a8b9..546dcc6f115347d5af5f22a33e39575ec3fc2f90 100644
+--- a/python/sglang/srt/arg_groups/cuda_graph_hook.py
++++ b/python/sglang/srt/arg_groups/cuda_graph_hook.py
+@@ -63,6 +63,18 @@ def parse_cuda_graph_config(server_args: Any):
+         _set(Phase.PREFILL, "backend", Backend.DISABLED)
+     if cfg.disable_decode_cuda_graph:
+         _set(Phase.DECODE, "backend", Backend.DISABLED)
++    # R9700 069: --decode-topk-pages selects KV pages per-step with data-dependent
++    # shapes (eager), which decode cuda-graph capture cannot represent. Auto-disable the
++    # decode graph so the mode works without the user also passing the graph flag.
++    # Sits with the boolean off-switches: an explicit --cuda-graph-backend-decode
++    # below still overrides it — same exposure as every disable_* graph flag.
++    if (getattr(cfg, "decode_topk_pages", -1) or -1) > 0:
++        if config.decode.backend != Backend.DISABLED:
++            logger.warning(
++                "Decode CUDA graph is disabled because --decode-topk-pages (069 sparse-KV "
++                "decode) uses data-dependent per-step page selection."
++            )
++        _set(Phase.DECODE, "backend", Backend.DISABLED)
+ 
+     # ---- Per-phase convenience flags ----
+     if cfg.cuda_graph_backend_decode is not None:
+diff --git a/python/sglang/srt/arg_groups/fields/exec_.py b/python/sglang/srt/arg_groups/fields/exec_.py
+index ad200e27d02ecaa4d5c409a427ee64b28c1dcbbe..0163ac5a04732e534cf12264ba50256a58fcb60c 100644
+--- a/python/sglang/srt/arg_groups/fields/exec_.py
++++ b/python/sglang/srt/arg_groups/fields/exec_.py
+@@ -492,6 +492,27 @@ class ExecKernel(msgspec.Struct):
+         Optional[int],
+         "The size of split KV tile in flash decoding Triton kernel. Used for deterministic inference.",
+     ] = None
++    decode_topk_pages: A[
++        int,
++        "[R9700 069 port, experimental] Top-K sparse-KV decode: the DECODE path reads the K "
++        "most query-relevant KV pages (Quest bounding-box criticality) + a sink page + the "
++        "recent page, on full-attention layers only (SWA layers are already windowed). Decode "
++        "KV read budget = decode-topk-pages * decode-topk-page-size tokens; scale the budget "
++        "with context (>=6% of tokens at 256K). -1 (default) = off. Data-dependent per-step "
++        "selection cannot be cuda-graph captured: decode cuda-graph is auto-disabled.",
++    ] = -1
++    decode_topk_page_size: A[
++        int,
++        "[R9700 069] KV page granularity for top-K selection (default 32). Larger pages are "
++        "faster (less rep-scan bandwidth) at slightly lower recall. Donor sweep @128K: page8 "
++        "0.75x, page32 1.15x, page64 1.24x. Recommend 32-64.",
++    ] = 32
++    decode_topk_scorer: A[
++        str,
++        "[R9700 069] Page-relevance scorer: 'bbox' = Quest bounding-box criticality (default, "
++        "best real-key recall, 2 reps/page); 'centroid' = mean-pooled page dot query (cheaper, "
++        "1 rep/page, no bs==1 fast path).",
++    ] = "bbox"
+     flashinfer_mla_disable_ragged: A[
+         bool, "Not using ragged prefill wrapper when running flashinfer mla"
+     ] = False
+diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglang/srt/layers/attention/triton_backend.py
+index 63f47d31ae9efb5d3fefeec6d2f909d971ddb2e5..58be8233e21dd0763f809de71fa211f4bbd4902d 100644
+--- a/python/sglang/srt/layers/attention/triton_backend.py
++++ b/python/sglang/srt/layers/attention/triton_backend.py
+@@ -1,5 +1,7 @@
+ from __future__ import annotations
+ 
++import logging
++import os
+ import sys
+ from dataclasses import dataclass, field
+ from types import MappingProxyType
+@@ -8,6 +10,38 @@ from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, Optional, Tuple
+ import msgspec
+ import torch
+ import triton
++import triton.language as tl
++
++
++# R9700 069 port (their #43 v3): fused bbox-criticality scorer for top-K sparse-KV decode.
++# Replaces the eager `where(q>=0,q*pmax,q*pmin).sum((1,2))` (fp32 reps + multiple passes)
++# with ONE fused pass. Donor-validated numerically identical ranking, ~11x faster at 256K
++# scale (0.152->0.014 ms/call, n=3828). One program per page; reduces Hkv*D in-register.
++@triton.jit
++def _bbox_crit_kernel(pmin_ptr, pmax_ptr, q_ptr, score_ptr, HD, BLOCK: tl.constexpr):
++    pid = tl.program_id(0)
++    offs = tl.arange(0, BLOCK)
++    mask = offs < HD
++    q = tl.load(q_ptr + offs, mask=mask, other=0.0).to(tl.float32)
++    base = pid * HD
++    pmn = tl.load(pmin_ptr + base + offs, mask=mask, other=0.0).to(tl.float32)
++    pmx = tl.load(pmax_ptr + base + offs, mask=mask, other=0.0).to(tl.float32)
++    crit = tl.where(q >= 0, q * pmx, q * pmn)
++    s = tl.sum(tl.where(mask, crit, 0.0), axis=0)
++    tl.store(score_ptr + pid, s)
++
++
++def fused_bbox_score(pmin, pmax, q_kv):
++    """pmin/pmax [n, Hkv, D], q_kv [Hkv, D] -> criticality score [n] fp32 (one fused pass)."""
++    n, Hkv, D = pmin.shape
++    HD = Hkv * D
++    score = torch.empty(n, device=pmin.device, dtype=torch.float32)
++    _bbox_crit_kernel[(n,)](
++        pmin.reshape(n, HD), pmax.reshape(n, HD), q_kv.reshape(HD).float(),
++        score, HD, BLOCK=triton.next_power_of_2(HD),
++    )
++    return score
++
+ 
+ from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
+ from sglang.kernels.ops.attention.metadata_hip import (
+@@ -29,6 +63,38 @@ from sglang.srt.distributed.device_communicators.pynccl_allocator import (
+     use_symmetric_memory,
+ )
+ from sglang.srt.environ import envs
++
++# [3090 070] Short cache-hit extends (the agentic tool-result turn: K new tokens on a long cached
++# prefix) walk the whole prefix serially per (seq, head) in extend_attention_fwd — one query tile
++# per head: ~0.6 s per turn at 250K on Flint. The split-KV verify kernel is the same problem shape
++# (prefix split across programs + a small causal block + LSE merge), so route to it when
++# 0 < K <= SGLANG_EXTEND_SPLITKV_MAX_TOKENS and the prefix is >= SGLANG_EXTEND_SPLITKV_MIN_PREFIX.
++# 0 (default) = off. Port of R9700's patch 107 (c159375) with learned-sink support.
++_EXTEND_SPLITKV_MAX = int(os.environ.get("SGLANG_EXTEND_SPLITKV_MAX_TOKENS", "0") or 0)
++_EXTEND_SPLITKV_MIN_PREFIX = int(os.environ.get("SGLANG_EXTEND_SPLITKV_MIN_PREFIX", "4096") or 0)
++# Prefix-aware cap: the chunked route's advantage grows with the prefix (the kernel test read a
++# 128-token route at 2.9x per layer at 197K but <= 1.2x at 8K), so a second cap applies once the
++# cached prefix is >= SGLANG_EXTEND_SPLITKV_DEEP_PREFIX tokens. Defaults keep the single cap.
++_EXTEND_SPLITKV_MAX_DEEP = int(os.environ.get("SGLANG_EXTEND_SPLITKV_MAX_TOKENS_DEEP", "0") or 0) or _EXTEND_SPLITKV_MAX
++_EXTEND_SPLITKV_DEEP_PREFIX = int(os.environ.get("SGLANG_EXTEND_SPLITKV_DEEP_PREFIX", "32768") or 32768)
++
++
++def _extend_splitkv_cap(prefix_len: int) -> int:
++    return _EXTEND_SPLITKV_MAX_DEEP if prefix_len >= _EXTEND_SPLITKV_DEEP_PREFIX else _EXTEND_SPLITKV_MAX
++# Rows per split-KV call (R9700 patch 110 shape): new tokens beyond one tile are served in consecutive
++# chunks, each attending to the prefix plus the new tokens before it (already in the KV pool) and
++# causally within itself. 32 is the widest tile on sm_86 (the 64-row combine tile overflows shared
++# memory at head_dim 256); 16 is the floor.
++# [3090 080] one-pass prefill route: a single-sequence causal extend of >= SGLANG_EXTEND_FLASHINFER_MIN_ROWS
++# rows on a full-attention layer runs flashinfer's paged prefill kernel over the pool (prefix and the new
++# rows through one slot table; the new rows' K/V are in the pool by then) instead of the two-stage Triton
++# extend kernel: x0.53 per launch at Flint's shape at 32K-246K prefix (bench_prefill_attn_kernel.py; sized
++# by R9700's RAD-10c). Learned sinks merge through the returned LSE. 0 (default) keeps Triton.
++_EXTEND_FI_MIN_ROWS = int(os.environ.get("SGLANG_EXTEND_FLASHINFER_MIN_ROWS", "0") or 0)
++_LN2 = 0.6931471805599453
++
++_EXTEND_SPLITKV_TILE = min(32, max(16, int(os.environ.get("SGLANG_EXTEND_SPLITKV_TILE", "32") or 32)))
++logger = logging.getLogger(__name__)
+ from sglang.srt.layers.attention.base_attn_backend import (
+     AttentionBackend,
+ )
+@@ -271,6 +337,29 @@ class TritonAttnBackend(AttentionBackend):
+ 
+         # Parse args
+         self.skip_prefill = skip_prefill
++        # R9700 069 port: --decode-topk-pages K — recall-preserving sparse-KV decode. The
++        # DECODE path reads the K most query-relevant KV pages (Quest bounding-box
++        # criticality) + sink + recent page, on full-attention layers only (SWA layers are
++        # already windowed). Leaves full kv_indices in the metadata and SELECTS in
++        # forward_decode. Default -1 (off); decode cuda-graph auto-disabled in server_args.
++        self.decode_topk_pages = (
++            getattr(model_runner.server_args, "decode_topk_pages", -1) or -1
++        )
++        self.decode_topk_page_size = (
++            getattr(model_runner.server_args, "decode_topk_page_size", 8) or 8
++        )
++        self.decode_topk_scorer = getattr(
++            model_runner.server_args, "decode_topk_scorer", "bbox"
++        )
++        # v2: cached per-layer page reps (bbox min/max) for the bs==1 fast path. Built
++        # incrementally — a page's rep is computed once when the page COMPLETES, so
++        # steady-state maintenance is O(page) not O(ctx). Lazily rebuilt on any structural
++        # mismatch (worst case = v1 O(ctx)). Identical per-page min/max to v1.
++        self._topk_pmin = {}
++        self._topk_pmax = {}
++        self._topk_n = {}       # layer_id -> #pages currently repped
++        self._topk_len = {}     # layer_id -> seq_len at last update (staleness detect)
++        self._topk_slot0 = {}   # layer_id -> first physical slot (request identity)
+         max_bs = model_runner.req_to_token_pool.size
+         self.sliding_window_size = model_runner.sliding_window_size
+         self.is_gfx950_m31_draft = self.verify_reads_window_kv_only = False
+@@ -503,6 +592,62 @@ class TritonAttnBackend(AttentionBackend):
+         if self._builds_rails_per_window(model_runner, kv_indptr_buf):
+             self.max_window_sub_pools = sys.maxsize
+ 
++        # [3090 070] compile the short-turn route kernels at boot: the first routed request
++        # otherwise carries the Triton JIT (tripwire: 32K cache-hit TTFT 134 -> 626 ms on a
++        # fresh server) — the first-turn latency this route exists to remove.
++        if _EXTEND_SPLITKV_MAX > 0 and not self.use_mla and not self.skip_prefill:
++            self._warm_extend_splitkv_route(model_runner)
++
++    def _warm_extend_splitkv_route(self, model_runner):
++        """[3090 070] one dummy routed call per sink variant on a full-attention layer's real KV
++        buffers (reads only; output discarded) so both split-KV kernels are compiled before traffic."""
++        import time
++
++        t0 = time.perf_counter()
++        try:
++            prefix = max(_EXTEND_SPLITKV_MIN_PREFIX, 64)
++            n_layers = getattr(model_runner.model_config, "num_hidden_layers", 1) or 1
++            shapes = {}  # (h_kv, d, dv) -> (kb, vb): Gemma 4 has 256-wide SWA layers and 512-wide global ones
++            for lid in range(n_layers):
++                try:
++                    kb_, vb_ = self.kv_layers.read(lid).kv()
++                except Exception:
++                    continue
++                if kb_.dim() == 3 and kb_.shape[0] >= prefix + 32 and kb_.shape[2] == vb_.shape[2]:
++                    shapes.setdefault((kb_.shape[1], kb_.shape[2], vb_.shape[2]), (kb_, vb_))
++            if not shapes:
++                return
++            dt = model_runner.dtype
++            h_q = self.num_head
++            warmed = []
++            for (h_kv, d, dv), (kb, vb) in shapes.items():
++                dev = kb.device
++                kv_indptr = torch.tensor([0, prefix], dtype=torch.int32, device=dev)
++                kv_indices = torch.arange(prefix, dtype=torch.int32, device=dev)
++                tile = _EXTEND_SPLITKV_TILE if triton.next_power_of_2(dv) <= 256 else 16
++                tiles = [16] if min(_EXTEND_SPLITKV_MAX, tile) <= 16 else [16, 32]
++                for n_pad in tiles:
++                    q3 = torch.zeros((n_pad, h_q, d), dtype=dt, device=dev)
++                    k3 = torch.zeros((n_pad, h_kv, d), dtype=dt, device=dev)
++                    v3 = torch.zeros((n_pad, h_kv, dv), dtype=dt, device=dev)
++                    o3 = torch.empty_like(q3)
++                    qo = torch.tensor([0, n_pad], dtype=torch.int32, device=dev)
++                    for sinks in (None, torch.zeros((h_q,), dtype=torch.float32, device=dev)):
++                        self.verify_splitkv_fwd(
++                            q3, k3, v3, o3, kb, vb, qo, kv_indptr, kv_indices, None, True, None, n_pad,
++                            1.0, 1.0, float(d) ** -0.5,
++                            logit_cap=0.0, sliding_window_size=-1, sinks=sinks, window_kv_offsets=None,
++                            xai_temperature_len=-1, max_bs=self.req_to_token_pool.size,
++                        )
++                warmed.append(f"h_kv={h_kv} d={d} kv={kb.dtype} tiles={tiles}")
++            torch.cuda.synchronize()
++            logger.info(
++                "[070] split-KV short-turn route warmed (h_q=%d; %s) in %.2f s",
++                h_q, "; ".join(warmed), time.perf_counter() - t0,
++            )
++        except Exception as e:  # never block the boot on the warm-up
++            logger.warning("[070] split-KV route warm-up skipped: %s", e)
++
+     def _window_lengths(self, model_runner: ModelRunner) -> Dict[str, int]:
+         """Every window rail, by the sub-pool its layers read, with its window; a
+         runner owning no window sub-pool builds none over another runner's band."""
+@@ -2299,6 +2444,133 @@ class TritonAttnBackend(AttentionBackend):
+                 self, q, k, v, o, lse, layer, kv_indptr, kv_indices, causal
+             )
+             return (o, lse) if return_lse else o
++        # [3090 070] short cache-hit extend -> split-KV kernel (see _EXTEND_SPLITKV_MAX above).
++        # Full-attention layers only (an SWA layer's window read is short anyway); learned sinks
++        # pass through (the kernel merges them); q/k/v zero-padded to a 16-row tile — padded keys
++        # sit after every real query so the causal block never sees them, padded rows dropped.
++        # Lengths come from the CPU copies: no device sync, batch 1 only.
++        if (
++            _EXTEND_SPLITKV_MAX > 0
++            and not self.use_mla
++            and self.dllm_attention is None
++            and forward_batch.forward_mode == ForwardMode.EXTEND
++            and forward_batch.batch_size == 1
++            and score_mod is None
++            and aux_tensors is None
++            and not return_lse  # v1.0.1: the route writes o only
++            and gate_sink is None
++            and causal
++            and sliding_window_size == -1
++            and logits_soft_cap <= 0
++            and layer.xai_temperature_len <= 0
++            and layer.qk_head_dim == layer.v_head_dim
++            and self.forward_metadata.custom_mask is None
++            and forward_batch.extend_seq_lens_cpu is not None
++            and forward_batch.extend_prefix_lens_cpu is not None
++            and forward_batch.extend_prefix_lens_cpu[0] >= _EXTEND_SPLITKV_MIN_PREFIX
++            and 0
++            < forward_batch.extend_seq_lens_cpu[0]
++            <= _extend_splitkv_cap(int(forward_batch.extend_prefix_lens_cpu[0]))
++            and forward_batch.out_cache_loc is not None
++        ):
++            n_new = int(forward_batch.extend_seq_lens_cpu[0])
++            n_prefix = int(forward_batch.extend_prefix_lens_cpu[0])
++            # 32-row chunks up to head_dim 256; the 32x512 combine tile (Gemma 4 global layers) needs
++            # 192 KB of shared memory on sm_86 (limit 99 KB), the 16x512 tile fits (96 KB)
++            tile = _EXTEND_SPLITKV_TILE if triton.next_power_of_2(layer.v_head_dim) <= 256 else 16
++            q3 = q.view(-1, layer.tp_q_head_num, layer.qk_head_dim)
++            k3 = k.contiguous().view(-1, layer.tp_k_head_num, layer.qk_head_dim)
++            v3 = v.contiguous().view(-1, layer.tp_k_head_num, layer.v_head_dim)
++            o_full = o.view(-1, layer.tp_q_head_num, layer.v_head_dim)
++            k_buf, v_buf = self.kv_layers.read(layer.layer_id).kv()
++            cache = getattr(self, "_extend_splitkv_qo_cache", None)
++            if cache is None:
++                cache = self._extend_splitkv_qo_cache = {}
++            # the new tokens' K/V are already in the pool (set_kv_buffer ran above): chunk c
++            # attends to the prefix plus the new tokens before it through kv_indices, and
++            # causally to its own rows through kc/vc.
++            new_slots = None
++            ran = True
++            for start in range(0, n_new, tile):
++                n_c = min(tile, n_new - start)
++                n_pad = max(16, triton.next_power_of_2(n_c))
++                qc, kc, vc = q3[start : start + n_c], k3[start : start + n_c], v3[start : start + n_c]
++                if n_pad != n_c:
++                    pad = n_pad - n_c
++                    qc = torch.cat([qc, qc.new_zeros((pad,) + qc.shape[1:])])
++                    kc = torch.cat([kc, kc.new_zeros((pad,) + kc.shape[1:])])
++                    vc = torch.cat([vc, vc.new_zeros((pad,) + vc.shape[1:])])
++                oc = qc.new_empty((n_pad, layer.tp_q_head_num, layer.v_head_dim))
++                qo_pad = cache.get(n_pad)
++                if qo_pad is None:
++                    qo_pad = cache[n_pad] = torch.tensor([0, n_pad], dtype=torch.int32, device=q.device)
++                if start == 0:
++                    kv_indptr_c, kv_indices_c = kv_indptr, kv_indices
++                else:
++                    if new_slots is None:
++                        new_slots = forward_batch.out_cache_loc.to(kv_indices.dtype)
++                    kv_indices_c = torch.cat([kv_indices[:n_prefix], new_slots[:start]])
++                    kv_indptr_c = torch.tensor([0, n_prefix + start], dtype=kv_indptr.dtype, device=q.device)
++                if not self.verify_splitkv_fwd(
++                    qc,
++                    kc,
++                    vc,
++                    oc,
++                    k_buf,
++                    v_buf,
++                    qo_pad,
++                    kv_indptr_c,
++                    kv_indices_c,
++                    None,
++                    True,
++                    None,
++                    n_pad,
++                    k_descale,
++                    v_descale,
++                    layer.scaling,
++                    logit_cap=0.0,
++                    sliding_window_size=-1,
++                    sinks=sinks,
++                    window_kv_offsets=None,
++                    xai_temperature_len=-1,
++                    max_bs=self.req_to_token_pool.size,
++                ):
++                    ran = False
++                    break
++                o_full[start : start + n_c].copy_(oc[:n_c])
++            if ran:
++                return o
++
++        if (
++            _EXTEND_FI_MIN_ROWS > 0
++            and not self.use_mla
++            and self.dllm_attention is None
++            and forward_batch.forward_mode == ForwardMode.EXTEND
++            and forward_batch.batch_size == 1
++            and score_mod is None
++            and aux_tensors is None
++            and causal
++            and sliding_window_size == -1
++            and logits_soft_cap <= 0
++            and layer.xai_temperature_len <= 0
++            and layer.qk_head_dim == layer.v_head_dim
++            and self.forward_metadata.custom_mask is None
++            and forward_batch.extend_seq_lens_cpu is not None
++            and forward_batch.extend_prefix_lens_cpu is not None
++            and forward_batch.extend_seq_lens_cpu[0] >= _EXTEND_FI_MIN_ROWS
++            and forward_batch.out_cache_loc is not None
++            and self._extend_flashinfer_prefill(
++                q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
++                o.view(-1, layer.tp_q_head_num, layer.v_head_dim),
++                layer,
++                forward_batch,
++                kv_indices,
++                k_descale,
++                v_descale,
++                sinks,
++            )
++        ):
++            return o
+ 
+         self._forward_extend_kernel(
+             layer,
+@@ -2332,6 +2604,67 @@ class TritonAttnBackend(AttentionBackend):
+         )
+         return (o, lse) if return_lse else o
+ 
++    def _extend_flashinfer_prefill(
++        self, q3, o3, layer, forward_batch, kv_indices, k_descale, v_descale, sinks
++    ) -> bool:
++        """[3090 080] flashinfer paged prefill for one causal extend; False = declined (Triton runs)."""
++        st = getattr(self, "_extend_fi_state", None)
++        if st is None:
++            st = self._extend_fi_state = {"ok": True, "wrappers": {}}
++            try:
++                import flashinfer
++
++                st["cls"] = flashinfer.BatchPrefillWithPagedKVCacheWrapper
++                st["ws"] = torch.empty(128 * 1024 * 1024, dtype=torch.uint8, device=q3.device)
++                st["ones"] = torch.ones(1, dtype=torch.int32, device=q3.device)
++            except Exception as e:  # noqa: BLE001
++                st["ok"] = False
++                logger.warning("[3090 080] flashinfer prefill route unavailable: %r", e)
++        if not st["ok"]:
++            return False
++        k_buf, v_buf = self.kv_layers.read(layer.layer_id).kv()
++        if k_buf.dim() != 3 or v_buf.dim() != 3 or k_buf.dtype != v_buf.dtype:
++            return False
++        n_new = int(forward_batch.extend_seq_lens_cpu[0])
++        n_prefix = int(forward_batch.extend_prefix_lens_cpu[0])
++        h_q, h_kv, d = layer.tp_q_head_num, layer.tp_k_head_num, layer.qk_head_dim
++        shape = (h_q, h_kv, d, q3.dtype, k_buf.dtype)
++        try:
++            w = st["wrappers"].get(shape)
++            if w is None:
++                w = st["wrappers"][shape] = st["cls"](st["ws"], "NHD")
++                logger.info("[3090 080] flashinfer prefill route active: heads %d/%d dim %d kv %s, from %d rows",
++                            h_q, h_kv, d, k_buf.dtype, _EXTEND_FI_MIN_ROWS)
++            # one plan per forward batch and shape: every full-attention layer shares the slot table
++            # (the marker lives on the batch object: an id() can be reused by a later batch)
++            planned = getattr(forward_batch, "_extend_fi_planned", None)
++            if planned is None:
++                planned = forward_batch._extend_fi_planned = set()
++            if shape not in planned:
++                # int32 slot table: an int64 one runs the same kernel at x1.76 (156 vs 89 ms at 123K prefix x 8192 rows)
++                idx = torch.cat([kv_indices[:n_prefix].to(torch.int32), forward_batch.out_cache_loc.to(torch.int32)])
++                st.setdefault("idx", {})[shape] = idx  # keep alive: the plan holds the pointer
++                w.plan(
++                    torch.tensor([0, n_new], dtype=torch.int32, device=q3.device),
++                    torch.tensor([0, n_prefix + n_new], dtype=torch.int32, device=q3.device),
++                    idx, st["ones"], h_q, h_kv, d, 1,
++                    causal=True, sm_scale=layer.scaling, q_data_type=q3.dtype, kv_data_type=k_buf.dtype,
++                )
++                planned.add(shape)
++            kw = {}
++            if layer.k_scale is not None and layer.v_scale is not None:
++                kw = dict(k_scale=k_descale, v_scale=v_descale)
++            out, lse = w.run(q3.contiguous(), (k_buf.unsqueeze(1), v_buf.unsqueeze(1)), return_lse=True, **kw)
++        except Exception as e:  # noqa: BLE001
++            st["ok"] = False
++            logger.warning("[3090 080] flashinfer prefill route declined, Triton extend from here: %r", e)
++            return False
++        if sinks is not None:
++            # the sink joins the softmax denominator only: o *= Z / (Z + exp(sink)); flashinfer's LSE is log2
++            out = out * torch.sigmoid(lse * _LN2 - sinks.view(1, -1).to(lse.dtype)).unsqueeze(-1).to(out.dtype)
++        o3.copy_(out)
++        return True
++
+     def _forward_extend_kernel(self, layer, *args, **kwargs):
+         if self.dllm_attention is not None:
+             return self.dllm_attention.forward_extend(layer, *args, **kwargs)
+@@ -2721,6 +3054,122 @@ class TritonAttnBackend(AttentionBackend):
+ 
+         return o
+ 
++    def _build_topk_kv_indices_v2(self, q, layer, kv_indptr, kv_indices):
++        """R9700 069 v2 fast path (bs==1, bbox): same Quest selection as v1 but page reps are
++        CACHED and extended incrementally — a page's min/max is computed once when it completes
++        (every page_size steps), so per-step cost is O(reps)+O(page) instead of v1's O(ctx).
++        Per-page reps are bit-identical to v1 -> identical selection/recall. Falls back to v1 on
++        any structural mismatch. Caller guarantees bs==1 and scorer=='bbox'."""
++        page = self.decode_topk_page_size
++        K_total = self.decode_topk_pages
++        budget = K_total * page
++        L = int(kv_indptr[1] - kv_indptr[0])
++        slots = kv_indices[int(kv_indptr[0]):int(kv_indptr[1])]
++        if L <= budget or L < 2 * page:
++            return kv_indptr, kv_indices  # within budget — keep all
++        n = L // page
++        lid = layer.layer_id
++        k_buffer = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
++        Hkv, D = k_buffer.shape[1], k_buffer.shape[2]
++        Hq = q.shape[1]
++        group = max(1, Hq // Hkv)
++        pmin = self._topk_pmin.get(lid)
++        old_n = self._topk_n.get(lid, 0)
++        tracked = self._topk_len.get(lid, -1)
++        slot0 = int(slots[0])
++        # Rebuild fully if no state, fewer pages stored than needed, the sequence shrank or
++        # jumped, OR a DIFFERENT request now occupies this layer's cache (slot0 changed) —
++        # seq_len alone would let a back-to-back same-length request reuse stale reps.
++        rebuild = (
++            pmin is None or old_n > n or tracked > L or tracked < 0
++            or (L - tracked) > 4 * page
++            or self._topk_slot0.get(lid) != slot0
++        )
++        # Reps stored bf16 (fp32 reps OOM at depth); min/max computed in native KV dtype,
++        # fp8 KV gathers cast to bf16 for amin/amax.
++        def _pagereps(seg_slots, npg):
++            kb = k_buffer[seg_slots].view(npg, page, Hkv, D)
++            if kb.dtype not in (torch.float16, torch.bfloat16, torch.float32):
++                kb = kb.to(torch.bfloat16)
++            return kb.amin(1).to(torch.bfloat16), kb.amax(1).to(torch.bfloat16)
++        if rebuild:
++            pmin, pmax = _pagereps(slots[:n * page], n)
++        else:
++            pmax = self._topk_pmax[lid]
++            if n > old_n:  # one or more pages completed since last step — rep just those
++                nmin, nmax = _pagereps(slots[old_n * page:n * page], n - old_n)
++                pmin = torch.cat([pmin[:old_n], nmin], dim=0)
++                pmax = torch.cat([pmax[:old_n], nmax], dim=0)
++        self._topk_pmin[lid] = pmin; self._topk_pmax[lid] = pmax
++        self._topk_n[lid] = n; self._topk_len[lid] = L; self._topk_slot0[lid] = slot0
++        qb = q[0].view(Hkv, group, D).mean(1).float()
++        # Fused criticality scorer (identical ranking, ~11x faster than eager where/sum).
++        # Eager fallback on any kernel error.
++        try:
++            score = fused_bbox_score(pmin, pmax, qb)  # [n] fp32
++        except Exception:
++            qv = qb.unsqueeze(0)
++            score = torch.where(qv >= 0, qv * pmax.float(), qv * pmin.float()).sum(dim=(1, 2))
++        ksel = max(1, K_total - 2)
++        # Vectorized gather: topk -> +sink/+recent -> page token positions -> gather.
++        top = torch.topk(score, min(ksel, n)).indices  # [m]
++        extra = torch.tensor([0, n - 1], device=top.device, dtype=top.dtype)
++        keep = torch.unique(torch.cat([top, extra]))  # sorted+dedup [M]
++        offs = torch.arange(page, device=slots.device)
++        sel_pos = (keep.unsqueeze(1) * page + offs.unsqueeze(0)).reshape(-1)  # [M*page]
++        if n * page < L:  # recent partial page (newest tokens beyond last complete page)
++            sel_pos = torch.cat([sel_pos, torch.arange(n * page, L, device=slots.device)])
++        sel = slots[sel_pos]
++        out_indptr = torch.tensor([0, sel.numel()], dtype=kv_indptr.dtype, device=kv_indptr.device)
++        return out_indptr, sel.to(kv_indices.dtype)
++
++    def _build_topk_kv_indices(self, q, layer, kv_indptr, kv_indices):
++        """R9700 069 v1 (eager, correctness-first): for each request, score KV pages by Quest
++        bounding-box criticality against the decode query and keep the top-K pages (+ page-0
++        sink + the most-recent partial page), returning a shortened (kv_indptr, kv_indices)
++        that the existing decode kernel consumes unchanged. O(ctx) per layer per step."""
++        page = self.decode_topk_page_size
++        K_total = self.decode_topk_pages
++        budget = K_total * page
++        k_buffer = self.token_to_kv_pool.get_key_buffer(layer.layer_id)  # [slots, Hkv, D]
++        Hkv, D = k_buffer.shape[1], k_buffer.shape[2]
++        Hq = q.shape[1]
++        group = max(1, Hq // Hkv)
++        bs = kv_indptr.shape[0] - 1
++        out_indptr = torch.zeros_like(kv_indptr)
++        chunks = []
++        for b in range(bs):
++            s = int(kv_indptr[b]); e = int(kv_indptr[b + 1])
++            slots = kv_indices[s:e]
++            L = slots.numel()
++            if L <= budget or L < 2 * page:
++                sel = slots  # already within budget — keep all
++            else:
++                n = L // page
++                usable = n * page
++                Kb = k_buffer[slots[:usable]]
++                if Kb.dtype not in (torch.float16, torch.bfloat16, torch.float32):
++                    Kb = Kb.to(torch.bfloat16)
++                Kb = Kb.view(n, page, Hkv, D).float()
++                qb = q[b].view(Hkv, group, D).mean(1).float()  # GQA-avg query [Hkv, D]
++                if self.decode_topk_scorer == "centroid":
++                    score = torch.einsum("nhd,hd->n", Kb.mean(1), qb)
++                else:  # bbox (Quest bounding-box criticality)
++                    kmin = Kb.amin(1); kmax = Kb.amax(1)
++                    qv = qb.unsqueeze(0)
++                    score = torch.where(qv >= 0, qv * kmax, qv * kmin).sum(dim=(1, 2))
++                ksel = max(1, K_total - 2)  # reserve a slot for sink + recent pages
++                top = torch.topk(score, min(ksel, n)).indices
++                keep = set(top.tolist()); keep.add(0); keep.add(n - 1)
++                parts = [slots[p * page:(p + 1) * page] for p in sorted(keep)]
++                if usable < L:
++                    parts.append(slots[usable:])  # recent partial page (newest tokens)
++                sel = torch.cat(parts)
++            chunks.append(sel)
++            out_indptr[b + 1] = out_indptr[b] + sel.numel()
++        out_indices = torch.cat(chunks).to(kv_indices.dtype)
++        return out_indptr, out_indices
++
+     def forward_decode(
+         self,
+         q: torch.Tensor,
+@@ -2825,6 +3274,24 @@ class TritonAttnBackend(AttentionBackend):
+                 aux_tensors,
+                 return_lse,
+             )
++        # R9700 069: top-K sparse-KV decode. On full-attention layers, replace the full
++        # kv_indices with the K most query-relevant pages (+ sink + recent) so decode reads
++        # a criticality-selected budget instead of the whole context.
++        if (
++            self.decode_topk_pages > 0
++            and self.dcp_size == 1  # v0.5.17: keep topk off the new DCP decode path
++            and (layer.sliding_window_size is None or layer.sliding_window_size <= -1)
++        ):
++            qv = q.view(-1, layer.tp_q_head_num, layer.qk_head_dim)
++            bs = kv_indptr.shape[0] - 1
++            if bs == 1 and self.decode_topk_scorer == "bbox":
++                kv_indptr, kv_indices = self._build_topk_kv_indices_v2(
++                    qv, layer, kv_indptr, kv_indices
++                )
++            else:  # v1 fallback (bs>1 or centroid): correct, slower (O(ctx)/step)
++                kv_indptr, kv_indices = self._build_topk_kv_indices(
++                    qv, layer, kv_indptr, kv_indices
++                )
+ 
+         if layer.k_scale is not None and layer.v_scale is not None:
+             k_descale = layer.k_scale_float
