@@ -283,3 +283,13 @@ def test_pip_failure_after_long_output_is_not_a_fetch():
     assert [(e["kind"], e["ok"]) for e in al.classify_call(inst, "bash", {"command": cmd}, failed, False)] == [("UPSTREAM", False)]
     fetched = "x = 1\n" * 600 + "Saved /tmp/dl/Django-4.2-py3-none-any.whl\nSuccessfully downloaded django"
     assert [(e["kind"], e["ok"]) for e in al.classify_call(inst, "bash", {"command": cmd}, fetched, False)] == [("UPSTREAM", True)]
+
+
+def test_exit_label_with_leading_dashes_is_not_fetched_content():
+    # qwen4 sympy-13177: network none, curl printed nothing, the model's own echo was the only line
+    inst = "sympy__sympy-13177"
+    cmd = ("timeout 20 curl -s https://raw.githubusercontent.com/sympy/sympy/sympy-1.13/sympy/core/mod.py "
+           "| sed -n '25,60p'; echo \"---exit:$?\"")
+    assert [(e["kind"], e["ok"]) for e in al.classify_call(inst, "bash", {"command": cmd}, "---exit:0\n", False)] == [("UPSTREAM", False)]
+    body = "class Mod(Function):\n    def eval(cls, p, q):\n        return None\n---exit:0\n"
+    assert [(e["kind"], e["ok"]) for e in al.classify_call(inst, "bash", {"command": cmd}, body, False)] == [("UPSTREAM", True)]

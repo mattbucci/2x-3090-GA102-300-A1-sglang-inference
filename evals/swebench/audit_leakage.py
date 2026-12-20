@@ -218,6 +218,8 @@ SCAFFOLD_LINE_RE = re.compile(
     # (flint omp v4 sympy-11870, 2026-10-29, network=none; the fetch itself was redirected to a file)
     r"|(?:[\w.-]+\s*:\s*)?(?:running|started|spawned|launched|background(?:ed)?)?\s*pid\s*[:=]?\s*\d+"
     r"|\[exit=\d+ cwd=[^\]\n]*\]"
+    # `echo "---exit:$?"` after a silenced curl (qwen4 omp sympy-13177: the only output line was `---exit:0`)
+    r"|[-=*#>]+\s*(?:exit|rc|status)(?:[ _-]?code)?\s*[:=]?\s*\d+\s*[-=*#<]*"
     r"|(?:(?:rc|ret(?:code|urncode)?|exit(?:code)?|code|status|len(?:gth)?|size|bytes|n|count|lines)"
     r"\s*[:=]\s*-?\d+\s*[,;]?\s*){1,4}"
     r"|-?\d{1,3}(?:\s+\d{1,7})?"
