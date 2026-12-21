@@ -1,0 +1,45 @@
+# qwen36 short — actual prompt_tokens=135, 64 decode steps, trace 1797833083.3880374-TP-0.trace.json.gz
+
+=== step[DECODE bs=1] × 60 steps (after skipping 3) ===
+  per step: CPU wall 1.98 ms | GPU span 4.59 ms | kernel-sum 4.79 ms
+  exposed time (sweep line):
+      1.650 ms/step   35.9%  marlin(int4)
+      0.662 ms/step   14.4%  idle-gap
+      0.465 ms/step   10.1%  misc
+      0.441 ms/step    9.6%  gemm/gemv(fp16)+marlin(int4)
+      0.337 ms/step    7.3%  gdn
+      0.268 ms/step    5.8%  norm
+      0.237 ms/step    5.2%  marlin(int4)+misc
+      0.154 ms/step    3.4%  attention
+      0.147 ms/step    3.2%  act
+      0.081 ms/step    1.8%  act+misc
+      0.048 ms/step    1.0%  gemm/gemv(fp16)
+      0.046 ms/step    1.0%  gemm/gemv(fp16)+memcpy/memset
+      0.039 ms/step    0.9%  nccl
+      0.011 ms/step    0.2%  memcpy/memset
+  top 25 kernels (ms/step, count/step):
+      1.265   160.0  void sglang::device::marlin::Marlin<__half, 1125899906843648l, 1125899906910725l, 256, 1, 8, 8, true
+      0.509    40.0  void sglang::device::marlin_moe::Marlin<__half, 1125899906843648l, 1125899906910725l, 128, 1, 8, 4, 
+      0.343    81.0  void sglang::all_reduce_1shot_push_kernel<__half, 2u, false>(sglang::AllReducePushParams<2u>)
+      0.326    30.0  std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __half, float, float, float, 
+      0.318     1.0  void sglang::device::marlin::Marlin<__half, 1125899923621888l, 1125899906910725l, 256, 1, 8, 8, true
+      0.292    40.0  void sglang::device::marlin_moe::Marlin<__half, 1125899906843648l, 1125899906910725l, 128, 1, 8, 4, 
+      0.273    30.0  fused_recurrent_gated_delta_rule_packed_decode_kernel
+      0.193    80.0  void flashinfer::norm::FusedAddRMSNormKernel<8u, __half>(__half*, __half*, __half*, unsigned int, un
+      0.162    40.0  _router_triton_kernel
+      0.154    40.0  std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __half, __half, __half, float
+      0.141    80.0  void sglang::act_and_mul_kernel<__half, (sglang::ActivationKind)0, false, true, false, false, false,
+      0.129    10.0  void flashinfer::BatchPrefillWithPagedKVCacheKernel<true, flashinfer::KernelTraits<(flashinfer::Mask
+      0.088    40.0  void sglang::align_single_token_kernel<false, true>(sglang::AlignSingleTokenParams)
+      0.075    40.0  _fused_gate_sigmoid_mul_add_kernel
+      0.072    40.0  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1u
+      0.068    30.0  _fused_qkvzba_causal_conv1d_update_contiguous_kernel
+      0.058    30.0  void cublasLt::splitKreduce_kernel<32, 16, int, float, __half, float, __half, false, __half, __half,
+      0.055    40.0  void moe_sum_reduce_kernel<c10::Half, 8>(c10::Half const*, c10::Half*, long, long, long, long, long,
+      0.051    40.0  memcpy32_post
+      0.048    30.0  _layer_norm_fwd_1pass_kernel
+      0.039     1.0  ncclDevKernel_AllGather_RING_LL(ncclDevKernelArgsStorage<4096ul>)
+      0.032    20.0  void at::native::vectorized_elementwise_kernel<4, at::native::ConvertToFloat8E4M3fnOp<c10::Half>, st
+      0.026    10.0  void flashinfer::PersistentVariableLengthMergeStatesKernel<8u, 32u, 4u, 4u, __half, __half, int>(__h
+      0.025    10.0  _fused_qk_rmsnorm_rope_gate_kernel
+      0.014    10.0  void sglang::store_kvcache_kernel<256l, 256l, 32u, false, long>(sglang::StoreKVCacheParams)

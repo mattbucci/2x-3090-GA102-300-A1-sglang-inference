@@ -1,0 +1,45 @@
+# qwen4 short — actual prompt_tokens=146, 64 decode steps, trace 1797833383.4431822-TP-1.trace.json.gz
+
+=== step[DECODE bs=1] × 60 steps (after skipping 3) ===
+  per step: CPU wall 2.63 ms | GPU span 6.84 ms | kernel-sum 8.15 ms
+  exposed time (sweep line):
+      3.034 ms/step   44.4%  misc
+      1.692 ms/step   24.7%  marlin(int4)
+      0.827 ms/step   12.1%  gemm/gemv(fp16)+marlin(int4)
+      0.303 ms/step    4.4%  gemm/gemv(fp16)
+      0.216 ms/step    3.2%  gdn
+      0.177 ms/step    2.6%  norm
+      0.148 ms/step    2.2%  act
+      0.115 ms/step    1.7%  gemm/gemv(fp16)+misc
+      0.106 ms/step    1.6%  idle-gap
+      0.080 ms/step    1.2%  act+misc
+      0.043 ms/step    0.6%  gemm/gemv(fp16)+memcpy/memset
+      0.034 ms/step    0.5%  nccl
+      0.024 ms/step    0.4%  gemm/gemv(fp16)+norm
+      0.021 ms/step    0.3%  memcpy/memset
+  top 25 kernels (ms/step, count/step):
+      1.578    81.0  void sglang::device::marlin::Marlin<__nv_bfloat16, 1125899923621888l, 1125899906909960l, 256, 1, 8, 
+      1.164    81.0  _hc_mix_persistent_int8_kernel
+      0.857   132.0  std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16,
+      0.600    40.0  void sglang::device::marlin_moe::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 128, 1,
+      0.575    30.0  std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, float, float, 
+      0.409    80.0  void sglang::hc_combine_kernel<4l, 2048l, false, __nv_bfloat16>(sglang::HcCombineParams)
+      0.347    40.0  void sglang::device::marlin_moe::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 128, 1,
+      0.213    82.0  void sglang::all_reduce_1shot_push_kernel<__nv_bfloat16, 2u, false>(sglang::AllReducePushParams<2u>)
+      0.158    10.0  _sparse_gqa_decode_combine
+      0.151    30.0  fused_recurrent_gated_delta_rule_packed_decode_kernel
+      0.137    80.0  void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, false, true, false, false,
+      0.132    84.0  void sglang::grouped_gemma_rmsnorm_kernel<2048l, false, __nv_bfloat16>(sglang::GroupedGemmaRMSNormPa
+      0.111    40.0  void sglang::moe::route_warp::route_warp_kernel<256u, 8u, 1u, 1u, (sglang::moe::route_warp::Scoring)
+      0.088    40.0  void sglang::align_single_token_kernel<false, true>(sglang::AlignSingleTokenParams)
+      0.082    40.0  void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorB
+      0.077    10.0  _sparse_gqa_decode_split
+      0.076    40.0  _fused_gate_sigmoid_mul_add_kernel
+      0.068    40.0  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::(anonymou
+      0.068    30.0  _fused_qkvzba_causal_conv1d_update_contiguous_kernel
+      0.063    40.0  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_sc
+      0.062    60.0  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 
+      0.061    51.0  memcpy32_post
+      0.058    10.0  void sglang::qsa_index_k_compress_kernel<__nv_bfloat16, __nv_bfloat16, 128, true, false>(sglang::Qsa
+      0.055    30.0  void cublasLt::splitKreduce_kernel<32, 16, int, float, __nv_bfloat16, float, __nv_bfloat16, false, _
+      0.053    40.0  void at::native::vectorized_elementwise_kernel<4, at::native::compare_scalar_kernel<float>(at::Tenso
