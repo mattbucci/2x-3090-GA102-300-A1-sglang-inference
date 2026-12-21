@@ -200,7 +200,9 @@ def main() -> None:
         ),
         "elastic_ep": getattr(server_args, "elastic_ep_backend", None)
         not in (None, "none"),
-        "moe_a2a": getattr(server_args, "moe_a2a_backend", "none") != "none",
+        # v1.0.1 leaves an undeclared backend as None on the record (the resolved view fills
+        # in "none"); both mean the single-node path.
+        "moe_a2a": getattr(server_args, "moe_a2a_backend", None) not in (None, "none"),
         "speculative_moe_a2a": getattr(
             server_args, "speculative_moe_a2a_backend", None
         )
