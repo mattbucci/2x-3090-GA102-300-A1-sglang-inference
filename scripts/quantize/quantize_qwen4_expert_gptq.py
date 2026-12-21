@@ -53,7 +53,7 @@ def group_scales(W: torch.Tensor, diag: torch.Tensor | None = None) -> torch.Ten
         better = err < best_err
         best_err = torch.where(better, err, best_err)
         best = torch.where(better, s, best)
-    return best
+    return best.to(torch.bfloat16).float()  # the served scales are bf16: round on the grid that gets stored
 
 
 def rtn(W: torch.Tensor, scales: torch.Tensor) -> torch.Tensor:
@@ -89,10 +89,11 @@ def hinv_upper(H: torch.Tensor, percdamp: float) -> torch.Tensor:
 def gptq(W: torch.Tensor, G: torch.Tensor, percdamp: float, block: int = 128) -> torch.Tensor:
     """GPTQ with static per-(row, group) scales, batched over B matrices. W [B, out, in], G [B, in, in].
     Columns are visited in descending Gram-diagonal order; the scales come from the unpermuted weights, so the
-    result stays on the served grid. Returns the dequantized weights."""
+    result stays on the served grid. Returns (dequantized weights, per-group scales [B, out, in/GROUP])."""
     B, out, inn = W.shape
     diag = G.diagonal(dim1=1, dim2=2)
-    scales = group_scales(W, diag).repeat_interleave(GROUP, dim=-1)       # [B, out, in]
+    gscales = group_scales(W, diag)
+    scales = gscales.repeat_interleave(GROUP, dim=-1)                     # [B, out, in]
     dead = diag <= 0
     G = G.clone()
     G.diagonal(dim1=1, dim2=2)[dead] = 1.0
@@ -120,11 +121,13 @@ def gptq(W: torch.Tensor, G: torch.Tensor, percdamp: float, block: int = 128) ->
         if i2 < inn:
             Wp[:, :, i2:] -= Err @ U[:, i1:i2, i2:]
     inv = torch.argsort(perm, dim=1)
-    return torch.gather(Q, 2, inv[:, None, :].expand(B, out, inn))
+    return torch.gather(Q, 2, inv[:, None, :].expand(B, out, inn)), gscales
 
 
-def batched(fn, W: torch.Tensor, G: torch.Tensor, chunk: int, **kw) -> torch.Tensor:
-    return torch.cat([fn(W[i:i + chunk], G[i:i + chunk], **kw) for i in range(0, W.shape[0], chunk)])
+def batched(fn, W: torch.Tensor, G: torch.Tensor, chunk: int, **kw):
+    """fn over chunks of the batch; concatenates each returned tensor (fn returns a tuple)."""
+    parts = [fn(W[i:i + chunk], G[i:i + chunk], **kw) for i in range(0, W.shape[0], chunk)]
+    return tuple(torch.cat(x) for x in zip(*parts))
 
 
 def routed_out(x, idx, w, Wgu, Wd, experts):
@@ -195,13 +198,13 @@ def smoke(a) -> None:
     cd = rtn(Wd, group_scales(Wd, Gd.diagonal(dim1=1, dim2=2)))
     res["clip"] = report("RTN (Gram-diagonal clip)", cgu, cd, t0)
     t0 = time.time()
-    qgu = batched(gptq, Wgu, Ge, a.chunk, percdamp=a.percdamp)
+    qgu, _ = batched(gptq, Wgu, Ge, a.chunk, percdamp=a.percdamp)
     res["gptq_gu"] = report("GPTQ gate/up, RTN down", qgu, rd, t0)
     t0 = time.time()
     qd = rd.clone()
     hi = has.nonzero().flatten()
     if hi.numel():
-        qd[hi] = batched(gptq, Wd[hi], Gd[hi], a.chunk, percdamp=a.down_percdamp)
+        qd[hi] = batched(gptq, Wd[hi], Gd[hi], a.chunk, percdamp=a.down_percdamp)[0]
     res["gptq"] = report("GPTQ gate/up + down", qgu, qd, t0)
     if a.out:
         json.dump({"layer": a.layer, "calib_tokens": int(xc.shape[0]), "heldout_tokens": int(xh.shape[0]),

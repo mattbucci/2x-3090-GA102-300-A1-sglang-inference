@@ -141,7 +141,9 @@ def main() -> None:
     ap.add_argument("--seq-len", type=int, default=1024)
     ap.add_argument("--heldout", type=int, default=8, help="samples kept out of the Grams, for the per-layer report")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--device", default="cuda:0")
+    ap.add_argument("--device", default="cuda:0", help="reference model + layer forwards")
+    ap.add_argument("--qdevice", default=None, help="Grams + GPTQ (default: --device); cuda:1 splits the ~16 GB of "
+                    "per-layer quantizer state from the model")
     ap.add_argument("--layers", type=int, default=0, help="stop after N layers (smoke); 0 = all")
     ap.add_argument("--min-tokens", type=int, default=64)
     ap.add_argument("--shrink", type=float, default=1.0)
@@ -151,6 +153,7 @@ def main() -> None:
     a = ap.parse_args()
     torch.set_grad_enabled(False)
     dev = torch.device(a.device)
+    qdev = torch.device(a.qdevice or a.device)
     os.makedirs(a.out, exist_ok=True)
     t_start = time.time()
 
@@ -179,7 +182,7 @@ def main() -> None:
         except _Stop:
             pass
     h.remove()
-    hs = [c[0] for c in caught]
+    hs = [c[0].cpu() for c in caught]  # 256 x 1024 x (4 x 2048) bf16 = 4.3 GB: host side between layers
     kws = [c[1] for c in caught]
     print(f"caught {len(hs)} samples ({sum(x.shape[1] for x in hs)} tokens, {n_cal} for the Grams) "
           f"in {time.time() - t_start:.0f} s", flush=True)
@@ -190,13 +193,14 @@ def main() -> None:
         layer = layers[li]
         ex = layer.mlp.experts
         E = ex.num_experts
-        Wgu = torch.stack([bf16(ex.gate_up[e]) for e in range(E)]).to(dev)   # [E, 2I, H] bf16
-        Wd = torch.stack([bf16(ex.down[e]) for e in range(E)]).to(dev)       # [E, H, I]
+        Wgu_cpu = torch.stack([bf16(ex.gate_up[e]) for e in range(E)])        # [E, 2I, H] bf16
+        Wd_cpu = torch.stack([bf16(ex.down[e]) for e in range(E)])            # [E, H, I]
+        Wgu, Wd = Wgu_cpu.to(dev), Wd_cpu.to(dev)
         H, I = Wd.shape[1], Wd.shape[2]
-        Ge = torch.zeros(E, H, H, device=dev)
-        Gd = torch.zeros(E, I, I, device=dev)
-        cnt = torch.zeros(E, device=dev)
-        Gs = torch.zeros(H, H, device=dev)
+        Ge = torch.zeros(E, H, H, device=qdev)
+        Gd = torch.zeros(E, I, I, device=qdev)
+        cnt = torch.zeros(E, device=qdev)
+        Gs = torch.zeros(H, H, device=qdev)
         ns = [0]
         held = []
         state = {"cal": True}
@@ -204,12 +208,12 @@ def main() -> None:
         def fwd(hidden_states, top_k_index, top_k_weights, _ex=ex):
             x = hidden_states
             out = torch.zeros_like(x)
-            xf = x.float()
+            xf = x.to(qdev, torch.float32)
             if state["cal"]:
                 Gs.addmm_(xf.T, xf)
                 ns[0] += x.shape[0]
             else:
-                held.append((x.to(torch.bfloat16), top_k_index.to(torch.int16), top_k_weights.float()))
+                held.append((x.to(qdev, torch.bfloat16), top_k_index.to(qdev, torch.int16), top_k_weights.to(qdev, torch.float32)))
             for e in torch.unique(top_k_index).tolist():
                 rows, pos = torch.where(top_k_index == e)
                 xe = x[rows]
@@ -218,9 +222,9 @@ def main() -> None:
                 y = torch.nn.functional.linear(mid, Wd[e])
                 w = top_k_weights[rows, pos]
                 if state["cal"]:
-                    xef = xe.float()
+                    xef = xe.to(qdev, torch.float32)
                     Ge[e].addmm_(xef.T, xef)
-                    mw = mid.float() * w[:, None].float()
+                    mw = (mid.float() * w[:, None].float()).to(qdev)
                     Gd[e].addmm_(mw.T, mw)
                     cnt[e] += rows.numel()
                 out.index_add_(0, rows, (y * w[:, None].to(y.dtype)).to(out.dtype))
@@ -229,8 +233,10 @@ def main() -> None:
         ex.forward = fwd
         for n in range(len(hs)):
             state["cal"] = n < n_cal
-            hs[n] = layer(hs[n], **kws[n])
-        del ex.forward
+            hs[n] = layer(hs[n].to(dev), **kws[n]).cpu()
+        del ex.forward, Wgu, Wd
+        if dev.type == "cuda":
+            torch.cuda.empty_cache()
 
         # 3. quantize
         Gs /= max(ns[0], 1)
@@ -239,18 +245,19 @@ def main() -> None:
         Ge = Ge / cnt.clamp_min(1)[:, None, None] + (a.shrink * tr)[:, None, None] * Gs
         Ge[~has] = Gs
         Gd /= cnt.clamp_min(1)[:, None, None]
-        Wguf, Wdf = Wgu.float(), Wd.float()
-        s_gu, s_d = group_scales(Wguf), group_scales(Wdf)
-        r_gu, r_d = rtn(Wguf, s_gu), rtn(Wdf, s_d)
-        q_gu = batched(gptq, Wguf, Ge, a.chunk, percdamp=a.percdamp)
-        q_d = r_d.clone()
+        Wguf, Wdf = Wgu_cpu.to(qdev, torch.float32), Wd_cpu.to(qdev, torch.float32)
+        s_gu_rtn, s_d = group_scales(Wguf), group_scales(Wdf)
+        r_gu, r_d = rtn(Wguf, s_gu_rtn), rtn(Wdf, s_d)
+        q_gu, s_gu = batched(gptq, Wguf, Ge, a.chunk, percdamp=a.percdamp)
+        del Ge
+        q_d, s_dq = r_d.clone(), s_d.clone()
         hi = has.nonzero().flatten()
         if hi.numel():
-            q_d[hi] = batched(gptq, Wdf[hi], Gd[hi], a.chunk, percdamp=a.down_percdamp)
+            q_d[hi], s_dq[hi] = batched(gptq, Wdf[hi], Gd[hi], a.chunk, percdamp=a.down_percdamp)
 
         # held-out report: routed-experts output error, RTN (as served) vs calibrated
         def routed(xh, ih, wh, A, B):
-            out = torch.zeros(xh.shape[0], H, device=dev)
+            out = torch.zeros(xh.shape[0], H, device=qdev)
             ih = ih.long()
             for e in torch.unique(ih).tolist():
                 rows, pos = torch.where(ih == e)
@@ -271,19 +278,25 @@ def main() -> None:
 
         # 4. pack + write this layer's two files, names as served
         from safetensors.torch import save_file
+        from qwen4_ct_pack import dequant
         p = f"model.language_model.layers.{li}.mlp.experts."
         gate_up, down = {}, {}
         for e in range(E):
             gq, uq = q_gu[e, :I].cpu(), q_gu[e, I:].cpu()
             gs, us = s_gu[e, :I].cpu(), s_gu[e, I:].cpu()
             for fam, Wq, sc, dst in (("gate_proj", gq, gs, gate_up), ("up_proj", uq, us, gate_up),
-                                     ("down_proj", q_d[e].cpu(), s_d[e].cpu(), down)):
-                for k, v in quantize_to_tensors(Wq, sc).items():
+                                     ("down_proj", q_d[e].cpu(), s_dq[e].cpu(), down)):
+                t = quantize_to_tensors(Wq, sc)
+                if e % 64 == 0:  # the stored tensors must decode to exactly what GPTQ produced
+                    bad = (dequant(t) - Wq.float()).abs().max().item()
+                    if bad > 0:
+                        raise RuntimeError(f"layer {li} expert {e} {fam}: packed weights off the grid by {bad:g}")
+                for k, v in t.items():
                     dst[f"{p}{e}.{fam}.{k}"] = v
         save_file(gate_up, os.path.join(a.out, f"model-experts-l{li:02d}-gate_up.safetensors"), metadata={"format": "pt"})
         save_file(down, os.path.join(a.out, f"model-experts-l{li:02d}-down.safetensors"), metadata={"format": "pt"})
-        del Wgu, Wd, Ge, Gd, Wguf, Wdf, q_gu, q_d, r_gu, r_d, held
-        if dev.type == "cuda":
+        del Gd, Wguf, Wdf, q_gu, q_d, r_gu, r_d, held
+        if qdev.type == "cuda":
             torch.cuda.empty_cache()
         print(f"layer {li:2d}: calibrated {rec['experts_calibrated']}/{E} experts (median {rec['rows_median']:.0f} rows), "
               f"held-out err RTN {rec['heldout_err_rtn'] or 0:.4f} -> calib {rec['heldout_err_calib'] or 0:.4f}, "
