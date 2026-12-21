@@ -17,6 +17,13 @@ HAYSTACK="${HAYSTACK:-$REPO/benchmarks/quality/haystack-platypus.txt}"
 STAMP=$(date +%Y-%m-%d); TAG="${TAG:-$PRESET-$([ "${EXTEND_NEW:-0}" -gt 0 ] && echo extend${EXTEND_NEW} || echo prefill)-profile-$STAMP}"
 OUT="$REPO/benchmarks/profiling/$TAG"; PROF_ROOT="${PROF_ROOT:-/data/tmp/profile-$TAG}"
 mkdir -p "$OUT" "$PROF_ROOT"
+# ADMIN_KEY_FILE=<file>: serve with that admin key (SGLANG_ADMIN_API_KEY, never on argv) and send it on the admin
+# calls. v1.0.1 makes /start_profile + /stop_profile admin-only, and an admin-keyed server rejects a bare /flush_cache.
+AUTH=()
+if [ -n "${ADMIN_KEY_FILE:-}" ]; then
+  SGLANG_ADMIN_API_KEY="$(head -n1 "$ADMIN_KEY_FILE")"; export SGLANG_ADMIN_API_KEY
+  AUTH=(-H "Authorization: Bearer $SGLANG_ADMIN_API_KEY")
+fi
 log(){ echo "[profile $(date +%H:%M:%S)] $*"; }
 health(){ curl -s -o /dev/null -w '%{http_code}' -m 10 "http://127.0.0.1:$PORT/health" 2>/dev/null; }
 [ "$(health)" = 000 ] || { log "something already answers on :$PORT — refusing"; exit 1; }
@@ -28,7 +35,7 @@ end=$(( $(date +%s) + 1200 )); ok=0
 while [ "$(date +%s)" -lt "$end" ]; do [ "$(health)" = 200 ] && { ok=1; break; }; sleep 10; done
 [ "$ok" = 1 ] || { log "boot FAILED"; tail -20 "$OUT/server.log"; kill "$LAUNCH_PID" 2>/dev/null; exit 1; }
 MODEL=$(curl -s "http://127.0.0.1:$PORT/v1/models" | python -c 'import sys,json; print(json.load(sys.stdin)["data"][0]["id"])')
-CTX_LEN=$(curl -s "http://127.0.0.1:$PORT/get_server_info" | python -c 'import sys,json; print(json.load(sys.stdin).get("context_length") or 262144)')
+CTX_LEN=$(curl -s "${AUTH[@]}" "http://127.0.0.1:$PORT/get_server_info" | python -c 'import sys,json; print(json.load(sys.stdin).get("context_length") or 262144)')
 CPT=3.4
 build(){ python - "$1" "$MODEL" "$2" "$HAYSTACK" "$CPT" <<'PY'
 import sys, json
@@ -43,12 +50,12 @@ for L in $LENGTHS; do
   body="$PROF_ROOT/$L.body.json"; resp="$PROF_ROOT/$L.resp.json"; ptoks=""
   for attempt in 1 2 3 4; do
     build "$L" "$body"
-    curl -s -X POST "http://127.0.0.1:$PORT/flush_cache" >/dev/null
+    curl -s "${AUTH[@]}" -X POST "http://127.0.0.1:$PORT/flush_cache" >/dev/null
     # one un-profiled fresh prefill first (kernel autotune / JIT warm), then the profiled one
     curl -s -m 1800 "http://127.0.0.1:$PORT/v1/chat/completions" -H 'content-type: application/json' -d @"$body" -o "$resp"
     ptoks=$(python -c 'import sys,json; j=json.load(open(sys.argv[1])); print(j["usage"]["prompt_tokens"] if "usage" in j else "")' "$resp")
     [ -n "$ptoks" ] && break
-    got=$(grep -oE 'input \(([0-9]+) tokens\)|([0-9]+) tokens from the input' "$resp" | grep -oE '[0-9]+' | head -1)
+    got=$(grep -oiE 'input( length)? \(([0-9]+) tokens\)|([0-9]+) tokens from the input' "$resp" | grep -oE '[0-9]+' | head -1)
     [ -n "$got" ] || { log "$L: rejected: $(head -c 200 "$resp")"; break; }
     CPT=$(python -c "import sys; print(round(float(sys.argv[1]) * float(sys.argv[2]) / float(sys.argv[3]) * 0.995, 4))" "$CPT" "$L" "$got")
     log "$L: tokenized to $got; chars/token -> $CPT (attempt $attempt)"
@@ -72,13 +79,13 @@ json.dump(b, open(f, "w"))
 PY
     log "$L: extend mode — $EXTEND_NEW new tokens on the cached prefix (shape warmed un-profiled: $(python -c 'import sys,json; j=json.load(open(sys.argv[1])); print(j.get("usage",{}).get("prompt_tokens"))' "$resp.warmext") prompt tokens)"
   else
-    curl -s -X POST "http://127.0.0.1:$PORT/flush_cache" >/dev/null
+    curl -s "${AUTH[@]}" -X POST "http://127.0.0.1:$PORT/flush_cache" >/dev/null
   fi
-  curl -s -X POST "http://127.0.0.1:$PORT/start_profile" -H 'content-type: application/json' -d '{}' >/dev/null
+  curl -s "${AUTH[@]}" -X POST "http://127.0.0.1:$PORT/start_profile" -H 'content-type: application/json' -d '{}' >/dev/null
   t0=$(date +%s.%N)
   curl -s -m 1800 "http://127.0.0.1:$PORT/v1/chat/completions" -H 'content-type: application/json' -d @"$body" -o "$resp"
   t1=$(date +%s.%N)
-  curl -s -X POST "http://127.0.0.1:$PORT/stop_profile" >/dev/null
+  curl -s "${AUTH[@]}" -X POST "http://127.0.0.1:$PORT/stop_profile" >/dev/null
   log "$L: $([ "$EXTEND_NEW" -gt 0 ] && echo "extend of $EXTEND_NEW on a $ptoks-token cached prefix" || echo "fresh prefill of $ptoks tokens"), wall $(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.2f", b-a}') s (profiled)"
   sleep 25
   mkdir -p "$PROF_ROOT/$L"; rm -f "$PROF_ROOT/$L"/*.trace.json*

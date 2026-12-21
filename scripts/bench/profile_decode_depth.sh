@@ -57,7 +57,7 @@ PY
     curl -s -m 1800 "http://127.0.0.1:$PORT/v1/chat/completions" -H 'content-type: application/json' -d @"$warmf" -o "$PROF_ROOT/$label.warmresp.json"
     ptoks=$(python -c 'import sys,json; j=json.load(open(sys.argv[1])); print(j["usage"]["prompt_tokens"] if "usage" in j else "")' "$PROF_ROOT/$label.warmresp.json")
     [ -n "$ptoks" ] && break
-    local got; got=$(grep -oE 'input \(([0-9]+) tokens\)' "$PROF_ROOT/$label.warmresp.json" | grep -oE '[0-9]+')
+    local got; got=$(grep -oiE 'input( length)? \(([0-9]+) tokens\)' "$PROF_ROOT/$label.warmresp.json" | grep -oE '[0-9]+')
     [ -n "$got" ] || { log "$label: warm request rejected: $(head -c 300 "$PROF_ROOT/$label.warmresp.json")"; return 1; }
     CPT=$(python -c "import sys; print(round(float(sys.argv[1]) * float(sys.argv[2]) / float(sys.argv[3]) * 0.995, 4))" "$CPT" "$approx" "$got")
     log "$label: prompt tokenized to $got > window; chars/token -> $CPT, rebuilding (attempt $attempt)"
