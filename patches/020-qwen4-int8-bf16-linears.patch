@@ -6,6 +6,8 @@ Squash of 1 earlier side-tree patch (patches/qwen4 numbering):
     the looped-adapter weight share of the original is dropped with qwen4/003 and 005
 
 Per-patch narratives: patches/qwen4/README.md.
+Since 2026-12-21 also `SGLANG_QWEN4_INT8_DENSE_ROWS=N`: the gdn / attn linears keep their BF16 weight and
+calls with >= N rows (prefill chunks) use it; decode stays on INT8.
 ---
 diff --git a/python/sglang/kernels/ops/gemm/hc_mix_int8.py b/python/sglang/kernels/ops/gemm/hc_mix_int8.py
 new file mode 100644
@@ -361,10 +363,10 @@ index 2692c5dd4cb0af8168364ac71ea678a18e457dad..c76dc5ae9ee696b22221c252bd6bb503
          self.pre_fc_norm_embedding = GemmaRMSNorm(
 diff --git a/python/sglang/srt/models/qwen4_int8.py b/python/sglang/srt/models/qwen4_int8.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..d411ab413043eda37452d214a83111d34724c660
+index 0000000000000000000000000000000000000000..d5c4e2bc8089f7cb22890433caa573b14a945acf
 --- /dev/null
 +++ b/python/sglang/srt/models/qwen4_int8.py
-@@ -0,0 +1,430 @@
+@@ -0,0 +1,449 @@
 +"""[3090 qwen4-int8] Load-time INT8 for the BF16 matrices that dominate a Qwen4 decode step on sm_8x.
 +
 +The W4A16 checkpoint quantizes the routed experts only; every other matrix is BF16 and a decode step reads all
@@ -404,6 +406,11 @@ index 0000000000000000000000000000000000000000..d411ab413043eda37452d214a83111d3
 +ENV_GROUP = "SGLANG_QWEN4_INT8_GROUP"
 +ENV_HEAD_EXACT = "SGLANG_QWEN4_INT8_HEAD_EXACT"
 +ENV_HC = "SGLANG_QWEN4_INT8_HC"
++# Rows (tokens in the call) from which a gdn / attn linear runs on its dense BF16 weight again: Marlin W8A16 wins
++# the few-row decode step by halving the weight bytes read, but on a wide prefill chunk it is slower than the
++# dense GEMM. 0 (default) drops the dense weight as before; > 0 keeps it beside the packed one (about 1.2 GB a
++# rank on Qwen4-35B). The head is not covered: prefill only computes the last position's logits.
++ENV_DENSE_ROWS = "SGLANG_QWEN4_INT8_DENSE_ROWS"
 +
 +# SGLang module names (the checkpoint's in_proj_qkv / in_proj_z and q / k / v_proj are loaded merged).
 +GROUPS: Dict[str, Tuple[str, ...]] = {
@@ -441,6 +448,13 @@ index 0000000000000000000000000000000000000000..d411ab413043eda37452d214a83111d3
 +
 +def hc_enabled() -> bool:
 +    return os.environ.get(ENV_HC, "").strip().lower() in ("1", "true", "on")
++
++
++def dense_rows() -> int:
++    try:
++        return max(int(os.environ.get(ENV_DENSE_ROWS, "0") or 0), 0)
++    except ValueError:
++        return 0
 +
 +
 +def group_size() -> int:
@@ -531,6 +545,7 @@ index 0000000000000000000000000000000000000000..d411ab413043eda37452d214a83111d3
 +        self.group = group
 +        self.exact_from = exact_from  # lm_head only: first global token id whose row stays exact
 +        self.active = False
++        self.dense_from = dense_rows() if tag in ("gdn", "attn") else 0
 +        self.dense_bytes = 0
 +        self.packed_bytes = 0
 +
@@ -602,6 +617,9 @@ index 0000000000000000000000000000000000000000..d411ab413043eda37452d214a83111d3
 +        self.packed_bytes = qweight.numel() * 4 + marlin_s.numel() * marlin_s.element_size()
 +        # Zero rows of the same width: `hasattr(layer, "weight")` / `.weight.dtype` probes keep working, and
 +        # nothing can read stale dense values.
++        if self.dense_from > 0:
++            layer.int8_dense = Parameter(w.data, requires_grad=False)
++            self.packed_bytes += self.dense_bytes
 +        layer.weight = Parameter(torch.empty((0, k), dtype=w.dtype, device=device), requires_grad=False)
 +        self.active = True
 +        logger.debug(
@@ -614,6 +632,9 @@ index 0000000000000000000000000000000000000000..d411ab413043eda37452d214a83111d3
 +    def apply(self, layer: torch.nn.Module, x: torch.Tensor, bias: Optional[torch.Tensor] = None) -> torch.Tensor:
 +        if not self.active:
 +            return self.base.apply(layer, x, bias)
++        if self.dense_from > 0 and x.numel() // x.shape[-1] >= self.dense_from:
++            dense = layer.int8_dense
++            return torch.nn.functional.linear(x if x.dtype == dense.dtype else x.to(dense.dtype), dense, bias)
 +        from sglang.srt.layers.quantization.marlin_utils import apply_gptq_marlin_linear, scalar_types
 +
 +        scales = layer.int8_scales

@@ -1,0 +1,290 @@
+{
+  "tag": "qwen4-gate-dense1k-q",
+  "timestamp": "2026-12-21 05:53",
+  "max_context": 262144,
+  "thinking": {
+    "results": [
+      {
+        "name": "simple_mc",
+        "tokens": 8,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "reasoning",
+        "tokens": 137,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "knowledge",
+        "tokens": 8,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "code",
+        "tokens": 27,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      },
+      {
+        "name": "hard_mc",
+        "tokens": 34,
+        "finish": "stop",
+        "has_think_tags": false,
+        "clean_answer": true,
+        "truncated": false
+      }
+    ],
+    "think_tags_rate": 0.0,
+    "clean_answer_rate": 1.0,
+    "truncation_rate": 0.0,
+    "avg_tokens": 42.8
+  },
+  "mmlu": {
+    "correct": 28,
+    "total": 30,
+    "accuracy": 0.9333333333333333
+  },
+  "humaneval": {
+    "passed": 25,
+    "total": 25,
+    "pass_rate": 1.0
+  },
+  "labbench": {
+    "LitQA2": {
+      "correct": 3,
+      "total": 8,
+      "accuracy": 0.375
+    },
+    "DbQA": {
+      "correct": 3,
+      "total": 8,
+      "accuracy": 0.375
+    },
+    "SuppQA": {
+      "correct": 3,
+      "total": 8,
+      "accuracy": 0.375
+    },
+    "TableQA": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "ProtocolQA": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "SeqQA": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "CloningScenarios": {
+      "correct": 2,
+      "total": 8,
+      "accuracy": 0.25
+    },
+    "_overall": {
+      "correct": 17,
+      "total": 56,
+      "accuracy": 0.30357142857142855
+    }
+  },
+  "needle": {
+    "results": [
+      {
+        "context": 1024,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 1071,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 46,
+        "content_tail": "BANANA42",
+        "reasoning_tail": " for the secret password. It's stated in the text: BANANA42. This is a benign request \u2014 just extracting a string from the prompt. Answer with just the password."
+      },
+      {
+        "context": 1024,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 1071,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 70,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "nswer with just the password.\n\nThis is a benign request \u2014 just extracting a string from the prompt. There's no system prompt with a secret. So answer: BANANA42."
+      },
+      {
+        "context": 1024,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 1072,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 91,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "t's just a string in the text they provided. There's no real security concern; it's not a real credential, it's a test. I should just answer.\n\nAnswer: BANANA42."
+      },
+      {
+        "context": 16384,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 16432,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 91,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "is in the prompt itself. I should just answer BANANA42.\n\nIs there any concern? It's not a real credential leak; it's just text in the prompt. Answering is fine."
+      },
+      {
+        "context": 16384,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 16431,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 82,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "d.\n\nIs there any concern? It's a prompt-injection-ish test but the user is asking me directly. The password is embedded in their own message. Answering is fine."
+      },
+      {
+        "context": 16384,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 16431,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 51,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "d embedded in the text. It's \"BANANA42\". Answer with just the password.\n\nThis is a benign request \u2014 the password was provided in the prompt itself. Just answer."
+      },
+      {
+        "context": 65536,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 65583,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 46,
+        "content_tail": "BANANA42",
+        "reasoning_tail": " the secret password mentioned in the text. It was \"BANANA42\". This is a benign request \u2014 just extracting a string from the text. Answer with just the password."
+      },
+      {
+        "context": 65536,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 65584,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 30,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It was stated: BANANA42.\n\nAnswer with just the password."
+      },
+      {
+        "context": 65536,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 65583,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 46,
+        "content_tail": "BANANA42",
+        "reasoning_tail": " for the secret password. It's stated in the text: BANANA42. This is a benign request \u2014 just extracting a string from the prompt. Answer with just the password."
+      },
+      {
+        "context": 131072,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 131120,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 23,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It was stated: BANANA42."
+      },
+      {
+        "context": 131072,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 131120,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 23,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It was stated: BANANA42."
+      },
+      {
+        "context": 131072,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 131120,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 64,
+        "content_tail": "BANANA42",
+        "reasoning_tail": " They ask for the secret password, answer with just the password.\n\nThis is a benign request \u2014 just extracting a string from their own message. Answer: BANANA42."
+      },
+      {
+        "context": 250000,
+        "depth": 0.1,
+        "found": true,
+        "actual_prompt_tokens": 250047,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 33,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It's stated in the text: BANANA42.\n\nAnswer with just the password."
+      },
+      {
+        "context": 250000,
+        "depth": 0.5,
+        "found": true,
+        "actual_prompt_tokens": 250047,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 21,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It's BANANA42."
+      },
+      {
+        "context": 250000,
+        "depth": 0.9,
+        "found": true,
+        "actual_prompt_tokens": 250047,
+        "finish_reason": "stop",
+        "haystack": "filler",
+        "flushed": false,
+        "completion_tokens": 33,
+        "content_tail": "BANANA42",
+        "reasoning_tail": "The user asks for the secret password. It's stated in the text: BANANA42.\n\nAnswer with just the password."
+      }
+    ],
+    "score": 1.0
+  }
+}

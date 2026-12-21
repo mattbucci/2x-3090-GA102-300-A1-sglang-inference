@@ -977,7 +977,7 @@ apply_preset() {
                         --speculative-draft-model-quantization unquant --speculative-dflash-block-size ${QWEN4_DFLASH_BLOCK:-8}" ;;
                 *) echo "ERROR: qwen4 SPEC_DECODE must be 0, mtp or dflash" >&2; exit 1 ;;
             esac
-            # Load-time INT8 for the BF16 linears (patch qwen4/006, DEFAULT ON, QWEN4_INT8=0 off): the community
+            # Load-time INT8 for the BF16 linears (patch 020, DEFAULT ON, QWEN4_INT8=0 off): the community
             # checkpoint quantizes only the experts, so a decode step was ~2.4 GB a rank of BF16 reads (GDN and
             # attention projections, hyper-connection mix weights, lm_head). They are repacked to Marlin W8A16
             # (group 128) after loading and the HC mix kernel reads int8 rows. Same session, as shipped: plain 135 /
@@ -988,6 +988,10 @@ apply_preset() {
                 export SGLANG_QWEN4_INT8_LINEARS="${SGLANG_QWEN4_INT8_LINEARS:-gdn,attn,head}"
                 export SGLANG_QWEN4_INT8_GROUP="${SGLANG_QWEN4_INT8_GROUP:-128}"
                 export SGLANG_QWEN4_INT8_HC="${SGLANG_QWEN4_INT8_HC:-1}"
+                # Wide prefill calls (>= this many rows) go back to the dense BF16 weight, kept beside the packed
+                # one: cold TTFT -6.6 / -6.0 / -5.6 % at 32K / 131K / 262K, decode cycle unchanged, +0.96 GB a
+                # rank (KV pool 736K -> 497K tokens). 0 = INT8 for every call.
+                export SGLANG_QWEN4_INT8_DENSE_ROWS="${SGLANG_QWEN4_INT8_DENSE_ROWS:-1024}"
             fi
             ;;
         flint)
