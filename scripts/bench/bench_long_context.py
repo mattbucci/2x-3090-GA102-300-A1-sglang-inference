@@ -152,7 +152,8 @@ def run_natural(base_url, model, input_len, output_len, flush=True):
         except Exception as e:
             return {"error": str(e)[:200]}
         if err:
-            m = re.search(r"input \((\d+) tokens\)", err)
+            # v1.0.0 + patch 107: "input (N tokens)"; v1.0.1 upstream wording: "Input length (N tokens)"
+            m = re.search(r"[Ii]nput(?: length)? \((\d+) tokens\)", err)
             if m:   # window overflow: the server names the true count — rescale chars/token and retry
                 _NATURAL["cpt"] = _NATURAL["cpt"] * input_len / int(m.group(1)) * 0.995
                 continue
