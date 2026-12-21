@@ -21,7 +21,7 @@ Per-patch narratives: [`patches/README.md`](patches/README.md).
 ## Results
 
 - **Decode at a true 256K window:** `nemotron3-omni` **196 tok/s**, `qwen36-ream` 187, `qwen36` 180 (**210** with its MTP head), `gemma4-21b-reap` 151, `flint` 134 (195 with its default draft), `gemma4-31b` 45 (**97** with its default draft), `qwen4` 157 (**202**), `inkling2-mini` 85 (**112** with its default draft), `qwen36-dense` 58 (**85**).
-- **Cold prefill at 131K:** `qwen4` 12.4 s, `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 197K: 70–85 ms.
+- **Cold prefill at 131K:** `qwen4` 12.4 s, `qwen36` 15.9 s, `flint` 18.3 s; a cached 1-token turn at 236K: `qwen4` 56 ms.
 - **SWE-bench Lite:** `qwen4` 70.3 %, `qwen38` 66.7 %, `qwopus38` 64.7 %; scaffolds tie.
 
 ### Single-user decode across the fleet
