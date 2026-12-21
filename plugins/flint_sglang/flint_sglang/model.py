@@ -142,17 +142,32 @@ class FlintAttention(Qwen3MoeAttention):
         if not self.skip_rope:
             q, k = self.rotary_emb(positions, q, k)
         self._used_fused_qk_norm_rope_last_call = False
+        if _QK_RETURNS_ROPE_POSITIONS:
+            # SGLang v1.0.1: the fourth value is the positions RoPE still needs (None = applied above)
+            return q, k, v, None
         return q, k, v
 
     def forward_core(self, intermediate_state):
         hidden_states, forward_batch, inner_state = intermediate_state
         if inner_state is None:
             return hidden_states
-        q, k, v, fb = inner_state
+        q, k, v, fb = inner_state[:4]  # v1.0.1 appends the pending RoPE positions (None here)
         # compatible_with_fused_kv_buffer is False, so the KV cache is always written here.
         attn_output = self.attn(q, k, v, fb, sinks=self.softmax_offset)
         output, _ = self.o_proj(attn_output)
         return output
+
+
+def _base_qk_returns_rope_positions() -> bool:
+    import inspect
+
+    try:
+        return "rope_positions" in inspect.getsource(Qwen3MoeAttention.apply_qk_norm_rope)
+    except (OSError, TypeError):
+        return False
+
+
+_QK_RETURNS_ROPE_POSITIONS = _base_qk_returns_rope_positions()
 
 
 # FLINT_FUSED_TOPK=0 restores the eager routing chain (10 kernel launches per MoE layer).
