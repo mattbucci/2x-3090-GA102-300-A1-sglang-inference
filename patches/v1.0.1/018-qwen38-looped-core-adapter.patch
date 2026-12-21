@@ -42,10 +42,10 @@ index cb8a285a368247b3ac0ac2dcf5b2e612312306f4..7cbe43267858812829854e3181b35008
      @staticmethod
      def restore_weights_before_loading(model, target_device):
 diff --git a/python/sglang/srt/models/qwen2_moe.py b/python/sglang/srt/models/qwen2_moe.py
-index 7a3b3c5a953b16d04a8d22e113057f0239a75da8..90be5ebb8fd1b60cf3df69674e8b1ee3e50e9e4e 100644
+index e8a113737aa2274ab950d6c3c1c47cbdca3b9edd..ec4fa3cf8075a79200c0b08191a79dd6691e3948 100644
 --- a/python/sglang/srt/models/qwen2_moe.py
 +++ b/python/sglang/srt/models/qwen2_moe.py
-@@ -233,6 +233,8 @@ def num_fusable_qwen_shared_experts(
+@@ -234,6 +234,8 @@ def num_fusable_qwen_shared_experts(
  
  
  class Qwen2MoeMLP(nn.Module):
@@ -54,7 +54,7 @@ index 7a3b3c5a953b16d04a8d22e113057f0239a75da8..90be5ebb8fd1b60cf3df69674e8b1ee3
      def __init__(
          self,
          hidden_size: int,
-@@ -318,6 +320,14 @@ class Qwen2MoeMLP(nn.Module):
+@@ -319,6 +321,14 @@ class Qwen2MoeMLP(nn.Module):
              gate_up = torch.cat((gate, up), dim=-1)
          else:
              gate_up, _ = self.gate_up_proj(x)

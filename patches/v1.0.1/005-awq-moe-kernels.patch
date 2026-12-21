@@ -1,6 +1,6 @@
 005 awq-moe-kernels: AWQ MoE kernels: loaders, non-gated experts, zero-point fetch, tuned Triton configs, INT4 GEMV
 
-Squash of 7 earlier patches (v1.0.0 numbering), applied in this order:
+Squash of 8 earlier patches (v1.0.0 numbering), applied in this order:
 
   030-fused-moe-w2-presharded-detect
   052-moe-wna16-nongated-moe
@@ -9,6 +9,7 @@ Squash of 7 earlier patches (v1.0.0 numbering), applied in this order:
   093-nemotron-moe-triton-config — tuned M=1 Triton MoE config for Nemotron-3-Nano int4 w4a16 on RTX 3090
   094-gemma4-moe-triton-config — tuned M=1 Triton MoE config for the Gemma 4 MoE int4 w4a16 shape on RTX 3090
   095-moe-gemv-int4 — decode-time int4 MoE GEMV for the plain GPTQ/AWQ (moe_wna16) Triton path
+  108-moe-router-gemv-triton — decode-sized router logits GEMV in Triton (Qwen2MoeSparseMoeBlock), new on v1.0.1
 
 Per-patch narratives: patches/README.md.
 ---
@@ -582,6 +583,94 @@ index 0000000000000000000000000000000000000000..75a41be8ad3ea63dc3438ef21ac20d84
 +    }
 +}
 \ No newline at end of file
+diff --git a/python/sglang/srt/layers/moe/router_gemv_triton.py b/python/sglang/srt/layers/moe/router_gemv_triton.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a735e6926eee291673e0653f8afd96f8789376df
+--- /dev/null
++++ b/python/sglang/srt/layers/moe/router_gemv_triton.py
+@@ -0,0 +1,82 @@
++"""[3090 108] Router-logits GEMV for decode-sized batches.
++
++The MoE router computes ``logits[M, N] = h[M, K] @ W[N, K].T`` once per layer; at decode M is 1 and
++``F.linear`` lands on cuBLAS ``gemvx``. That call went from 3.9 to 6.7 us between the torch 2.14 / cu130
++and torch 2.15 / cu132 wheels (GA102, 256 x 2048 half; issue #59), which is 5 % of an A3B decode step
++over 40 layers. This kernel splits the N rows over CTAs and accumulates in fp32.
++
++``SGLANG_ROUTER_GEMV=0`` restores ``F.linear``. The result is not bit-identical to cuBLAS (fp32
++accumulation order), so a change here is gated on needle + greedy parity, like patch 095.
++"""
++
++import os
++from typing import Optional
++
++import torch
++
++try:
++    import triton
++    import triton.language as tl
++except ImportError:  # pragma: no cover - CPU-only installs
++    triton = None
++
++_ENABLED = os.environ.get("SGLANG_ROUTER_GEMV", "1") != "0"
++_MAX_ROWS = int(os.environ.get("SGLANG_ROUTER_GEMV_MAX_ROWS", "4"))
++# 2 rows x 1024-wide chunks: 2.5 us in a captured graph on GA102 against 3.4 us for cuBLAS and 3.8 us at 8 x 256
++_BLOCK_N = int(os.environ.get("SGLANG_ROUTER_GEMV_BLOCK_N", "2"))
++_BLOCK_K = int(os.environ.get("SGLANG_ROUTER_GEMV_BLOCK_K", "1024"))
++_WARPS = int(os.environ.get("SGLANG_ROUTER_GEMV_WARPS", "4"))
++
++if triton is not None:
++
++    @triton.jit
++    def _router_gemv_kernel(
++        w_ptr,
++        h_ptr,
++        o_ptr,
++        NB,
++        K: tl.constexpr,
++        N: tl.constexpr,
++        BLOCK_N: tl.constexpr,
++        BLOCK_K: tl.constexpr,
++    ):
++        pid = tl.program_id(0)
++        m = pid // NB
++        rows = (pid % NB) * BLOCK_N + tl.arange(0, BLOCK_N)
++        acc = tl.zeros((BLOCK_N,), dtype=tl.float32)
++        for k0 in range(0, K, BLOCK_K):
++            cols = k0 + tl.arange(0, BLOCK_K)
++            w = tl.load(w_ptr + rows[:, None] * K + cols[None, :]).to(tl.float32)
++            x = tl.load(h_ptr + m * K + cols).to(tl.float32)
++            acc += tl.sum(w * x[None, :], axis=1)
++        tl.store(o_ptr + m * N + rows, acc.to(o_ptr.dtype.element_ty))
++
++
++def router_gemv(hidden_states: torch.Tensor, weight: torch.Tensor) -> Optional[torch.Tensor]:
++    """``F.linear(hidden_states, weight)`` for a few rows on CUDA, or None when the shape, dtype or
++    device is not one this kernel takes (the caller then runs the stock linear)."""
++    if not _ENABLED or triton is None or not hidden_states.is_cuda:
++        return None
++    if hidden_states.dim() != 2 or weight.dim() != 2:
++        return None
++    M, K = hidden_states.shape
++    N = weight.shape[0]
++    if (
++        M == 0
++        or M > _MAX_ROWS
++        or weight.shape[1] != K
++        or K % _BLOCK_K
++        or N % _BLOCK_N
++        or hidden_states.dtype != weight.dtype
++        or weight.dtype not in (torch.float16, torch.bfloat16)
++        or type(weight.data) is not torch.Tensor
++        or not weight.is_contiguous()
++        or not hidden_states.is_contiguous()
++    ):
++        return None
++    out = torch.empty((M, N), dtype=hidden_states.dtype, device=hidden_states.device)
++    nb = N // _BLOCK_N
++    _router_gemv_kernel[(M * nb,)](
++        weight, hidden_states, out, nb, K, N, _BLOCK_N, _BLOCK_K, num_warps=_WARPS
++    )
++    return out
 diff --git a/python/sglang/srt/layers/quantization/moe_wna16.py b/python/sglang/srt/layers/quantization/moe_wna16.py
 index 958dcaacfd7e222de1e68f4e1034e0f40592733f..d66a8b66dfbe16cc6e9beffbe2bb22f23b0685bd 100644
 --- a/python/sglang/srt/layers/quantization/moe_wna16.py
@@ -676,3 +765,27 @@ index 958dcaacfd7e222de1e68f4e1034e0f40592733f..d66a8b66dfbe16cc6e9beffbe2bb22f2
                          param.data[local_expert_id, : shard_size // 2] = tensor
                      else:
                          param.data[local_expert_id, shard_size // 2 :] = tensor
+diff --git a/python/sglang/srt/models/qwen2_moe.py b/python/sglang/srt/models/qwen2_moe.py
+index 7a3b3c5a953b16d04a8d22e113057f0239a75da8..e8a113737aa2274ab950d6c3c1c47cbdca3b9edd 100644
+--- a/python/sglang/srt/models/qwen2_moe.py
++++ b/python/sglang/srt/models/qwen2_moe.py
+@@ -71,6 +71,7 @@ from sglang.srt.layers.moe import (
+ )
+ from sglang.srt.layers.moe.ep_moe.layer import get_moe_impl_class
+ from sglang.srt.layers.moe.fused_moe_triton import FusedMoE
++from sglang.srt.layers.moe.router_gemv_triton import router_gemv
+ from sglang.srt.layers.moe.topk import (
+     StandardTopKOutput,
+     TopK,
+@@ -807,7 +808,10 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
+             if topk_output is not None:
+                 return self.experts(hidden_states, topk_output)
+         # router_logits: (num_tokens, n_experts)
+-        router_logits, _ = self.gate(hidden_states)
++        # [3090 108] decode-sized batches: Triton GEMV in place of the cuBLAS gemvx F.linear lands on
++        router_logits = router_gemv(hidden_states, self.gate.weight)
++        if router_logits is None:
++            router_logits, _ = self.gate(hidden_states)
+         topk_output = self.topk(hidden_states, router_logits)
+         if defer_finalize:
+             if not self.supports_deferred_finalize:
