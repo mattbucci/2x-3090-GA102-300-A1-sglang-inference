@@ -602,7 +602,7 @@ apply_preset() {
             # Vision is broken on this checkpoint in every arm (third-party base dropped the vision
             # tensors). KV_DTYPE=auto restores fp16.
             KV_DTYPE="${_ENV_KV_DTYPE:-fp8_e4m3}"
-            CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill 128"
+            CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill ${PREFILL_GRAPH_MAX_SEQ:-262144}"
             ;;
         qwen36-dense|qwen36-27b)
             # patch 071 (2026-11-01): W4A8 prefill, same path as qwen38 (dense 27B GDN hybrid):
@@ -648,7 +648,7 @@ apply_preset() {
             # 32K / 131K / 197K, 64-token 82 / 97 / 102 -> 43 / 87 / 102 ms; MMLU 55/57,
             # HE 30/30, needle 3/3, caps 5/5 (benchmarks/profiling/multiturn-cache-2026-11-01/).
             # The bucket list is the token-count capture list — without it the capture silently disables.
-            CUDA_GRAPH="--cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill 128"
+            CUDA_GRAPH="--cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill ${PREFILL_GRAPH_MAX_SEQ:-262144}"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen3_coder"
             # MTP draft default ON (SPEC_DECODE=0 opts out): the checkpoint's own multi-token-prediction head, which the
             # AWQ conversion dropped, extracted from the original repo (scripts/specforge/extract_qwen_mtp.py Qwen/Qwen3.6-27B;
@@ -747,7 +747,7 @@ apply_preset() {
             # at 32K / 197K; MMLU 53/57, HE 29/30, needle 6/6, caps 5/5; capture costs 0.14 GB.
             # `full` crashes at capture (IndexError) and the bucket list is the token-count list —
             # without it the capture silently disables. Receipt benchmarks/profiling/multiturn-cache-2026-11-01/.
-            CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill 128"
+            CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill ${PREFILL_GRAPH_MAX_SEQ:-262144}"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen3_coder"
             # SPEC_DECODE opt-in: DSpark speculative decoding with RedHatAI's
             # Qwen3.8-27B-speculator.dspark (gamma 8, 5-layer sliding-window
@@ -947,7 +947,11 @@ apply_preset() {
             CTX="${_ENV_CTX:-262144}"; MEM="${_ENV_MEM:-0.85}"; MAX_RUNNING=1; CHUNKED="${_ENV_CHUNKED:-8192}"
             MAMBA_CACHE="--max-mamba-cache-size ${MAMBA_CACHE_SIZE:-8}"
             REASONING="--reasoning-parser qwen4"
+            # Prefill graphs for small extends (QWEN4_PREFILL_GRAPH=0 off): a cache-hit turn of 1 / 16 new tokens is
+            # 106 / 170 -> 56 / 121 ms at 236K. The max-seq-len flag is a replay admission limit on the TOTAL
+            # sequence length (v1.0.x): at the 128 the other presets carried, every turn past 128 tokens ran eager.
             CUDA_GRAPH="--cuda-graph-max-bs-decode 1"
+            [[ "${QWEN4_PREFILL_GRAPH:-1}" != "0" ]] && CUDA_GRAPH="$CUDA_GRAPH --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 256 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill ${PREFILL_GRAPH_MAX_SEQ:-262144}"
             EXTRA_ARGS="${EXTRA_ARGS:-} --tool-call-parser qwen4 --ple-offload-embedding"
             # QWEN4_LOOP=T (2..8, opt-in, issue #45): sliderforthewin/Looped-Qwen4-35B-A3B -- the core L12..27 runs T
             # times through the open-channel loop adapter (patches/qwen4/003, models/qwen4_loop.py; extra passes are
@@ -1291,7 +1295,7 @@ apply_preset() {
             # 64-token 75 / 83 / 87 -> 29 / 43 / 51 ms; MMLU 54/57, HE 30/30, needle 3/3,
             # caps 5/5 (benchmarks/profiling/multiturn-cache-2026-11-01/). The bucket list is
             # the token-count capture list — without it the capture silently disables.
-            CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill 128"
+            CUDA_GRAPH="--cuda-graph-max-bs-decode 1 --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 8 16 32 64 128 --cuda-graph-max-bs-prefill 1 --cuda-graph-max-seq-len-prefill ${PREFILL_GRAPH_MAX_SEQ:-262144}"
             # 2026-05-13: bakeoff p13 ran qwen36 x claw at 1/300 = 0.3%. Forensics
             # (286/300 .claw-only diffs) showed the model emits valid
             # <function=NAME><parameter=...>VAL</parameter></function> tool tags

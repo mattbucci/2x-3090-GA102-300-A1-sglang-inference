@@ -1,0 +1,69 @@
+# qwen4 fresh prefill — actual prompt_tokens=236821, trace 1797863511.8348908-TP-0.trace.json.gz
+
+=== step[EXTEND bs=1] × 1 steps (after skipping 0) ===
+  per step: CPU wall 334.05 ms | GPU span 333.46 ms | kernel-sum 25.30 ms
+  exposed time (sweep line):
+    308.155 ms/step   92.4%  idle-gap
+     16.943 ms/step    5.1%  misc
+      5.924 ms/step    1.8%  marlin(int4)
+      1.034 ms/step    0.3%  gdn
+  top 25 kernels (ms/step, count/step):
+      3.646   182.0  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+      2.650   182.0  void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorB
+      2.395   182.0  void at::native::vectorized_elementwise_kernel<4, at::native::converting_copy_kernel_cuda<float, c10
+      2.370    40.0  void sglang::device::marlin_moe::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 128, 1,
+      1.905    80.0  void sglang::device::marlin::Marlin<__nv_bfloat16, 1125899923621888l, 1125899906909960l, 256, 2, 16,
+      1.332    40.0  void sglang::device::marlin_moe::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 128, 1,
+      1.258    10.0  _sparse_gqa_chunk_prefill
+      0.874    81.0  void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x6_tn_align8>(cutlass_80
+      0.772    82.0  void sglang::all_reduce_1shot_push_kernel<__nv_bfloat16, 2u, false>(sglang::AllReducePushParams<2u>)
+      0.716   150.0  void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8>(cutlass_
+      0.660    81.0  ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_64x3_tn
+      0.433    80.0  void sglang::hc_combine_kernel<4l, 2048l, false, __nv_bfloat16>(sglang::HcCombineParams)
+      0.428    10.0  kernel_kernel
+      0.398    10.0  void sglang::fast_topk_detail::fast_topk_kernel<512, false>(sglang::fast_topk_detail::FastTopKParams
+      0.370    10.0  _gather_qsa_compressed_keys_kernel
+      0.360   191.0  void cublasLt::splitKreduce_kernel<32, 16, int, __nv_bfloat16, __nv_bfloat16, float, __nv_bfloat16, 
+      0.358    30.0  chunk_gated_delta_rule_fwd_kkt_solve_kernel
+      0.317     1.0  void sglang::device::marlin::Marlin<__nv_bfloat16, 1125899923621888l, 1125899906909960l, 256, 1, 8, 
+      0.172    30.0  chunk_gated_delta_rule_fwd_kernel_h_blockdim64
+      0.170    30.0  _causal_conv1d_fwd_kernel
+      0.165    84.0  void sglang::grouped_gemma_rmsnorm_kernel<2048l, false, __nv_bfloat16>(sglang::GroupedGemmaRMSNormPa
+      0.161    81.0  triton_poi_fused_mean_mul_sigmoid_view_1
+      0.149    30.0  recompute_w_u_fwd_kernel
+      0.132    80.0  void sglang::act_and_mul_kernel<__nv_bfloat16, (sglang::ActivationKind)0, false, true, false, false,
+      0.116    10.0  void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<float, float, float, at:
+
+=== step[DRAFT bs=1] × 1 steps (after skipping 0) ===
+  per step: CPU wall 12.94 ms | GPU span 12.53 ms | kernel-sum 1.61 ms
+  exposed time (sweep line):
+     10.924 ms/step   87.2%  idle-gap
+      1.033 ms/step    8.2%  misc
+      0.485 ms/step    3.9%  marlin(int4)
+      0.032 ms/step    0.3%  nccl
+  top 25 kernels (ms/step, count/step):
+      0.319     1.0  void sglang::device::marlin::Marlin<__nv_bfloat16, 1125899923621888l, 1125899906909960l, 256, 1, 8, 
+      0.138     8.0  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+      0.127     1.0  _sparse_gqa_chunk_prefill
+      0.101     8.0  void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorB
+      0.090     8.0  void at::native::vectorized_elementwise_kernel<4, at::native::converting_copy_kernel_cuda<float, c10
+      0.078     1.0  void sglang::device::marlin_moe::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 128, 1,
+      0.044     2.0  void sglang::device::marlin::Marlin<__nv_bfloat16, 1125899923621888l, 1125899906909960l, 256, 2, 16,
+      0.044     1.0  void sglang::device::marlin_moe::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 128, 1,
+      0.043     1.0  void sglang::fast_topk_detail::fast_topk_kernel<512, false>(sglang::fast_topk_detail::FastTopKParams
+      0.042     1.0  kernel_kernel
+      0.037     1.0  _gather_qsa_compressed_keys_kernel
+      0.033     3.0  void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x6_tn_align8>(cutlass_80
+      0.032     1.0  ncclDevKernel_AllGather_RING_LL(ncclDevKernelArgsStorage<4096ul>)
+      0.028     3.0  void sglang::all_reduce_1shot_push_kernel<__nv_bfloat16, 2u, false>(sglang::AllReducePushParams<2u>)
+      0.025     3.0  ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_64x3_tn
+      0.018    14.0  void at::native::vectorized_elementwise_kernel<2, at::native::converting_copy_kernel_cuda<int, long>
+      0.016     1.0  ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_64x3_tn
+      0.016     1.0  ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn
+      0.015     3.0  void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8>(cutlass_
+      0.013     6.0  void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_ker
+      0.013     6.0  void cublasLt::splitKreduce_kernel<32, 16, int, __nv_bfloat16, __nv_bfloat16, float, __nv_bfloat16, 
+      0.013     7.0  void at_cuda_detail::cub::detail::scan::DeviceScanKernel<at_cuda_detail::cub::detail::scan::policy_h
+      0.012     1.0  void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<float, float, float, at:
+      0.012     9.0  void at::native::vectorized_elementwise_kernel<2, at::native::CUDAFunctor_add<long>, std::array<char
+      0.011     3.0  void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_ker
