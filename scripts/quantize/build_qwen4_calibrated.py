@@ -6,7 +6,7 @@ change and an A/B is one directory swap.
 
 Layer-sequential, BF16 activations propagated (the Flint calibrator's scheme):
   1. render the calibration samples (reference chat encoder; reasoning + code, raw code, tool-call conversations,
-     instruction pairs — never SWE-bench text) and catch every sample's input to layer 0;
+     instruction pairs, image descriptions — never SWE-bench text) and catch every sample's input to layer 0;
   2. for each decoder layer: materialize its BF16 experts on the device, run all samples through the layer while
      accumulating per-expert Grams of the gate/up input and of the routing-weighted gate*up product, write the
      layer's outputs back as the next layer's inputs;
@@ -95,6 +95,40 @@ def tool_samples(tok, n: int, seq_len: int, seed: int):
     return out
 
 
+def image_samples(base: str, n: int, seed: int):
+    """Image + description turns (Flickr30k images, the five reference captions as the answer) rendered with the
+    reference processor, so the experts see vision-token hidden states (the served model is multimodal)."""
+    import glob
+    import io
+
+    import pyarrow.parquet as pq
+    from PIL import Image
+    from transformers import AutoProcessor
+
+    if n <= 0:
+        return []
+    proc = AutoProcessor.from_pretrained(base, trust_remote_code=True)
+    files = sorted(glob.glob(os.path.expanduser(
+        "~/.cache/huggingface/hub/datasets--lmms-lab--flickr30k/snapshots/*/data/*.parquet")))
+    if not files:
+        print("  images: flickr30k not cached, none", flush=True)
+        return []
+    rows = pq.read_table(files[seed % len(files)]).slice(0, 4 * n).to_pylist()
+    random.Random(seed).shuffle(rows)
+    prompts = ("Describe this image.", "What is happening in this picture?", "Give a detailed caption for this photo.")
+    out = []
+    for i, r in enumerate(rows[:n]):
+        img = Image.open(io.BytesIO(r["image"]["bytes"])).convert("RGB")
+        caps = r["caption"] if isinstance(r["caption"], list) else [r["caption"]]
+        msgs = [{"role": "user", "content": [{"type": "image", "image": img}, {"type": "text", "text": prompts[i % 3]}]},
+                {"role": "assistant", "content": " ".join(caps)}]
+        enc = proc.apply_chat_template(msgs, tokenize=True, return_dict=True, return_tensors="pt", preserve_thinking=True)
+        mm = {k: v for k, v in enc.items() if k in ("pixel_values", "image_grid_thw", "mm_token_type_ids")}
+        out.append({"source": "image", "ids": enc["input_ids"][0].tolist(), "mm": mm})
+    print(f"  images: {len(out)} samples", flush=True)
+    return out
+
+
 # ----------------------------------------------------------------------------------------------- build
 def main() -> None:
     ap = argparse.ArgumentParser()
@@ -103,6 +137,7 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--samples", type=int, default=256)
     ap.add_argument("--tool-frac", type=float, default=0.2)
+    ap.add_argument("--image-frac", type=float, default=0.1)
     ap.add_argument("--seq-len", type=int, default=1024)
     ap.add_argument("--heldout", type=int, default=8, help="samples kept out of the Grams, for the per-layer report")
     ap.add_argument("--seed", type=int, default=0)
@@ -119,9 +154,10 @@ def main() -> None:
     os.makedirs(a.out, exist_ok=True)
     t_start = time.time()
 
-    model, tok, ckpt = load_reference(a.base, a.device)
-    n_tool = int(a.samples * a.tool_frac)
-    samples = tool_samples(tok, n_tool, a.seq_len, a.seed) + build_samples(tok, a.samples - n_tool, a.seq_len, a.seed)
+    model, tok, ckpt = load_reference(a.base, a.device, vision=a.image_frac > 0)
+    n_tool, n_img = int(a.samples * a.tool_frac), int(a.samples * a.image_frac)
+    samples = (tool_samples(tok, n_tool, a.seq_len, a.seed) + image_samples(a.base, n_img, a.seed)
+               + build_samples(tok, a.samples - n_tool - n_img, a.seq_len, a.seed))
     random.Random(a.seed).shuffle(samples)
     n_cal = len(samples) - a.heldout
     text = model.model.language_model
@@ -138,7 +174,8 @@ def main() -> None:
     h = layers[0].register_forward_pre_hook(catch, with_kwargs=True)
     for smp in samples:
         try:
-            model(input_ids=torch.tensor([smp["ids"]], device=dev))
+            mm = {k: (v.to(dev, model.dtype) if k == "pixel_values" else v.to(dev)) for k, v in smp.get("mm", {}).items()}
+            model(input_ids=torch.tensor([smp["ids"]], device=dev), **mm)
         except _Stop:
             pass
     h.remove()
