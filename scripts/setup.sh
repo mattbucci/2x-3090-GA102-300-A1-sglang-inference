@@ -1,14 +1,15 @@
 #!/bin/bash
 # SGLang setup for 2x RTX 3090
 #
-# Clones SGLang v1.0.0 and applies the local patches in patches/*.patch
+# Clones SGLang v1.0.1 and applies the local patches in patches/*.patch
 # (idempotent — git apply --check skips already-applied); verified
 # byte-identical to the live tree by the 3-gate pristine replay — scripted,
-# scripts/test_patch_gates.sh (flipped from v0.5.23 2026-12-05: 27 verbatim,
-# 12 3-way, 21 re-ported, 104 new, 002/078/101 absorbed upstream; ledger
-# patches/v1.0.0-rebase-status.md).
-# Requires transformers 5.19.0 + torch 2.14.1 + flashinfer 0.7.4 [cu13] +
-# sglang-kernel 0.4.11 + sgl-fa3 0.1.0 + xgrammar 0.2.7 (the env also needs
+# scripts/test_patch_gates.sh (flipped from v1.0.0 2026-12-21: the 64 earlier
+# patches squashed to 18 by subsystem, 017/056/076/107 absorbed upstream, plus
+# 019/020 = the Qwen4 side tree and the new router GEMV inside 005; ledger
+# patches/v1.0.1-rebase-status.md).
+# Requires transformers 5.19.0 + torch 2.15.0 + flashinfer 0.7.7 [cu13] +
+# sglang-kernel 0.4.12 + triton 3.9.0 + xgrammar 0.2.9 (the env also needs
 # librosa + accelerate for the Parakeet audio path).
 # NB: the serving runtime is in the base package (no [srt] extra) and upstream
 # adds a mandatory Rust gRPC ext that needs protoc; patch 037 drops that
@@ -29,11 +30,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 SGLANG_REPO="https://github.com/sgl-project/sglang.git"
-# Default stack = v1.0.0 (flipped 2026-12-05). The retained v0.5.23 tree
-# (/data/sglang-rebase-v0523, env sglang-v0523) still serves via ENV_NAME/SGLANG_DIR
+# Default stack = v1.0.1 (flipped 2026-12-21). The retained v1.0.0 tree
+# (/home/letsrtfm/sglang-rebase-v100, env sglang-v100) still serves via ENV_NAME/SGLANG_DIR
 # overrides; to REBUILD an older stack from scratch, revert the flip commit (restores
-# the v0.5.23 patch set + this tag) or override SGLANG_TAG + PATCH_DIR + ENV_NAME.
-SGLANG_TAG="${SGLANG_TAG:-v1.0.0}"
+# the v1.0.0 patch set + this tag) or override SGLANG_TAG + PATCH_DIR + ENV_NAME.
+SGLANG_TAG="${SGLANG_TAG:-v1.0.1}"
 
 SKIP_ENV=false
 for arg in "$@"; do

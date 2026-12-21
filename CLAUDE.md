@@ -13,7 +13,7 @@ SGLang for 2x NVIDIA RTX 3090 (GA102-300-A1, 48GB total VRAM).
 
 ## Key Commands
 ```bash
-scripts/setup.sh                       # Full setup (clones SGLang v1.0.0, applies all patches/*.patch)
+scripts/setup.sh                       # Full setup (clones SGLang v1.0.1, applies all patches/*.patch)
 scripts/serve_production.sh gemma4-31b # Persistent PRODUCTION endpoint on :30000 (start/stop/status/restart; eval harness stays :23334)
 scripts/launch.sh devstral             # Devstral 24B AWQ (Dense, Mistral)  [ad-hoc/eval serve on :23334]
 scripts/launch.sh coder-30b-eval       # Qwen3-Coder-30B-A3B AWQ CT (256K, bake-off 43.0% opencode)
@@ -24,7 +24,7 @@ scripts/launch.sh qwen35-moe           # Qwen3.5-28B-A3B-REAP-AWQ (DeltaNet+MoE,
 scripts/launch.sh qwen3-ream           # Qwen3-30B Instruct REAM AWQ (96 experts, 69 tok/s @ 255K)
 scripts/launch.sh gemma4               # Gemma 4 26B MoE AWQ (thinking+image+video+audio)
 scripts/launch.sh gemma4-31b           # Gemma 4 31B Dense AWQ
-scripts/launch.sh qwen4                # Qwen4-35B-A3B community INT4 (own tree ~/sglang-qwen4, env sglang-qwen4; MTP default; QWEN4_LOOP=3 = looped adapter)
+scripts/launch.sh qwen4                # Qwen4-35B-A3B community INT4 (fleet tree since v1.0.1; MTP default; QWEN4_LOOP=3 = looped adapter)
 scripts/launch.sh inkling2-mini        # Inkling-2-Mini (vendor NVFP4; tree /home/letsrtfm/sglang-main-1129); default = production: 32 slots + LoopCD (INKLING_TEAM=0 / INKLING_LOOPCD=0 opt out)
 ```
 Full preset list: `grep -E "^        [a-z][a-zA-Z0-9-]*[\|\)]" scripts/launch.sh`. Every preset carries an explicit `--tool-call-parser` matching its chat-template's tool format (qwen3_coder / qwen / mistral / gemma4 — see Critical Rules below).

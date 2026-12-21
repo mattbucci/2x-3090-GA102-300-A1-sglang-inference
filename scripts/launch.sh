@@ -915,12 +915,15 @@ apply_preset() {
             # Qwen/Qwen4-35B-A3B (Qwen4MoeForConditionalGeneration = the qwen4_exp architecture, 2026-12-03):
             # 35B / 3B-active MoE (256 experts, 8 routed + 1 shared), 10 x (3 Gated DeltaNet + 1 Qwen Sparse
             # Attention) layers, 4-branch hyper-connections, a 20B n-gram (PLE) table at layer 2, a 1-layer
-            # MTP head, VL + video, 1M native context. Runs on the upstream day-0 PR 55182 tree (one commit on
-            # main 11-26) with patches/qwen4/ -- worktree /home/letsrtfm/sglang-qwen4, env sglang-qwen4
-            # (issue #45); v1.0.0 has the qwen4_exp class but not the qwen4_moe alias or the qwen4 parsers.
+            # MTP head, VL + video, 1M native context. Serves from the fleet tree since the v1.0.1 flip (issue
+            # #60): v1.0.1 has the qwen4_moe alias and the qwen4 parsers, patches 019 / 020 carry the sm_8x
+            # enablement and the INT8 linears. QWEN4_ENV=sglang-qwen4 runs the old PR 55182 worktree instead.
             # Checkpoint Nicolassuez/Qwen4-35B-A3B-W4A16: routed experts INT4 g32 (data-free RTN), Qwen's
             # FP8 n-gram table, BF16 elsewhere; the table (20.5 GB) stays in pinned host RAM.
-            ENV_NAME="${QWEN4_ENV:-sglang-qwen4}"
+            ENV_NAME="${QWEN4_ENV:-$ENV_NAME}"
+            # Upstream's in-place split-K sparse decode on sm_8x (reads the selected rows from the KV pool, no
+            # gather + pack): 3 % less verify-cycle time than our packed split-K at every depth to 262K; 0 = packed.
+            export SGLANG_QSA_SPLITK_INPLACE="${SGLANG_QSA_SPLITK_INPLACE:-1}"
             # The QSA indexer's TileLang kernels auto-detect their target with the HIP detector FIRST, which
             # answers "hip" whenever /opt/rocm exists (it does here) even under a CUDA torch: the decode-graph
             # capture then dies compiling an MFMA kernel ("N must be divisible by 16, but got 8"). Pin CUDA;

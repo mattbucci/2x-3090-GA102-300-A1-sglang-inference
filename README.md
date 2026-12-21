@@ -1,8 +1,8 @@
 # NVIDIA Inference: SGLang on 2x RTX 3090
 
 Single-user, **256K-context** LLM inference on 2× NVIDIA RTX 3090 (GA102, Ampere, 48 GB total): SGLang
-**v1.0.0** + 61 local patches, CUDA 13.2 / PyTorch cu130, every model but two an **AWQ-int4 ship calibrated
-in-house** from the upstream BF16 base (`inkling2-mini` runs the vendor's NVFP4 release, `qwen4` a community INT4 build, each on its own upstream tree). This rig owns all evals and the AWQ/INT4 calibrations; FP8 work
+**v1.0.1** + 20 local patches, CUDA 13.2 / PyTorch cu132, every model but two an **AWQ-int4 ship calibrated
+in-house** from the upstream BF16 base (`inkling2-mini` runs the vendor's NVFP4 release, `qwen4` a community INT4 build; Inkling on its own upstream tree). This rig owns all evals and the AWQ/INT4 calibrations; FP8 work
 lives with the [R9700 RDNA4 stack](https://github.com/mattbucci/2x-R9700-RDNA4-GFX1201-sglang-inference).
 
 We optimise for 256K-context single-user agentic workloads: decode tok/s and TPOT at depth first,
@@ -172,7 +172,7 @@ scales audit, capability probes); the three rows calibrated on third-party pre-p
 ## Quick start
 
 ```bash
-./scripts/setup.sh                          # clone SGLang v1.0.0, apply patches/, create the conda env
+./scripts/setup.sh                          # clone SGLang v1.0.1, apply patches/, create the conda env
 
 ./scripts/launch.sh qwen36                  # Qwen3.6-35B-A3B MoE AWQ-Marlin — 256K, thinking+vision   (eval port :23334)
 ./scripts/launch.sh qwen38                  # Qwen3.8-27B AWQ — thinking+image+video (SPEC_DECODE=1 for DSpark)
@@ -196,21 +196,21 @@ live under [`evals/swebench/`](evals/swebench/).
 
 | Component | Version |
 |-----------|---------|
-| SGLang | v1.0.0 + 61 local patches (tree `~/sglang-rebase-v100`, env `sglang-v100`; the v0.5.23 tree + env are the one-revert rollback) |
-| PyTorch | 2.14.1 + cu130 |
-| CUDA | 13.2 driver (595.71.05) / cu130 wheel |
-| transformers | 5.19.0 (Mistral `tekken.json` routing countered by patch 057) |
-| FlashInfer | 0.7.4 [cu13] (sglang-kernel 0.4.11, xgrammar 0.2.7) |
+| SGLang | v1.0.1 + 20 local patches (tree `~/sglang-rebase-v101`, env `sglang-v101`; the v1.0.0 tree + env are the one-revert rollback) |
+| PyTorch | 2.15.0 + cu132 |
+| CUDA | 13.2 driver (595.71.05) / cu132 wheel |
+| transformers | 5.19.0 (Mistral `tekken.json` routing countered by patch 010) |
+| FlashInfer | 0.7.7 [cu13] (sglang-kernel 0.4.12, xgrammar 0.2.9) |
 | compressed-tensors | serving env pin; 0.15.1.dev in the separate `quant` calibration env |
 
-**Patches**: 61 in [`patches/`](patches/), applied idempotently by `setup.sh`: AWQ/CT int4
+**Patches**: 20 in [`patches/`](patches/), applied idempotently by `setup.sh`: AWQ/CT int4
 weight loading, Qwen3.5/3.6/3.8 enablement, Gemma 4 bring-up (26B MoE / 31B dense / 12B unified omni),
 Nemotron-3-Nano-Omni serving, kernel precision, sm_86 enablement, the agentic-turn and prefill levers,
 serving robustness. Each rebase is gated by the 3-gate pristine replay (`scripts/test_patch_gates.sh`), a
 per-tokenizer-family A/B encode (`scripts/eval/tokenizer_ab_encode.py`) and a detached fleet validation
 campaign (`scripts/eval/flip_campaign.sh`). Narratives and per-flip receipts: [`patches/README.md`](patches/README.md).
 
-**OCI image**: `Dockerfile` builds the CUDA/v1.0.0 stack without a GPU (pinned wheels, driver injected by
+**OCI image**: `Dockerfile` builds the CUDA/v1.0.1 stack without a GPU (pinned wheels, driver injected by
 the NVIDIA container toolkit) and runs unprivileged with `SGLANG_SECURE_LAUNCH=1` (API keys from files,
 protected server options refused, NCCL on loopback). The SWE-bench cycle serves from it with a per-cycle
 API key. Build, run and the security caveats: [`docs/oci-image.md`](docs/oci-image.md).
@@ -245,11 +245,11 @@ repo cross-checks chat-template and multimodal plumbing and hosts the shared doc
 | Path | Purpose |
 |---|---|
 | [docs/](docs/) | direction, decode-lever ledger, models and KV limits, SWE-bench harness, quality evals, Flint, calibration plan, host setup, OCI image, agent operations |
-| [patches/](patches/README.md) | SGLang v1.0.0 patch series (62), narratives and rebase receipts; `inkling2-main/` and `qwen4/` for the Inkling and Qwen4 trees |
+| [patches/](patches/README.md) | SGLang v1.0.1 patch series (20), narratives and rebase receipts; `inkling2-main/` for the Inkling tree, `qwen4/` = history |
 | [benchmarks/](benchmarks/) | charts, per-model `results.json`, lever and profile receipts; `quality/` = eval and bake-off receipts |
 | [evals/swebench/](evals/swebench/) | SWE-bench Lite Docker harness: cycle driver, scaffolds, serving backend, audits, scorer, aggregation |
 | [scripts/](scripts/) | `launch.sh`, `serve_production.sh`, `setup.sh`, `common.sh`; `bench/`, `eval/`, `quantize/`, `specforge/`, `maint/`, `host-setup/` |
 | [docker/](docker/) | OCI image entrypoint and secure launcher |
 | [systemd/](systemd/) | cooling profile and bake-off auto-resume units |
-| [plugins/flint_sglang](plugins/) | Flint model code (vendor 0.1.4 ported to v1.0.0) |
+| [plugins/flint_sglang](plugins/) | Flint model code (vendor 0.1.4 ported to v1.0.1) |
 | [CLAUDE.md](CLAUDE.md) · [rules-for-agents.md](rules-for-agents.md) | agent working instructions and operational invariants |

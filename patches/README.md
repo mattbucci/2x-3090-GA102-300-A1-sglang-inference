@@ -2,11 +2,38 @@
 
 This file collects the details of **what was fixed and why** — per-patch narratives, root-cause notes, and cross-team learnings. The top-level `README.md` keeps only current state; once an issue is closed with a patch, the narrative lives here.
 
-**62 logical patches** apply in numeric order against SGLang **v1.0.0** (the default stack since the 2026-12-05 flip; live tree `/home/letsrtfm/sglang-rebase-v100`, env `sglang-v100`; the v0.5.23 tree + env are the one-revert rollback). `scripts/setup.sh` applies them in glob order on the pristine tag; `scripts/test_patch_gates.sh` is the 3-gate hygiene test.
+**20 patches** apply in numeric order against SGLang **v1.0.1** (the default stack since the 2026-12-21 flip; live tree `/home/letsrtfm/sglang-rebase-v101`, env `sglang-v101`; the v1.0.0 tree `/home/letsrtfm/sglang-rebase-v100` + env `sglang-v100` are the one-revert rollback). `scripts/setup.sh` applies them in glob order on the pristine tag; `scripts/test_patch_gates.sh` is the 3-gate hygiene test.
 
-**v1.0.0 rebase** (released 2026-12-04): 27 verbatim, 12 3-way, 21 re-ported, 1 new (104, SGLang's built-in Flint server-args override vs the AWQ MoE runner); 002 / 078 / 101 absorbed upstream. Ledger and GPU campaign receipts: [v1.0.0-rebase-status.md](v1.0.0-rebase-status.md).
+**v1.0.1 rebase** (flipped 2026-12-21): the 64 patches carried on v1.0.0 were rebased (36 verbatim, 11 3-way, 13 re-ported, 4 absorbed upstream) and then **squashed by subsystem into 18**; 019 / 020 fold in the Qwen4 side tree (`patches/qwen4`, which stays as the record for the PR-55182 worktree), and one patch is new on this stack (old-style number 108, the router-logits GEMV, inside 005). Each patch file's header lists its constituents; the per-patch notes below keep the **old numbers**. Ledger and GPU campaign receipts: [v1.0.1-rebase-status.md](v1.0.1-rebase-status.md); previous ledger [v1.0.0-rebase-status.md](v1.0.0-rebase-status.md).
 
 ## Patch map
+
+| # | Patch | What it carries | Old numbers (v1.0.0 set) |
+|---|-------|-----------------|--------------------------|
+| 001 | ampere-attention-kernels | Ampere attention kernels: fp32 accumulation, fp8 fallback, decode / extend tiles | 005, 011, 075, 083, 087 |
+| 002 | gdn-deltanet-kernels | GDN / DeltaNet kernels: Ampere tuning and conv-state dtype cast | 007, 064 |
+| 003 | gemma4-enablement | Gemma 4 enablement: causal-LM gate, quant-config detection, vision pooler, per-frame video, unified alias | 004, 023, 025, 026, 060 |
+| 004 | qwen35-qwen36-enablement | Qwen3.5 / Qwen3.6 enablement: vision config, AWQ loaders, causal-LM heads | 018, 029, 031, 035 |
+| 005 | awq-moe-kernels | AWQ MoE kernels: loaders, non-gated experts, zero-point fetch, tuned Triton configs, INT4 GEMV, router-logits GEMV | 030, 052, 067, 068, 093, 094, 095, 108 |
+| 006 | tool-call-and-api-fixes | Tool-call parser and API fixes: Mistral, Qwen3-Coder, Responses, tool_choice none | 041, 058, 063, 065, 066, 100 |
+| 007 | load-pool-and-prefill-guards | Load, KV-pool and prefill guards: load timeout, pool sizing, graph quant config, unit-scale skip, NaN abort | 049, 062, 073, 091, 103 |
+| 008 | cohere2-moe-north-mini | Cohere2 MoE (North-Mini-Code): 256K enablement, RMSNorm, SWA window, tool-call recovery | 051, 106 |
+| 009 | video-frame-paths | Video frame paths: EVS combined routing and GPU-decoded frames | 053, 077 |
+| 010 | tokenizer-backend-and-incremental | Tokenizer: mistral-common opt-out and incremental chat tokenization | 057, 072 |
+| 011 | triton-backend-routes | Triton backend routes: top-K sparse decode, split-KV short turns, flashinfer prefill | 059, 070, 080 |
+| 012 | lm-head-int8 | INT8 lm_head (Marlin) and untied Gemma 4 head | 069, 084 |
+| 013 | awq-linear-w4a8-and-dequant-cache | AWQ linears: W4A8 prefill and dequant cache | 071, 092 |
+| 014 | nemotron-h | NemotronH: Nano-Omni mamba radix cache and serial MoE path | 074, 090 |
+| 015 | verify-shared-kv | Shared-KV verify kernels: sinks, SWA, tiles, split count, stages, token-block index | 081, 082, 085, 086, 088, 089 |
+| 016 | mtp-draft | MTP draft: frozen-KV pool, split argmax head, top-pages draft | 096, 097, 102 |
+| 017 | flint-awq-moe-runner-auto | Flint: AWQ MoE keeps the auto runner against the built-in override | 104 |
+| 018 | qwen38-looped-core-adapter | Qwen3.8 looped core adapter (opt-in) | 105 |
+| 019 | qwen4-ampere | Qwen4 on sm_8x: FP8 n-gram table gather, Triton packed decode, split-K decode (in-place route opt-in by env, preset default) | qwen4/001, 002, 004 |
+| 020 | qwen4-int8-bf16-linears | Qwen4: load-time INT8 for the BF16 linears and hyper-connection mixes | qwen4/006 |
+
+### Old numbering — per-patch upstream status (v1.0.0 set)
+
+The rows below are the pre-squash patches, by their old numbers; find the file that carries one in the table above.
 
 Grouped by work area — **active patches only** (retired ones: [Historical](#historical-retired-numbers)). *Upstream* = status vs `sgl-project/sglang` main (baseline audit 2026-06-10 @ `70c71ba18`; rows marked 2026-07-12 re-audited at the v0.5.15 flip): **PR** = main still has the bug, upstream-PR candidate; **site** = Ampere/this-rig-specific, carry forever.
 
@@ -209,6 +236,8 @@ v0.5.12 made the Rust gRPC ext (`sglang.srt.grpc._core`) a mandatory build step;
 ---
 
 ## Rebase history
+
+**v1.0.0→v1.0.1 rebase (staged 2026-12-19, flipped 2026-12-21):** torch 2.14.1→2.15.0 (cu132), Triton 3.8→3.9, flashinfer 0.7.4→0.7.7, sglang-kernel 0.4.11→0.4.12. 64 patches → 18 squashed by subsystem, 4 absorbed upstream (017 / 056 / 076 / 107), Qwen4 folded in as 019 / 020, router GEMV (108) new inside 005. Campaign: 14 presets' quality level, 16 tripwire arms in band; decode flat on dense / Gemma / Nemotron, Qwen4 +3 % (upstream in-place split-K), Qwen3.6 A3B −3..4 % and Flint −1.5..3.7 % (not sglang-kernel, Triton or flashinfer — each swapped back alone with no change; torch or upstream code remain). Lessons: a plugin that overrides a model method needs a signature gate per stack; the tripwire's TTFT column runs through the active stack's bench client (v1.0.1's adds ~70 ms the server does not have); the launch.sh preset block, not a patch README, says what is default. Ledger: [v1.0.1-rebase-status.md](v1.0.1-rebase-status.md).
 
 **v0.5.22→v0.5.23 rebase (staged 2026-11-08, flipped 2026-11-09):** one release (`297e54fd10`, 1,010 commits / 4,822 files), dependency stack nearly still (flashinfer 0.7.1→0.7.2, sglang-kernel 0.4.9→0.4.10; torch / transformers / tokenizers unchanged). **29 verbatim, 10 re-ported, 2 net-new (077, 078), 0 retired** → 41. Re-ports: 007 (the sigmoid-gating kernel moved `fla/` → `kernels/ops/attention/linear/`; upstream's SM107 KDA-verify branch kept ahead of our sm_86 default), 011/017/030/073/075 (offsets), 051 (re-anchored, functions moved ~700 lines), 066 (upstream half-adopted the reasoning-only merge; our missing-phase rule unioned), 070 (import block), 072 (upstream added a python-chat-template segment path ahead of the jinja render; the incremental encode sits on the jinja branch). Two breaks the campaign found: **077** (GPU video frames reach numpy-only processors) and the **Flint plugin's TopK must `bind_runner_backend`** (upstream #44993; an unbound router raises at the first forward — plugin fix, not a patch). **078** came from the Flint DFlash2 arm (split-KV target-verify kernel gated gfx95-only). Campaign: fleet 23/23, tripwires 10/10 flat (qwen36 289.9/249.4/148.6, flint 185.9/170.6/115.5), MMLU-57 matched-stack replay devstral 42/57 and gemma4 43/57 identical on both envs (the MMLU-30 dips were noise). Ledger: `patches/v0.5.23-rebase-status.md`. Lessons: a fresh env's pip counts `~/.local` as satisfied (threadpoolctl/zstandard went missing → `setup.sh` exports `PYTHONNOUSERSITE=1` for the build); `git apply --3way` needs a committed baseline; a plugin that replaces a base-class module must mirror every new contract the base `__init__` fulfils.
 

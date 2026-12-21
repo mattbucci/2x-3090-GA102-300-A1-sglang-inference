@@ -1,5 +1,7 @@
 # Qwen4-35B-A3B on Ampere (sm_86)
 
+> **Superseded at the v1.0.1 flip (2026-12-21):** the `qwen4` preset serves from the fleet tree; these patches are carried there as `patches/019-qwen4-ampere.patch` (001 + 002 + 004) and `patches/020-qwen4-int8-bf16-linears.patch` (006). This directory remains the record for the PR-55182 worktree (`QWEN4_ENV=sglang-qwen4` still runs it).
+
 Base: upstream SGLang PR 55182 head `b69214f35e` ("[Feat] Qwen4 day-0 support", one commit on main `d7fc792a84`,
 2026-11-26), unmerged at the time of writing. v1.0.0 carries the `qwen4_exp` model class but not the `qwen4_moe`
 alias, the qwen4 reasoning / tool parsers or the QSA fixes, so Qwen4 runs on its own tree like Inkling does:
