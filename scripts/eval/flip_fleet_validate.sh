@@ -62,6 +62,7 @@ FLEET=(
   "coder-30b-ream|no"
   "qwen3-vl-32b|no|131072|1024,16384,65536,120000"
   "qwen36-vl-reap|yes"
+  "north-mini|yes"
   "qwen36-dense-ct|yes|32768|1024,16384,30000"
   "qwen35-dense|yes|32768|1024,16384,30000"
   "devstral-32k|no|32768|1024,16384,30000"
