@@ -1,0 +1,36 @@
+{
+  "model": "qwen38",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "sglang.benchmark.serving",
+  "prompt_source": "random",
+  "timestamp": "2026-12-21 03:30:14",
+  "output_tokens": 100,
+  "max_total_num_tokens": 548987,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 1024,
+      "throughput": 66.3,
+      "ttft_ms": 353.05,
+      "tpot_ms": 11.53,
+      "tok_per_sec": 86.7
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32768,
+      "throughput": 11.22,
+      "ttft_ms": 7685.2,
+      "tpot_ms": 12.25,
+      "tok_per_sec": 81.6
+    },
+    {
+      "context": 261916,
+      "actual_input_tokens": 261916,
+      "throughput": 44.81,
+      "ttft_ms": 517.64,
+      "tpot_ms": 17.17,
+      "tok_per_sec": 58.2
+    }
+  ]
+}

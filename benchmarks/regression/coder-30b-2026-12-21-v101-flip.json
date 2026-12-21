@@ -1,0 +1,36 @@
+{
+  "model": "coder-30b",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "sglang.benchmark.serving",
+  "prompt_source": "random",
+  "timestamp": "2026-12-21 04:30:36",
+  "output_tokens": 100,
+  "max_total_num_tokens": 502542,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 1024,
+      "throughput": 207.31,
+      "ttft_ms": 52.97,
+      "tpot_ms": 3.93,
+      "tok_per_sec": 254.5
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32768,
+      "throughput": 158.24,
+      "ttft_ms": 105.61,
+      "tpot_ms": 5.18,
+      "tok_per_sec": 193.1
+    },
+    {
+      "context": 261916,
+      "actual_input_tokens": 261916,
+      "throughput": 59.82,
+      "ttft_ms": 402.87,
+      "tpot_ms": 12.67,
+      "tok_per_sec": 78.9
+    }
+  ]
+}

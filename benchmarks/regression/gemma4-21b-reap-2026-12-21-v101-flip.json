@@ -1,0 +1,36 @@
+{
+  "model": "gemma4-21b-reap",
+  "engine": "SGLang",
+  "hardware": "2x RTX 3090 TP=2",
+  "benchmark_tool": "sglang.benchmark.serving",
+  "prompt_source": "random",
+  "timestamp": "2026-12-21 04:12:52",
+  "output_tokens": 100,
+  "max_total_num_tokens": 1239933,
+  "context_sweep": [
+    {
+      "context": 1024,
+      "actual_input_tokens": 1024,
+      "throughput": 196.2,
+      "ttft_ms": 48.97,
+      "tpot_ms": 4.52,
+      "tok_per_sec": 221.2
+    },
+    {
+      "context": 32768,
+      "actual_input_tokens": 32768,
+      "throughput": 168.16,
+      "ttft_ms": 103.02,
+      "tpot_ms": 4.83,
+      "tok_per_sec": 207.0
+    },
+    {
+      "context": 261916,
+      "actual_input_tokens": 261916,
+      "throughput": 72.83,
+      "ttft_ms": 702.58,
+      "tpot_ms": 6.63,
+      "tok_per_sec": 150.8
+    }
+  ]
+}
