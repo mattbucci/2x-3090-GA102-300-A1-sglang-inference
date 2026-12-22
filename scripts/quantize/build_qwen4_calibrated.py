@@ -178,12 +178,14 @@ def main() -> None:
     for smp in samples:
         try:
             mm = {k: (v.to(dev, model.dtype) if k == "pixel_values" else v.to(dev)) for k, v in smp.get("mm", {}).items()}
-            model(input_ids=torch.tensor([smp["ids"]], device=dev), **mm)
+            model(input_ids=torch.tensor([smp["ids"]], device=dev), use_cache=False, **mm)
         except _Stop:
             pass
     h.remove()
     hs = [c[0].cpu() for c in caught]  # 256 x 1024 x (4 x 2048) bf16 = 4.3 GB: host side between layers
     kws = [c[1] for c in caught]
+    if any(k.get(n) is not None for k in kws for n in ("cache", "past_key_values")):  # every layer would leave its state on the GPU
+        raise RuntimeError("the captured layer arguments hold a cache")
     print(f"caught {len(hs)} samples ({sum(x.shape[1] for x in hs)} tokens, {n_cal} for the Grams) "
           f"in {time.time() - t_start:.0f} s", flush=True)
 
@@ -302,7 +304,8 @@ def main() -> None:
             torch.cuda.empty_cache()
         print(f"layer {li:2d}: calibrated {rec['experts_calibrated']}/{E} experts (median {rec['rows_median']:.0f} rows), "
               f"held-out err RTN {rec['heldout_err_rtn'] or 0:.4f} -> calib {rec['heldout_err_calib'] or 0:.4f}, "
-              f"{rec['seconds']:.0f} s", flush=True)
+              f"{rec['seconds']:.0f} s" + (f", GPU {torch.cuda.memory_allocated(dev) / 2**30:.1f} GiB held" if dev.type == "cuda" else ""),
+              flush=True)
         json.dump({"args": vars(a), "samples": [{"source": s["source"], "tokens": len(s["ids"])} for s in samples],
                    "layers": report}, open(os.path.join(a.out, "calib.json"), "w"), indent=1)
 
