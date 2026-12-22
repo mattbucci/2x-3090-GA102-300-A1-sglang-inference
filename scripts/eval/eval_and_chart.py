@@ -22,6 +22,7 @@ import json
 import os
 import re
 import subprocess
+import zlib
 import sys
 import time
 import urllib.request
@@ -115,6 +116,7 @@ def mmlu_eval(url, n_samples=200, max_workers=8, max_tokens=4096):
     samples = samples[:n_samples]
     choices_map = ["A", "B", "C", "D"]
     correct = total = 0
+    items = {}  # per question, so two runs can be paired
 
     def eval_one(item):
         q, choices, answer_idx = item["question"], item["choices"], item["answer"]
@@ -135,9 +137,10 @@ def mmlu_eval(url, n_samples=200, max_workers=8, max_tokens=4096):
             return False
 
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        for f in as_completed([ex.submit(eval_one, s) for s in samples]):
-            total += 1; correct += f.result()
-    return {"correct": correct, "total": total, "accuracy": correct / total if total else 0}
+        futs = {ex.submit(eval_one, s): f"{s['subject']}:{zlib.crc32((s['question'] + str(s['choices'])).encode()):08x}" for s in samples}
+        for f in as_completed(futs):
+            total += 1; correct += f.result(); items[futs[f]] = int(f.result())
+    return {"correct": correct, "total": total, "accuracy": correct / total if total else 0, "items": items}
 
 
 def _he_exec_check(full_code, test_code, entry, timeout=10):
@@ -170,6 +173,7 @@ def humaneval_eval(url, n_samples=30, max_workers=4, max_tokens=4096):
     """
     ds = list(load_dataset("openai/openai_humaneval", split="test"))[:n_samples]
     passed = total = 0
+    items = {}
 
     def eval_one(item):
         prompt, test, entry = item["prompt"], item["test"], item["entry_point"]
@@ -198,9 +202,10 @@ def humaneval_eval(url, n_samples=30, max_workers=4, max_tokens=4096):
             return False
 
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        for f in as_completed([ex.submit(eval_one, s) for s in ds]):
-            total += 1; passed += f.result()
-    return {"passed": passed, "total": total, "pass_rate": passed / total if total else 0}
+        futs = {ex.submit(eval_one, s): s["task_id"] for s in ds}
+        for f in as_completed(futs):
+            total += 1; passed += f.result(); items[futs[f]] = int(f.result())
+    return {"passed": passed, "total": total, "pass_rate": passed / total if total else 0, "items": items}
 
 
 LAB_BENCH_BENCHMARKS = ["LitQA2", "DbQA", "SuppQA", "TableQA", "ProtocolQA", "SeqQA", "CloningScenarios"]
@@ -223,7 +228,7 @@ def labbench_eval(url, bench_name, n_samples=50, max_workers=1, max_tokens=4096)
         if not distractors:
             return None  # skip items with no options
         options = [ideal] + distractors
-        random.seed(hash(q))
+        random.seed(zlib.crc32(q.encode()))  # hash() is per process: every run drew other option orders
         random.shuffle(options)
         choices_map = list(string.ascii_uppercase[:len(options)])
         correct_letter = choices_map[options.index(ideal)]
