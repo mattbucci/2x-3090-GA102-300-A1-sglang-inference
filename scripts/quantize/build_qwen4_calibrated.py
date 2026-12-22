@@ -306,6 +306,20 @@ def main() -> None:
         json.dump({"args": vars(a), "samples": [{"source": s["source"], "tokens": len(s["ids"])} for s in samples],
                    "layers": report}, open(os.path.join(a.out, "calib.json"), "w"), indent=1)
 
+    # BF16 next-token log-probs on the held-out text samples: the reference for scripts/eval/qwen4_nll_vs_bf16.py
+    ref = []
+    for n in range(n_cal, len(hs)):
+        if samples[n]["source"] == "image":
+            continue
+        lp = torch.log_softmax(model.lm_head(text.hyper_connection_mixer(hs[n].to(dev))).float()[0], -1)
+        ids = samples[n]["ids"]
+        nxt = torch.tensor(ids[1:], device=dev)
+        ref.append({"source": samples[n]["source"], "ids": ids, "top1": lp[:-1].argmax(-1).tolist(),
+                    "logprob": [round(v, 5) for v in lp[:-1].gather(1, nxt[:, None])[:, 0].tolist()]})
+    json.dump({"layers": n_layers, "samples": ref}, open(os.path.join(a.out, "heldout_bf16.json"), "w"))
+    tot = sum(len(r["logprob"]) for r in ref)
+    print(f"BF16 held-out NLL {-sum(sum(r['logprob']) for r in ref) / max(tot, 1):.4f} over {tot} tokens", flush=True)
+
     # 5. everything else from the served checkpoint (hard links where possible)
     if n_layers == len(layers):
         for name in os.listdir(a.served):
