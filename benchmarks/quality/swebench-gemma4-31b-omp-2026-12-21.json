@@ -1,0 +1,22 @@
+{
+ "issue": 58,
+ "cell": "gemma4-31b-omp-v9",
+ "resolved": 169,
+ "of": 300,
+ "empty_patch": 38,
+ "scorer_errors": 2,
+ "wall_endings": 0,
+ "rollout_seconds": {
+  "median": 94.2
+ },
+ "paired_vs": {
+  "qwen4-omp-v9 (211)": {
+   "only_gemma4_31b": 9,
+   "only_other": 51,
+   "p": 3.1e-08
+  }
+ },
+ "lower_bound": "39 rollouts ended on a tool call with a missing <|tool_call> marker (30 of them empty, issue #61); 2 scorer errors are patches damaged by our capture (django-14580, sphinx-8801; fixed in 69bf6171). Re-run owed.",
+ "leak_audit": "ok",
+ "served": "image cdba04194d70, bind stack, copy mask, MTP draft on, 262K"
+}

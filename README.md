@@ -80,11 +80,10 @@ Receipts: [`benchmarks/profiling/multiturn-cache-2026-11-01/`](benchmarks/profil
 
 ### SWE-bench Lite (isolated Docker harness)
 
-![SWE-bench Lite resolve rate per preset × scaffold under the isolated harness (full-300 cells; hatched: partial)](benchmarks/bakeoff_swebench_lite.png)
+![SWE-bench Lite resolve rate per preset × scaffold (hatched: partial)](benchmarks/bakeoff_swebench_lite.png)
 
-Full 300 instances, one attempt each, single-user, `swebench==4.1.0` scorer, one lane per preset (`omp`, oh-my-pi); every counted cell ran at the served 262K window with template-default thinking, a 32K output
-budget, no network, and closed on the
-leak audit at 0 exposed. **Only full-300 cells are compared.** Mechanics and receipts:
+Full 300 instances, one attempt each, single-user, `swebench==4.1.0` scorer, `omp` = oh-my-pi; every cell ran at
+the 262K window with template-default thinking, a 32K output budget, no network, and a leak audit at 0 exposed. **Only full-300 cells are compared.** Mechanics and receipts:
 [`docs/swebench-bakeoff.md`](docs/swebench-bakeoff.md).
 
 | Preset | resolved/300 (opencode unless `omp`) |
@@ -96,11 +95,13 @@ leak audit at 0 exposed. **Only full-300 cells are compared.** Mechanics and rec
 | `flint` (Flint 40B) | **187/300 (62.3 %)** · `omp` **189** (ties) |
 | `qwen36` (Qwen3.6-35B-A3B) | **180/300 (60.0 %)** |
 | `qwen36-ream` (REAM of `qwen36`) | `omp` **181/300 (60.3 %)** |
+| `gemma4-31b` (Gemma 4 31B Dense) | `omp` **≥ 169/300 (56.3 %)** † |
 | `gemma4` (Gemma 4 26B MoE) | `omp` **140/300 (46.7 %)** |
-| `north-mini` (North-Mini-Code 1.0) | `omp` **114/300 (38.0 %)** |
+| `north-mini` (North-Mini-Code 1.0) | `omp` **≥ 114/300 (38.0 %)** † |
 | `nemotron3-omni` | `omp` **37/300 (12.3 %)** |
 
-The lanes tie within noise (McNemar, [detail](docs/swebench-bakeoff.md)); `omp` is the default lane as the cheapest.
+† Lower bound: our side lost tool calls or patches (#58, #62).
+Lanes tie within noise; `omp` is the default as the cheapest.
 
 ### Quality
 
