@@ -65,7 +65,7 @@ def hinv_upper(H: torch.Tensor, percdamp: float) -> torch.Tensor:
     """Upper Cholesky factor of (H + damp I)^-1, batched; escalates damping per failing element."""
     out = torch.empty_like(H)
     dmean = H.diagonal(dim1=1, dim2=2).mean(1)
-    todo = torch.arange(H.shape[0])
+    todo = torch.arange(H.shape[0], device=H.device)
     for frac in (percdamp, percdamp * 10, 1.0, 10.0):
         if todo.numel() == 0:
             break
@@ -78,7 +78,7 @@ def hinv_upper(H: torch.Tensor, percdamp: float) -> torch.Tensor:
             good = info2 == 0
             sel = todo[ok][good]
             out[sel] = U[good].to(H.dtype)
-            done = torch.zeros(todo.numel(), dtype=torch.bool)
+            done = torch.zeros(todo.numel(), dtype=torch.bool, device=H.device)
             done[ok.nonzero().flatten()[good]] = True
             todo = todo[~done]
     if todo.numel():
@@ -92,13 +92,15 @@ def gptq(W: torch.Tensor, G: torch.Tensor, percdamp: float, block: int = 128) ->
     result stays on the served grid. Returns (dequantized weights, per-group scales [B, out, in/GROUP])."""
     B, out, inn = W.shape
     diag = G.diagonal(dim1=1, dim2=2)
-    gscales = group_scales(W, diag)
-    scales = gscales.repeat_interleave(GROUP, dim=-1)                     # [B, out, in]
     dead = diag <= 0
+    # A column the calibration never excited is unobserved, not unused: weight it like an average column for the
+    # scale search and leave it uncorrelated below, which rounds it to nearest (zeroing it would prune it).
+    live_mean = diag.sum(1, keepdim=True) / (~dead).sum(1, keepdim=True).clamp_min(1)
+    gscales = group_scales(W, torch.where(dead, torch.where(live_mean > 0, live_mean, 1.0), diag))
+    scales = gscales.repeat_interleave(GROUP, dim=-1)                     # [B, out, in]
     G = G.clone()
     G.diagonal(dim1=1, dim2=2)[dead] = 1.0
     W = W.clone()
-    W[dead[:, None, :].expand_as(W)] = 0.0
     perm = torch.argsort(G.diagonal(dim1=1, dim2=2), dim=1, descending=True)   # [B, in]
     Wp = torch.gather(W, 2, perm[:, None, :].expand(B, out, inn))
     Sp = torch.gather(scales, 2, perm[:, None, :].expand(B, out, inn))

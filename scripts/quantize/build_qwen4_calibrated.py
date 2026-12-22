@@ -242,7 +242,9 @@ def main() -> None:
         Gs /= max(ns[0], 1)
         has = cnt >= a.min_tokens
         tr = Ge.diagonal(dim1=1, dim2=2).sum(1) / cnt.clamp_min(1) / Gs.diagonal().sum()
-        Ge = Ge / cnt.clamp_min(1)[:, None, None] + (a.shrink * tr)[:, None, None] * Gs
+        Ge /= cnt.clamp_min(1)[:, None, None]
+        for e in range(E):  # in place: Ge is 4.3 GB, the broadcast form peaks at four copies of it
+            Ge[e].add_(Gs * (a.shrink * tr[e]))
         Ge[~has] = Gs
         Gd /= cnt.clamp_min(1)[:, None, None]
         Wguf, Wdf = Wgu_cpu.to(qdev, torch.float32), Wd_cpu.to(qdev, torch.float32)
