@@ -29,6 +29,29 @@ def score(port, ids):
     return [t[0] for t in lp[1:]], [t[0][1] for t in top[1:]]
 
 
+IM_START, IM_END, NEWLINE, ASSISTANT = 248045, 248046, 198, 74455
+
+
+def generated(ids):
+    """Per scored token (ids[1:]): does the model itself write it? Chat samples: the assistant turns, their
+    <|im_end|> included. The rest of a chat (system, user, tool text) is never a training target and reads
+    4-12 nats a token in BF16 too, so its noise swamps a comparison. Raw text (no chat markup): every token."""
+    if IM_START not in ids:
+        return [True] * (len(ids) - 1)
+    out, state, head = [], "out", []
+    for t in ids:
+        out.append(state == "assistant")
+        if t == IM_START:
+            state, head = "head", []
+        elif state == "head":
+            if t == NEWLINE:
+                state = "assistant" if head == [ASSISTANT] else "other"
+            head.append(t)
+        elif t == IM_END:
+            state = "out"
+    return out[1:]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=23334)
@@ -39,13 +62,22 @@ def main():
     for s in json.load(open(a.ref))["samples"]:
         lp, top = score(a.port, s["ids"])
         d = [x - y for x, y in zip(lp, s["logprob"], strict=True)]
-        rows.append({"source": s["source"], "tokens": len(d), "nll": -sum(lp), "nll_bf16": -sum(s["logprob"]),
+        g = generated(s["ids"])
+        rows.append({"g_tokens": sum(g), "g_nll": -sum(x for x, k in zip(lp, g) if k),
+                     "g_nll_bf16": -sum(x for x, k in zip(s["logprob"], g) if k),
+                     "g_abs": sum(abs(x) for x, k in zip(d, g) if k),
+                     "g_top1": sum(x == y for x, y, k in zip(top, s["top1"], g) if k),
+                     "logprob": [round(x, 5) for x in lp], "top1_ids": top, "source": s["source"], "tokens": len(d), "nll": -sum(lp), "nll_bf16": -sum(s["logprob"]),
                      "abs": sum(map(abs, d)), "sq": sum(x * x for x in d),
                      "top1": sum(x == y for x, y in zip(top, s["top1"], strict=True))})
     n = sum(r["tokens"] for r in rows)
     t = {k: sum(r[k] for r in rows) / n for k in ("nll", "nll_bf16", "abs", "sq", "top1")}
     out = {"tokens": n, "nll": t["nll"], "nll_bf16": t["nll_bf16"], "mean_abs_dlogprob": t["abs"],
-           "rms_dlogprob": t["sq"] ** 0.5, "top1_agreement": t["top1"], "samples": rows}
+           "rms_dlogprob": t["sq"] ** 0.5, "top1_agreement": t["top1"]}
+    ng = sum(r["g_tokens"] for r in rows)
+    out["generated_tokens"] = ng  # the numbers to compare checkpoints on
+    out.update({f"generated_{k}": sum(r[f"g_{k}"] for r in rows) / ng for k in ("nll", "nll_bf16", "abs", "top1")})
+    out["samples"] = rows
     if a.out:
         json.dump(out, open(a.out, "w"), indent=1)
     print("  ".join(f"{k} {v:.4f}" if isinstance(v, float) else f"{k} {v}" for k, v in out.items() if k != "samples"))
