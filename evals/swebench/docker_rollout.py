@@ -885,6 +885,9 @@ WALL_DIFF_EXCLUDES = (".claw", ".opencode", ".sandbox-tmp", ".sandbox-home", ".c
 #     paths (`-\t-\tpath` in `--numstat -z --no-renames`: added, modified or
 #     deleted) are put back to the base in the index, so the diff holds text
 #     changes only, byte for byte as before.
+# Text that is not UTF-8 counts as binary (a sphinx objects.inv without a NUL
+# byte is "text" to git): a prediction row is JSON, the decode would turn its
+# bytes into U+FFFD and the scorer would reject the whole patch.
 # The function reports on stderr: one `isolation: patch binary <path>` per
 # file left out, then `isolation: patch base=<recorded|head|none>
 # head_moved=<0|1> binary_left_out=<n>`; parse_patch_report() puts that on the
@@ -904,15 +907,25 @@ _PATCH_CAPTURE_FN = r"""capture_patch() {
   [ "$cur" = "$base" ] || moved=1
   if [ -n "${GIT_INDEX_FILE:-}" ]; then g read-tree "$base" || return 3; fi
   g add -A -- . "$@" || return 4
+  drop() {
+    if g reset -q "$base" -- ":(top,literal)$1" >/dev/null 2>&1; then
+      nbin=$((nbin + 1)); printf 'isolation: patch binary %s\n' "$1" >&2
+    else
+      printf 'isolation: patch binary-kept %s\n' "$1" >&2
+    fi
+  }
+  d() { g diff --cached --no-renames --no-color --no-ext-diff --no-textconv "$@"; }
+  utf8() { iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; }
   while IFS= read -r -d '' rec; do
     case "$rec" in -$'\t'-$'\t'*) ;; *) continue ;; esac
     p=${rec#*$'\t'}; p=${p#*$'\t'}
-    if g reset -q "$base" -- ":(top,literal)$p" >/dev/null 2>&1; then
-      nbin=$((nbin + 1)); printf 'isolation: patch binary %s\n' "$p" >&2
-    else
-      printf 'isolation: patch binary-kept %s\n' "$p" >&2
-    fi
-  done < <(g diff --cached --numstat -z --no-renames --no-ext-diff --no-textconv "$base" -- . "$@")
+    drop "$p"
+  done < <(d --numstat -z "$base" -- . "$@")
+  if command -v iconv >/dev/null 2>&1 && ! d "$base" -- . "$@" | utf8; then
+    while IFS= read -r -d '' p; do
+      d "$base" -- ":(top,literal)$p" | utf8 || drop "$p"
+    done < <(d --name-only -z "$base" -- . "$@")
+  fi
   echo "isolation: patch base=$src head_moved=$moved binary_left_out=$nbin" >&2
   g diff --cached --no-color --no-ext-diff --no-textconv "$base" -- . "$@"
 }
@@ -933,7 +946,27 @@ def diff_capture_tail(*extra_scratch: str) -> str:
     scratch = (*extra_scratch, ".claw", ".opencode", ".sandbox-tmp", ".sandbox-home", ".cache")
     return ("echo === DIFF ===\n"
             f"rm -rf {' '.join('/testbed/' + d for d in scratch)}\n"
-            + patch_capture_fn() + "capture_patch\n")
+            + patch_capture_fn()
+            + f"if [ -d /sessions ]; then capture_patch > /sessions/{PATCH_FILE}; cat /sessions/{PATCH_FILE}; "
+              "else capture_patch; fi\n")
+
+
+# The patch also leaves the container as a file in the session stage. Docker's
+# attached stdout lost whole chunks of patches over ~2 MB (a session that left
+# a venv/ or a sphinx build in the tree): 4 rows, `malformed patch` at scoring.
+PATCH_FILE = ".patch.diff"
+
+
+def take_patch_file(stage: Path) -> str | None:
+    """Read and remove the patch file, before the stage becomes the audited
+    session snapshot. None when there is none (the caller falls back to stdout)."""
+    f = stage / "sessions" / PATCH_FILE
+    try:
+        data = f.read_bytes()
+        f.unlink()
+    except OSError:
+        return None
+    return data.decode("utf-8", "replace")
 
 
 PATCH_REPORT_RE = re.compile(r"^isolation: patch base=(recorded|head|none) head_moved=([01]) binary_left_out=(\d+)\s*$", re.M)
@@ -2169,6 +2202,7 @@ def main():
                 assert_no_harness_cues(cmd, iid)
                 img_id = image_id(image_tag) if bind else ""
                 log_path = out / "logs" / f"{iid}.log"
+                file_diff = None
                 try:
                     proc = subprocess.Popen(
                         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -2194,6 +2228,7 @@ def main():
                                                    f"# wall-hit diff capture: {wall_note}\n")
                         rc = 124
                 finally:
+                    file_diff = take_patch_file(stage)
                     collect_stage(stage, sessions_dir)
 
                 elapsed = round(time.time() - t0, 1)
@@ -2222,6 +2257,8 @@ def main():
                         cand = _extract_diff_from_stdout(stdout)
                         diff = cand if _looks_like_diff(cand) else ""
                         patch_source = "stdout-fallback" if diff else "wall-exec-failed"
+                elif rc == 0 and file_diff is not None:
+                    diff, patch_source = file_diff, "file"
                 else:
                     diff, patch_source = _extract_diff_from_stdout(stdout), "stdout"
                 # capture_patch's report (issue #50): the in-script one is in the
@@ -2253,7 +2290,7 @@ def main():
                 fp.flush()
 
                 non_empty = "yes" if diff.strip() else "EMPTY"
-                tag = "" if patch_source == "stdout" else f" [{patch_source}]"
+                tag = "" if patch_source in ("stdout", "file") else f" [{patch_source}]"
                 if patch_report.get("head_moved"):
                     tag += " [HEAD moved]"
                 if patch_report.get("binary_left_out"):

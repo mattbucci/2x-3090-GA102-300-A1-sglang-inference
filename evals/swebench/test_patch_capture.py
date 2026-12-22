@@ -128,6 +128,22 @@ def test_snippet(tmp: Path) -> None:
     ok, clean, why = applies(tmp, repo, sha, patch, "b")
     check("(b) `git apply --check` succeeds on a clean checkout of the base", ok, why)
     bad, _, _ = applies(tmp, repo, sha, old, "b-old")
+
+    # (b2) text for git, not UTF-8 (sphinx objects.inv without a NUL byte), next to valid non-ASCII text
+    repo2, bf2, sha2 = make_repo(tmp, "b2")
+    (repo2 / "pkg" / "core.py").write_text("def f():\n    return 'é'\n")
+    (repo2 / "docs" / "objects.inv").write_bytes(b"# Sphinx inventory\n" + bytes(range(1, 256)) * 4)
+    rc2, patch2, err2 = capture(repo2, bf2)
+    ok2, _, why2 = applies(tmp, repo2, sha2, patch2, "b2")
+    check("(b2) a non-UTF-8 text file is left out and named, the edit with valid UTF-8 stays, the patch applies",
+          rc2 == 0 and ok2 and "'é'" in patch2 and "objects.inv" not in patch2 and "\ufffd" not in patch2
+          and "isolation: patch binary docs/objects.inv" in err2 and "binary_left_out=1" in err2, err2 + why2)
+    st = tmp / "stage"; (st / "sessions").mkdir(parents=True)
+    check("take_patch_file: None without a file", dr.take_patch_file(st) is None)
+    big = "".join(f"+line {i} é\r\n" for i in range(200000))
+    (st / "sessions" / dr.PATCH_FILE).write_bytes(big.encode())
+    check("take_patch_file: byte-exact (CRLF kept), and gone from the audited snapshot",
+          dr.take_patch_file(st) == big and not list((st / "sessions").iterdir()))
     check("(b) and the old patch did not", not bad)
     check("(b) the text part is byte-identical to the old capture's",
           patch == old[old.index("diff --git a/pkg/core.py"):], patch)
@@ -279,11 +295,11 @@ def test_wiring(tmp: Path) -> None:
         lines = tail.splitlines()
         check(f"{sc}: the tail is marker, scratch rm, the shared function, its call",
               inner.count("echo === DIFF ===") == 1 and inner.count(fn) == 1 and lines[1].startswith("rm -rf /testbed/")
-              and tail == "\n".join(lines[:2]) + "\n" + fn + "capture_patch\n", tail[:200])
+              and tail == "\n".join(lines[:2]) + "\n" + fn + "if [ -d /sessions ]; then capture_patch > /sessions/.patch.diff; cat /sessions/.patch.diff; else capture_patch; fi\n", tail[:200])
         check(f"{sc}: no inline capture is left", "diff --cached\n" not in inner.replace(fn, "")
               and "add -A" not in inner.replace(fn, ""))
     src = (HERE / "docker_rollout.py").read_text()
-    check("the source has one `diff --cached` capture (the snippet's two calls)",
+    check("the source has one `diff --cached` capture (the snippet's helper and its output)",
           src.count('diff --cached\\n"') == 0 and src.count("g diff --cached") == 2)
     scratch = {sc: dr.build_scaffold_invocation(sc, "sglang/q", "q", timeout=600, context_window=262144)[1]
                .split("echo === DIFF ===\n")[1].splitlines()[0] for sc in SCAFFOLDS}
@@ -412,7 +428,7 @@ def test_rows(tmp: Path) -> None:
     inner = run[-1] if run else ""
     check("the container's script records the base, then captures with the shared snippet",
           f"rev-parse HEAD > {dr.BASE_REV_FILE}" in inner and inner.count(dr.patch_capture_fn()) == 1
-          and inner.rstrip().endswith("capture_patch") and inner.index(dr.BASE_REV_FILE) < inner.index("capture_patch()"), inner[-300:])
+          and inner.rstrip().endswith("else capture_patch; fi") and inner.index(dr.BASE_REV_FILE) < inner.index("capture_patch()"), inner[-300:])
     printed = (tmp / "rows.out").read_text()
     check("the lane log flags both", "[HEAD moved]" in printed and "[1 binary left out]" in printed, printed[-300:])
     rc, out, _ = tcm.roll(tmp, "rows-old", [], rows)   # a container that prints no report (the stock fake)
