@@ -190,3 +190,11 @@ Inkling-2-Mini on a single 3090. K=120 resident experts, 147K window, decode 79 
 K=96, full 262K window, 60 / 60 / 52 (46 at 250K), cold TTFT 85 s at 131K (GPU 0 sits on PCIe Gen3 x8, 6.7 GB/s).
 Unpaged TP=1 fits too, with a 115K pool (76 / 72 tok/s). Not a replacement for the TP=2 preset; it frees GPU 1.
 Not checked: needle at depth on the paged path, batches above one, two instances (`benchmarks/inkling2/paged-experts-2026-12-03/`).
+
+**012 `release-stripped-after-retract`** — production crash of 2026-12-22 (`pool memory leak detected`, server exit).
+With `--strip-thinking-cache` a finished request reports only its prompt as its own. A request retracted when the KV
+pool filled prefills its output again, so the prefix tree owns part of that output too; the release then freed
+`[prompt, tree-owned prefix)` a second time (1,459 slots in the crash, 464 in the repro). Two requests can then share
+slots until the next idle check stops the server. The release now starts at the tree-owned prefix. Forced retractions
+(`SGLANG_TEST_RETRACT=1 SGLANG_TEST_RETRACT_INTERVAL=150`, busy memory checks on): 56 retractions, 58 of 58 requests;
+without the patch the check fails after 2. The v1.0.1 fleet tree has the same code, but no preset there sets the flag.

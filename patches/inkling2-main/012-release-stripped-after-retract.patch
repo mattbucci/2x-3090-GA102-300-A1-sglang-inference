@@ -1,0 +1,72 @@
+diff --git a/python/sglang/srt/mem_cache/common.py b/python/sglang/srt/mem_cache/common.py
+index 58ce3e3d7b..8707883483 100644
+--- a/python/sglang/srt/mem_cache/common.py
++++ b/python/sglang/srt/mem_cache/common.py
+@@ -418,6 +418,13 @@ def release_kv_cache(req: Req, tree_cache: BasePrefixCache, *, checkpoint: bool)
+         return
+ 
+     owned_kv_len = req.owned_kv_len()
++    if owned_kv_len < req.kv.cache_protected_len:
++        # [3090] strip_thinking_cache reports only the prompt, but a retracted
++        # request prefilled its output again and the tree took that too: the tree
++        # owns more of the row than the request reports. Nothing is left to insert,
++        # and [owned, protected) is not this req's to free.
++        owned_kv_len = req.kv.cache_protected_len
++        checkpoint = False
+     checkpoint = checkpoint and not req.skip_radix_cache_insert
+     if checkpoint:
+         # A tree that takes over component state (mamba) must see the request
+diff --git a/test/registered/unit/mem_cache/test_release_stripped_after_retract.py b/test/registered/unit/mem_cache/test_release_stripped_after_retract.py
+new file mode 100644
+index 0000000000..817d8c64dd
+--- /dev/null
++++ b/test/registered/unit/mem_cache/test_release_stripped_after_retract.py
+@@ -0,0 +1,48 @@
++"""release_kv_cache never frees rows the prefix tree owns, even when strip_thinking_cache
++makes the request report less than its protected prefix (retracted, then prefilled again)."""
++
++import unittest
++from types import SimpleNamespace
++from unittest.mock import MagicMock, patch
++
++from sglang.srt.managers.schedule_batch import ReqKvInfo
++from sglang.srt.mem_cache import common
++from sglang.test.ci.ci_register import register_cpu_ci
++
++register_cpu_ci(est_time=5, suite="base-a-test-cpu")
++
++
++def _release(*, prompt, protected, allocated):
++    kv = ReqKvInfo()
++    kv.req_pool_idx = 0
++    kv.set_row_len(allocated)
++    kv.protect_prefix(protected)
++    req = MagicMock(kv=kv, skip_radix_cache_insert=False, lock=None)
++    req.owned_kv_len.return_value = prompt  # strip_thinking_cache with reasoning tokens
++    tree = MagicMock(logical_page_size=1)
++    tree.claim_kv_row.return_value = False
++    with (
++        patch.object(common, "get_spec", return_value=SimpleNamespace(speculative_algorithm="DSPARK")),
++        patch.object(common, "get_serving", return_value=SimpleNamespace(strip_thinking_cache=True)),
++        patch.object(common, "kv_storage_of"),
++    ):
++        common.release_kv_cache(req, tree, checkpoint=True)
++    freed = [p for call in tree.free_kv_row.call_args_list for a, b in call.args[1] for p in range(a, b)]
++    return freed, tree
++
++
++class TestReleaseStrippedAfterRetract(unittest.TestCase):
++    def test_tree_owns_part_of_the_output(self):
++        freed, tree = _release(prompt=3952, protected=4416, allocated=5560)
++        self.assertEqual(freed, list(range(4416, 5560)))
++        tree.checkpoint.assert_not_called()
++        self.assertFalse(tree.on_release.call_args.kwargs["checkpointed"])
++
++    def test_never_retracted(self):
++        freed, tree = _release(prompt=3952, protected=3904, allocated=5560)
++        self.assertEqual(freed, list(range(3904, 5560)))
++        tree.checkpoint.assert_called_once()
++
++
++if __name__ == "__main__":
++    unittest.main()
